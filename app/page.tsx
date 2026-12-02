@@ -5,6 +5,7 @@ import 'bootstrap/dist/css/bootstrap.min.css';
 import * as XLSX from 'xlsx';
 import { STORE_LIST, canonicalStoreName, displayStoreName } from '@/lib/stores';
 import BarcodeScanner from '@/components/BarcodeScanner';
+import SessionImportForm, { type ImportMode, type ImportPayload } from '@/components/SessionImportForm';
 
 // Giá trị `store` trong app luôn là TÊN GỐC (khóa trong DB/Sheets); chỉ khi hiển thị mới đổi sang tên ngắn.
 const STORES: string[] = STORE_LIST.map((s) => s.name);
@@ -77,6 +78,7 @@ export default function Home() {
   const [sessionPast, setSessionPast] = useState<any[]>([]);
   const [loadingSession, setLoadingSession] = useState<boolean>(false);
   const [sessionBusy, setSessionBusy] = useState<boolean>(false);
+  const [importMode, setImportMode] = useState<ImportMode | null>(null);
   const [viewSessionId, setViewSessionId] = useState<number | null>(null);
 
   // Cùng nội dung => dùng lại cùng mã (an toàn khi gửi lại); nội dung khác => mã mới
@@ -174,15 +176,10 @@ export default function Home() {
     setLoadingSession(false);
   };
 
-  // Mở đợt (chụp tồn kho ngay bây giờ) / chụp lại tồn / chốt số. Cần PIN quản trị.
-  const runSessionAction = async (action: 'open' | 'refresh' | 'close') => {
+  // Chốt số kho (cần PIN quản trị). Mở đợt / nạp lại tồn / cập nhật danh mục dùng form import file Excel (submitImport).
+  const runSessionAction = async (action: 'close') => {
     if (sessionBusy) return;
-    const confirmText = {
-      open: `Mở đợt kiểm kê mới cho kho:\n${displayStoreName(store)}\n\nTồn kho sẽ được lấy từ Google Sheets NGAY BÂY GIỜ và giữ cố định cho đợt này.`,
-      refresh: "Lấy lại tồn kho từ Google Sheets cho đợt này?\n(Chỉ làm được khi đợt chưa có dòng kiểm nào.)",
-      close: `CHỐT SỐ kho:\n${displayStoreName(store)}\n\nSau khi chốt, số liệu và tồn kho của đợt này bị KHÓA, không ai sửa/xóa được nữa. Tiếp tục?`,
-    }[action];
-    if (!confirm(confirmText)) return;
+    if (!confirm(`CHỐT SỐ kho:\n${displayStoreName(store)}\n\nSau khi chốt, số liệu và tồn kho của đợt này bị KHÓA, không ai sửa/xóa được nữa. Tiếp tục?`)) return;
 
     const pin = prompt("Nhập mã PIN quản trị:");
     if (!pin) return;
@@ -198,12 +195,49 @@ export default function Home() {
       if (!result.success) {
         alert("❌ " + (result.error || "Không thực hiện được"));
       } else {
-        const done = {
-          open: `✅ Đã mở đợt kiểm kê. Đã chụp tồn của ${result.snapshot?.stockItems ?? 0} mã.`,
-          refresh: `✅ Đã lấy lại tồn kho (${result.snapshot?.stockItems ?? 0} mã).`,
-          close: "🔒 Đã chốt số. Đợt kiểm kê này đã bị khóa.",
-        }[action];
-        alert(done);
+        alert("🔒 Đã chốt số. Đợt kiểm kê này đã bị khóa.");
+        setLastSaved("");
+        setRecentSavedList([]);
+      }
+    } catch (e) {
+      console.error(e);
+      alert("❌ Lỗi mạng, không thực hiện được!");
+    }
+    setSessionBusy(false);
+    loadSessions(store);
+    loadProgress(store);
+  };
+
+  // Gửi dữ liệu đã đọc từ file Excel (tồn kho của kho này + danh mục) lên server để lưu vào database
+  const submitImport = async (mode: ImportMode, payload: ImportPayload) => {
+    if (sessionBusy) return;
+    setSessionBusy(true);
+    try {
+      const res = await fetch('/api/session', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: mode,
+          store,
+          user: userName,
+          pin: payload.pin,
+          name: payload.name || undefined,
+          stock: payload.stock,
+          stockFileName: payload.stockFileName,
+          catalog: payload.catalog,
+          catalogFileName: payload.catalogFileName,
+        }),
+      });
+      const result = await res.json().catch(() => ({ success: false, error: `Máy chủ trả lỗi ${res.status}` }));
+      if (!result.success) {
+        alert("❌ " + (result.error || "Không thực hiện được"));
+      } else {
+        const parts: string[] = [];
+        if (mode === 'open') parts.push(`✅ Đã mở đợt kiểm kê, lưu tồn ${result.snapshot?.stockItems ?? 0} mã vào database.`);
+        if (mode === 'refresh') parts.push(`✅ Đã nạp lại tồn kho (${result.snapshot?.stockItems ?? 0} mã).`);
+        if (result.catalog) parts.push(`📦 Danh mục: ${result.catalog.products} sản phẩm, ${result.catalog.altBarcodes} mã vạch đơn vị khác.`);
+        alert(parts.join('\n'));
+        setImportMode(null);
         setLastSaved("");
         setRecentSavedList([]);
       }
@@ -866,6 +900,17 @@ export default function Home() {
               {/* ĐỢT KIỂM KÊ: tồn kho được chụp tại thời điểm đi kiểm của từng chi nhánh, chốt xong là khóa */}
               <div className="card p-4 shadow border-0 rounded-4 bg-white mb-4">
                 <h5 className="text-primary fw-bold mb-3">📅 Đợt kiểm kê của kho này</h5>
+                {isAdmin && importMode && (
+                  <SessionImportForm
+                    key={importMode}
+                    mode={importMode}
+                    storeName={store}
+                    storeLabel={displayStoreName(store)}
+                    busy={sessionBusy}
+                    onSubmit={(payload) => submitImport(importMode, payload)}
+                    onCancel={() => setImportMode(null)}
+                  />
+                )}
                 {loadingSession ? (
                   <div className="text-center text-muted py-2">⏳ Đang tải...</div>
                 ) : sessionCurrent ? (
@@ -877,8 +922,8 @@ export default function Home() {
                     </div>
                     {isAdmin && (
                       <div className="d-flex gap-2">
-                        <button className="btn btn-outline-secondary btn-sm fw-bold flex-grow-1" onClick={() => runSessionAction('refresh')} disabled={sessionBusy}>
-                          🔄 Lấy lại tồn kho
+                        <button className="btn btn-outline-secondary btn-sm fw-bold flex-grow-1" onClick={() => setImportMode(importMode === 'refresh' ? null : 'refresh')} disabled={sessionBusy}>
+                          🔄 Nạp lại tồn kho (file)
                         </button>
                         <button className="btn btn-danger btn-sm fw-bold flex-grow-1" onClick={() => runSessionAction('close')} disabled={sessionBusy}>
                           {sessionBusy ? "⏳ Đang xử lý..." : "🔒 Chốt số kho"}
@@ -889,16 +934,26 @@ export default function Home() {
                 ) : (
                   <>
                     <div className="small text-muted mb-3">
-                      Chưa có đợt đang mở. Khi mở đợt, tồn kho của <strong>chỉ kho này</strong> được lấy từ Google Sheets ngay lúc đó và giữ cố định; các kho khác hoặc đợt đã chốt không bị ảnh hưởng.
+                      Chưa có đợt đang mở. Khi mở đợt, bạn chọn file Excel tồn kho; tồn của <strong>chỉ kho này</strong> được lưu vào database và giữ cố định; các kho khác hoặc đợt đã chốt không bị ảnh hưởng.
                     </div>
                     {isAdmin ? (
-                      <button className="btn btn-primary w-100 fw-bold" onClick={() => runSessionAction('open')} disabled={sessionBusy}>
-                        {sessionBusy ? "⏳ Đang lấy tồn kho..." : "➕ Mở đợt kiểm kê (lấy tồn kho ngay bây giờ)"}
+                      <button className="btn btn-primary w-100 fw-bold" onClick={() => setImportMode(importMode === 'open' ? null : 'open')} disabled={sessionBusy}>
+                        ➕ Mở đợt kiểm kê (nhập file tồn kho)
                       </button>
                     ) : (
                       <div className="text-muted small fw-bold">Chỉ Admin mới mở được đợt kiểm kê.</div>
                     )}
                   </>
+                )}
+
+                {isAdmin && !loadingSession && (
+                  <button
+                    className="btn btn-outline-primary btn-sm fw-bold w-100 mt-3"
+                    onClick={() => setImportMode(importMode === 'catalog' ? null : 'catalog')}
+                    disabled={sessionBusy}
+                  >
+                    📦 Cập nhật danh mục hàng hóa (file Excel)
+                  </button>
                 )}
 
                 {sessionPast.length > 0 && (
@@ -992,6 +1047,14 @@ export default function Home() {
             <div className="col-md-8">
               <div className="card p-5 shadow border-0 rounded-4 bg-white">
                 <h4 className="text-primary fw-bold mb-3 border-bottom pb-2">Xác nhận số lượng thực tế</h4>
+
+                {selectedProduct.scannedUnit && selectedProduct.scannedUnit.dvt !== selectedProduct.unit && (
+                  <div className="alert alert-warning fw-bold py-2">
+                    ⚠️ Mã vừa quét là mã của đơn vị <u>{selectedProduct.scannedUnit.dvt}</u>
+                    {selectedProduct.scannedUnit.ratio ? <> (1 {selectedProduct.scannedUnit.dvt} = {selectedProduct.scannedUnit.ratio} {selectedProduct.unit})</> : null}.
+                    Hãy nhập số lượng theo đơn vị tính tồn kho: <u>{selectedProduct.unit}</u>.
+                  </div>
+                )}
                 
                 <div className="row mb-3">
                   <div className="col-sm-7">

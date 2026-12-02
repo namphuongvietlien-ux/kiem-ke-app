@@ -29,7 +29,26 @@ export async function GET(request: Request) {
     }
 
     let product: ProductRow | null = null;
-    if (maHang) {
+    // Quét mã của đơn vị khác (hộp/thùng...) => về đúng mã hàng, kèm ĐVT + tỉ lệ để hiển thị cảnh báo
+    let scannedUnit: { dvt: string; ratio: number | null } | null = null;
+    if (!maHang) {
+      const { data: alt, error: altError } = await db().rpc('lookup_alt_barcode', { p_code: code });
+      if (altError) throw altError;
+      const hit = ((alt || [])[0] as { ma_hang: string; dvt: string; ty_le: number | string | null } | undefined) ?? null;
+      if (hit) {
+        const { data, error } = await db()
+          .from('products')
+          .select('ma_hang,ma_vach,ten,dvt')
+          .eq('ma_hang', hit.ma_hang)
+          .maybeSingle();
+        if (error) throw error;
+        product = data as ProductRow | null;
+        if (product) scannedUnit = { dvt: hit.dvt, ratio: hit.ty_le === null ? null : Number(hit.ty_le) };
+      }
+    }
+    if (product) {
+      // đã tìm thấy qua mã vạch đơn vị khác
+    } else if (maHang) {
       const { data, error } = await db()
         .from('products')
         .select('ma_hang,ma_vach,ten,dvt')
@@ -63,6 +82,7 @@ export async function GET(request: Request) {
         name: stock?.ten || product.ten,
         unit: stock?.dvt || product.dvt || '-',
         sysQty: Number(stock?.qty ?? 0),
+        scannedUnit,
       },
     });
   } catch (error) {

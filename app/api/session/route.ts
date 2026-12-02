@@ -2,7 +2,8 @@ import { NextResponse } from 'next/server';
 import { db, fail, getStoreId } from '@/lib/supabase';
 import { checkAdminAccess } from '@/lib/admin-auth';
 import { resolveSession, sessionPayload } from '@/lib/session';
-import { loadStockSnapshot } from '@/lib/stock-snapshot';
+import { applyCatalog, applyStock } from '@/lib/stock-import';
+import { sanitizeCatalog, sanitizeStockRows } from '@/lib/import-excel';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -59,24 +60,50 @@ export async function GET(request: Request) {
   }
 }
 
-// POST { action: 'open' | 'refresh' | 'close', store, pin, user, name? }  (cần PIN quản trị)
-//  open    : mở đợt mới + chụp tồn kho của kho này NGAY BÂY GIỜ từ Google Sheets
-//  refresh : chụp lại tồn kho (chỉ khi đợt chưa có số liệu kiểm nào)
+const bad = (error: string, status = 400) => NextResponse.json({ success: false, error }, { status });
+
+// Dữ liệu import từ file Excel (đã đọc ở trình duyệt): tồn kho của 1 kho + danh mục (tùy chọn)
+function readImport(body: Record<string, unknown>) {
+  const stock = body.stock === undefined ? null : sanitizeStockRows(body.stock);
+  const catalog = body.catalog ? sanitizeCatalog((body.catalog as Record<string, unknown>).products, (body.catalog as Record<string, unknown>).alt) : null;
+  const note = [
+    body.stockFileName ? `Tồn kho: ${String(body.stockFileName).slice(0, 120)}` : '',
+    body.catalogFileName ? `Danh mục: ${String(body.catalogFileName).slice(0, 120)}` : '',
+  ].filter(Boolean).join(' · ');
+  return { stock, catalog, note };
+}
+
+// POST { action: 'open' | 'refresh' | 'catalog' | 'close', store, pin, user, name?, stock?, catalog? }  (cần PIN quản trị)
+//  open    : mở đợt mới, lưu tồn kho (từ file Excel) của kho này vào đợt; kèm file danh mục thì cập nhật danh mục
+//  refresh : nạp lại tồn kho từ file (chỉ khi đợt chưa có số liệu kiểm nào)
+//  catalog : chỉ cập nhật danh mục hàng hóa (không cần mở đợt)
 //  close   : chốt số, khoá đợt vĩnh viễn
 export async function POST(request: Request) {
   try {
-    const body = await request.json();
+    const body = (await request.json()) as Record<string, unknown>;
     const { action, store, pin, user, name } = body as Record<string, string | undefined>;
 
     const auth = checkAdminAccess(request, pin);
     if (!auth.ok) return NextResponse.json({ success: false, error: auth.error }, { status: auth.status });
 
-    if (!store || !(await getStoreId(store))) {
-      return NextResponse.json({ success: false, error: 'Kho không hợp lệ' }, { status: 400 });
-    }
     const by = String(user || '').trim() || 'admin';
 
+    if (action === 'catalog') {
+      const { catalog } = readImport(body);
+      if (!catalog || catalog.products.length === 0) return bad('Chưa có dữ liệu danh mục hàng hóa');
+      const result = await applyCatalog(catalog.products, catalog.alt);
+      return NextResponse.json({ success: true, catalog: result });
+    }
+
+    if (!store || !(await getStoreId(store))) return bad('Kho không hợp lệ');
+
     if (action === 'open') {
+      const { stock, catalog, note } = readImport(body);
+      if (!stock || stock.length === 0) return bad('Chưa có dữ liệu tồn kho của kho này. Hãy chọn file tồn kho.');
+
+      // Danh mục trước: nếu lỗi thì chưa mở đợt nào
+      const catalogResult = catalog ? await applyCatalog(catalog.products, catalog.alt) : null;
+
       const { data: id, error } = await db().rpc('open_session', {
         p_store: store,
         p_by: by,
@@ -86,10 +113,16 @@ export async function POST(request: Request) {
       if (error) throw error;
 
       try {
-        const snapshot = await loadStockSnapshot(store, Number(id));
-        return NextResponse.json({ success: true, session: sessionPayload(await resolveSession(store, Number(id))), snapshot });
+        const written = await applyStock(Number(id), stock, false);
+        if (note) await db().from('sessions').update({ note }).eq('id', Number(id));
+        return NextResponse.json({
+          success: true,
+          session: sessionPayload(await resolveSession(store, Number(id))),
+          snapshot: { stockItems: written },
+          catalog: catalogResult,
+        });
       } catch (loadError) {
-        // Không chụp được tồn kho => bỏ đợt vừa tạo (còn trống, đang mở nên xóa được) để không kẹt kho
+        // Không lưu được tồn kho => bỏ đợt vừa tạo (còn trống, đang mở nên xóa được) để không kẹt kho
         await db().from('sessions').delete().eq('id', Number(id));
         throw loadError;
       }
@@ -115,13 +148,22 @@ export async function POST(request: Request) {
         );
       }
 
-      const snapshot = await loadStockSnapshot(store, session.id);
+      const { stock, catalog, note } = readImport(body);
+      if (!stock || stock.length === 0) return bad('Chưa có dữ liệu tồn kho của kho này. Hãy chọn file tồn kho.');
+
+      const catalogResult = catalog ? await applyCatalog(catalog.products, catalog.alt) : null;
+      const written = await applyStock(session.id, stock, true);
       const { error: updateError } = await db()
         .from('sessions')
-        .update({ stock_taken_at: new Date().toISOString() })
+        .update({ stock_taken_at: new Date().toISOString(), ...(note ? { note } : {}) })
         .eq('id', session.id);
       if (updateError) throw updateError;
-      return NextResponse.json({ success: true, session: sessionPayload(await resolveSession(store, session.id)), snapshot });
+      return NextResponse.json({
+        success: true,
+        session: sessionPayload(await resolveSession(store, session.id)),
+        snapshot: { stockItems: written },
+        catalog: catalogResult,
+      });
     }
 
     if (action === 'close') {
