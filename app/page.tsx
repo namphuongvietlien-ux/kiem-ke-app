@@ -3,32 +3,26 @@
 import React, { useState, useEffect, useRef } from 'react';
 import 'bootstrap/dist/css/bootstrap.min.css';
 import * as XLSX from 'xlsx';
+import { STORE_LIST, canonicalStoreName, displayStoreName } from '@/lib/stores';
 
-const STORES: string[] = [
-  "Kho Địa điểm kinh doanh Q7", "Kho Địa điểm kinh doanh 01", 
-  "Kho Địa điểm kinh doanh 02", "Kho Địa điểm kinh doanh 03",
-  "Kho Địa điểm kinh doanh 04", "Kho Địa điểm kinh doanh 05",
-  "Kho Địa điểm kinh doanh 06", "Kho Tổng công ty"
-];
+// Giá trị `store` trong app luôn là TÊN GỐC (khóa trong DB/Sheets); chỉ khi hiển thị mới đổi sang tên ngắn.
+const STORES: string[] = STORE_LIST.map((s) => s.name);
 
-const parseQty = (val: any): number => {
-  if (val === "" || val === null || val === undefined) return 0;
-  if (typeof val === 'number') return val;
-  const str = val.toString().trim().replace(/\s/g, '');
-  if (!str) return 0;
-
-  // Google Sheet returns values such as "2,797"; do not parse this as 2.797.
-  const normalized = str.includes(',') && /,\d{3}(?:$|\.)/.test(str)
-    ? str.replace(/,/g, '')
-    : str.replace(',', '.');
-  const num = parseFloat(normalized);
-  return isNaN(num) ? 0 : num;
+// Mã duy nhất cho mỗi lần lưu: nếu mạng chập chờn và app gửi lại, server nhận ra và không tạo dòng trùng.
+// crypto.randomUUID chỉ có trên HTTPS/localhost nên cần phương án dự phòng.
+const newClientId = (): string => {
+  const c: Crypto | undefined = typeof crypto !== 'undefined' ? crypto : undefined;
+  if (c?.randomUUID) return c.randomUUID();
+  const b = new Uint8Array(16);
+  if (c?.getRandomValues) c.getRandomValues(b);
+  else for (let i = 0; i < 16; i++) b[i] = Math.floor(Math.random() * 256);
+  b[6] = (b[6] & 0x0f) | 0x40;
+  b[8] = (b[8] & 0x3f) | 0x80;
+  const h = Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
 };
 
 export default function Home() {
-  const [data, setData] = useState<{ tonKho: any[]; danhMuc: any[] }>({ tonKho: [], danhMuc: [] });
-  const [loading, setLoading] = useState<boolean>(true);
-  
   const [step, setStep] = useState<number>(0); 
   const [userName, setUserName] = useState<string>("");
   const [store, setStore] = useState<string>("");
@@ -64,6 +58,7 @@ export default function Home() {
   const [progress, setProgress] = useState<any>(null);
   const [loadingProgress, setLoadingProgress] = useState<boolean>(false);
   const [isExporting, setIsExporting] = useState<boolean>(false);
+  const [loadError, setLoadError] = useState<string>("");
 
   const [isScanningLive, setIsScanningLive] = useState<boolean>(false);
   const [scanError, setScanError] = useState<string>("");
@@ -73,6 +68,25 @@ export default function Home() {
   const scannerRef = useRef<any>(null);
   const scanLockRef = useRef<boolean>(false);
   const scanSessionRef = useRef<number>(0);
+  const searchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const searchSeqRef = useRef<number>(0);
+  const saveIdRef = useRef<{ fingerprint: string; id: string } | null>(null);
+  const [isSearching, setIsSearching] = useState<boolean>(false);
+
+  // Đợt kiểm kê (mỗi kho 1 đợt đang mở với ảnh chụp tồn riêng; đợt đã chốt bị khóa)
+  const [sessionCurrent, setSessionCurrent] = useState<any>(null);
+  const [sessionPast, setSessionPast] = useState<any[]>([]);
+  const [loadingSession, setLoadingSession] = useState<boolean>(false);
+  const [sessionBusy, setSessionBusy] = useState<boolean>(false);
+  const [viewSessionId, setViewSessionId] = useState<number | null>(null);
+
+  // Cùng nội dung => dùng lại cùng mã (an toàn khi gửi lại); nội dung khác => mã mới
+  const getClientId = (fingerprint: string): string => {
+    if (!saveIdRef.current || saveIdRef.current.fingerprint !== fingerprint) {
+      saveIdRef.current = { fingerprint, id: newClientId() };
+    }
+    return saveIdRef.current.id;
+  };
 
   // Chỉ vài kho lớn cần theo dõi vị trí cụ thể -> lưu danh sách vị trí đã dùng theo từng kho để chọn nhanh lại
   const loadLocationOptions = (storeName: string): string[] => {
@@ -95,7 +109,8 @@ export default function Home() {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const paramUser = params.get('user')?.trim() || "";
-    const paramStore = params.get('store')?.trim() || "";
+    // App đơn hàng có thể gửi tên gốc, mã kho hoặc tên ngắn: đều quy về tên gốc.
+    const paramStore = canonicalStoreName(params.get('store')?.trim() || "");
     const fromOrder = params.get('from') === 'donhang';
     if (fromOrder || paramUser || paramStore) setFromOrderApp(true);
 
@@ -110,28 +125,17 @@ export default function Home() {
       setStore(paramStore);
     }
 
-    fetch('/api/data')
-      .then(res => res.json())
-      .then(res => {
-        if(res.success) setData(res.data);
-        setLoading(false);
-      })
-      .catch(err => {
-        console.error("Lỗi tải dữ liệu:", err);
-        setLoading(false);
-      });
-  }, []);
-
-  useEffect(() => {
-    if (loading || !data.danhMuc.length) return;
-    const params = new URLSearchParams(window.location.search);
-    const paramUser = params.get('user')?.trim() || "";
-    const paramStore = params.get('store')?.trim() || "";
+    // Mở từ app đơn hàng với đủ người dùng + kho => vào thẳng màn hình kiểm kê
     if (paramStore && paramUser) {
+      const opts = loadLocationOptions(paramStore);
+      setLocationOptions(opts);
+      setLocation(opts[0] || "");
+      setIsNewLocation(opts.length === 0);
       setStep(2);
       loadProgress(paramStore);
+      loadSessions(paramStore);
     }
-  }, [loading, data.danhMuc.length]);
+  }, []);
 
   useEffect(() => {
     if (step === 2 && searchInputRef.current) {
@@ -166,10 +170,75 @@ export default function Home() {
     setLoadingProgress(false);
   };
 
-  const fetchHistory = async () => {
+  // Các đợt kiểm kê của kho: 1 đợt đang mở (tồn kho chụp tại thời điểm đi kiểm) + các đợt đã chốt
+  const loadSessions = async (storeName: string) => {
+    setLoadingSession(true);
+    try {
+      const res = await fetch(`/api/session?store=${encodeURIComponent(storeName)}`);
+      const result = await res.json();
+      if (result.success) {
+        setSessionCurrent(result.current);
+        setSessionPast(result.past || []);
+      } else {
+        setLoadError(result.error || "Không tải được đợt kiểm kê.");
+      }
+    } catch (e) {
+      console.error("Lỗi tải đợt kiểm kê:", e);
+      setLoadError("Không kết nối được máy chủ.");
+    }
+    setLoadingSession(false);
+  };
+
+  // Mở đợt (chụp tồn kho ngay bây giờ) / chụp lại tồn / chốt số. Cần PIN quản trị.
+  const runSessionAction = async (action: 'open' | 'refresh' | 'close') => {
+    if (sessionBusy) return;
+    const confirmText = {
+      open: `Mở đợt kiểm kê mới cho kho:\n${displayStoreName(store)}\n\nTồn kho sẽ được lấy từ Google Sheets NGAY BÂY GIỜ và giữ cố định cho đợt này.`,
+      refresh: "Lấy lại tồn kho từ Google Sheets cho đợt này?\n(Chỉ làm được khi đợt chưa có dòng kiểm nào.)",
+      close: `CHỐT SỐ kho:\n${displayStoreName(store)}\n\nSau khi chốt, số liệu và tồn kho của đợt này bị KHÓA, không ai sửa/xóa được nữa. Tiếp tục?`,
+    }[action];
+    if (!confirm(confirmText)) return;
+
+    const pin = prompt("Nhập mã PIN quản trị:");
+    if (!pin) return;
+
+    setSessionBusy(true);
+    try {
+      const res = await fetch('/api/session', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action, store, pin, user: userName }),
+      });
+      const result = await res.json();
+      if (!result.success) {
+        alert("❌ " + (result.error || "Không thực hiện được"));
+      } else {
+        const done = {
+          open: `✅ Đã mở đợt kiểm kê. Đã chụp tồn của ${result.snapshot?.stockItems ?? 0} mã.`,
+          refresh: `✅ Đã lấy lại tồn kho (${result.snapshot?.stockItems ?? 0} mã).`,
+          close: "🔒 Đã chốt số. Đợt kiểm kê này đã bị khóa.",
+        }[action];
+        alert(done);
+        setLastSaved("");
+        setRecentSavedList([]);
+      }
+    } catch (e) {
+      console.error(e);
+      alert("❌ Lỗi mạng, không thực hiện được!");
+    }
+    setSessionBusy(false);
+    loadSessions(store);
+    loadProgress(store);
+  };
+
+  const fmtTime = (iso: string | null | undefined) =>
+    iso ? new Date(iso).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour12: false }) : "—";
+
+  const fetchHistory = async (sessionId: number | null = viewSessionId) => {
     setLoadingHistory(true);
     try {
-      const res = await fetch(`/api/history?store=${encodeURIComponent(store)}&currentUser=${encodeURIComponent(userName)}`);
+      const sessionQs = sessionId ? `&sessionId=${sessionId}` : "";
+      const res = await fetch(`/api/history?store=${encodeURIComponent(store)}&currentUser=${encodeURIComponent(userName)}${sessionQs}`);
       const result = await res.json();
       if (result.success) setHistoryList(result.data);
     } catch (e) {
@@ -213,81 +282,68 @@ export default function Home() {
     const query = e.target.value;
     setSearchQuery(query);
     
-    if (query.length < 2) { 
-      setSearchResults([]); 
-      return; 
+    if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
+    if (query.trim().length < 2) {
+      searchSeqRef.current += 1;
+      setSearchResults([]);
+      setIsSearching(false);
+      return;
     }
-    
-    const qClean = query.toLowerCase().trim();
-    const qCode = qClean.replace(/[^a-z0-9]/g, ''); 
-    
-    const results = data.danhMuc.filter((row: any) => {
-      if(row.length < 7 || !row[6] || String(row[6]).trim() === "") return false;
-      const ma = String(row[0]).toLowerCase().trim().replace(/[^a-z0-9]/g, '');
-      const ten = String(row[6]).toLowerCase();
-      let maVach = String(row[2] || "").toLowerCase().trim();
-      if (maVach.endsWith('.0')) maVach = maVach.slice(0, -2);
-      const maVachClean = maVach.replace(/[^a-z0-9]/g, '');
 
-      return ma.includes(qCode) || 
-             maVachClean.includes(qCode) || 
-             maVachClean.endsWith(qCode) || 
-             ten.includes(qClean);
-    }).slice(0, 20);
-    
-    setSearchResults(results);
+    // Chờ người dùng ngừng gõ ~200ms rồi mới hỏi database; bỏ qua kết quả của lần gõ cũ trả về muộn
+    setIsSearching(true);
+    const seq = ++searchSeqRef.current;
+    searchTimerRef.current = setTimeout(async () => {
+      try {
+        const res = await fetch(`/api/search?q=${encodeURIComponent(query.trim())}`);
+        const result = await res.json();
+        if (seq !== searchSeqRef.current) return;
+        if (result.success) {
+          setSearchResults(result.data || []);
+          setLoadError("");
+        } else {
+          setLoadError(result.error || "Không tìm kiếm được.");
+        }
+      } catch (err) {
+        if (seq !== searchSeqRef.current) return;
+        console.error("Lỗi tìm kiếm:", err);
+        setLoadError("Không kết nối được máy chủ.");
+      }
+      if (seq === searchSeqRef.current) setIsSearching(false);
+    }, 200);
   };
 
-  const selectProduct = (item: any) => {
-    const maHang = String(item[0]).trim();
-    let maVach = String(item[2] || "").trim();
-    if (maVach.endsWith('.0')) maVach = maVach.slice(0, -2);
-    
-    let sysQty = 0;
-    const tonRow = data.tonKho.find((r: any) => 
-      String(r[0]).trim().toLowerCase() === store.trim().toLowerCase() && 
-      String(r[1]).trim() === maHang
-    );
-    
-    if (tonRow) sysQty = parseQty(tonRow[7]);
-    
-    setSelectedProduct({
-      maHang: maHang, 
-      barcode: maVach, 
-      name: String(item[6] || ""), 
-      unit: String(item[8] || "-"), 
-      sysQty: sysQty
-    });
-    
-    setSearchQuery(""); 
-    setSearchResults([]); 
-    setCountQty(""); 
-    setStep(3);
+  // Lấy thông tin sản phẩm + tồn hệ thống từ database rồi sang bước nhập số lượng.
+  // Truyền maHang (chọn từ danh sách) hoặc code (kết quả quét). Trả về true nếu tìm thấy.
+  const openProduct = async (ref: { maHang?: string; code?: string }): Promise<boolean> => {
+    const qs = new URLSearchParams({ store });
+    if (ref.maHang) qs.set('maHang', ref.maHang);
+    else if (ref.code) qs.set('code', ref.code);
+    try {
+      const res = await fetch(`/api/product?${qs.toString()}`);
+      const result = await res.json();
+      if (!result.success) {
+        alert("❌ Lỗi tải sản phẩm: " + (result.error || "không rõ"));
+        return true; // đã báo lỗi, không chuyển sang form hàng ngoài danh mục
+      }
+      if (!result.found) return false;
 
-    checkCounted(maHang);
+      setSelectedProduct(result.product);
+      setSearchQuery("");
+      setSearchResults([]);
+      setCountQty("");
+      setStep(3);
+      checkCounted(result.product.maHang);
+      return true;
+    } catch (err) {
+      console.error("Lỗi tải sản phẩm:", err);
+      alert("❌ Lỗi mạng, không thể tải sản phẩm!");
+      return true;
+    }
   };
 
-  const normalizeScanCode = (value: unknown): string => {
-    let rawValue = String(value || "").trim().toLowerCase();
-    if (rawValue.endsWith(".0")) rawValue = rawValue.slice(0, -2);
-    return rawValue.replace(/[^a-z0-9]/g, "");
-  };
-
-  const findScannedProduct = (decodedText: string) => {
-    const scannedCode = normalizeScanCode(decodedText);
-    if (!scannedCode) return null;
-
-    const exactMatches = data.danhMuc.filter((row: any) => {
-      const productCode = normalizeScanCode(row[0]);
-      const barcode = normalizeScanCode(row[2]);
-      return productCode === scannedCode || barcode === scannedCode;
-    });
-    if (exactMatches.length === 1) return exactMatches[0];
-
-    // Chỉ cho phép hậu tố đủ dài và duy nhất, tránh nhảy nhầm khi decoder trả mã ngắn.
-    if (scannedCode.length < 8) return null;
-    const suffixMatches = data.danhMuc.filter((row: any) => normalizeScanCode(row[2]).endsWith(scannedCode));
-    return suffixMatches.length === 1 ? suffixMatches[0] : null;
+  const selectProduct = (item: { maHang: string }) => {
+    openProduct({ maHang: item.maHang });
   };
 
   // Phát tiếng "bíp" ngắn giống máy quét mã vạch siêu thị (Web Audio API, chạy tốt trên iOS/Android)
@@ -389,20 +445,18 @@ export default function Home() {
           playBeep();
           try { scanner.pause(true); } catch (e) {}
 
-          const found = findScannedProduct(decodedText);
-
           stopScanner();
 
-          if (found) {
-            selectProduct(found);
-          } else {
+          // Tra mã trong database; không thấy thì chuyển sang form hàng ngoài danh mục
+          openProduct({ code: decodedText }).then((found) => {
+            if (found) return;
             setOutsideBarcode(decodedText);
             setOutsideName("");
             setOutsideUnit("Cái");
             setOutsideQty("");
             setStep(4);
             checkCounted(decodedText);
-          }
+          });
         };
 
         const startCamera = async () => {
@@ -446,22 +500,22 @@ export default function Home() {
 
   const handleSave = async () => {
     if (countQty === "") return alert("Vui lòng nhập số lượng kiểm kê thực tế!");
-    setIsSaving(true);
-    
+    if (isSaving) return;
     const thucTeVal = parseFloat(countQty);
-    const diff = thucTeVal - selectedProduct.sysQty;
+    if (!Number.isFinite(thucTeVal)) return alert("Số lượng không hợp lệ!");
+    setIsSaving(true);
     const locationTrimmed = location.trim();
     
+    // Tồn hệ thống do server tự tính từ database, không gửi từ điện thoại
     const payload = {
+      clientId: getClientId(`save|${store}|${selectedProduct.maHang}|${thucTeVal}|${locationTrimmed}|${userName}`),
       store, 
       location: locationTrimmed,
       barcode: selectedProduct.maHang, 
       name: selectedProduct.name,
-      sysQty: selectedProduct.sysQty, 
       countQty: thucTeVal,
       maVach: selectedProduct.barcode, 
       unit: selectedProduct.unit, 
-      diff, 
       userName
     };
     
@@ -474,6 +528,7 @@ export default function Home() {
       const result = await res.json();
       
       if (result.success) {
+        saveIdRef.current = null;
         saveLocationOption(store, locationTrimmed);
         const savedMsg = `Đã lưu: ${selectedProduct.name} - SL: ${thucTeVal} ${selectedProduct.unit}${locationTrimmed ? ` (Vị trí: ${locationTrimmed})` : ''}`;
         setLastSaved(savedMsg);
@@ -495,14 +550,18 @@ export default function Home() {
     if (!outsideName.trim()) return alert("Vui lòng nhập tên sản phẩm!");
     if (outsideQty === "") return alert("Vui lòng nhập số lượng thực tế!");
 
+    if (isSaving) return;
+    const outsideQtyVal = parseFloat(outsideQty);
+    if (!Number.isFinite(outsideQtyVal)) return alert("Số lượng không hợp lệ!");
     setIsSaving(true);
     const locationTrimmed = location.trim();
     const payload = {
+      clientId: getClientId(`outside|${store}|${outsideBarcode.trim()}|${outsideName.trim()}|${outsideQtyVal}|${locationTrimmed}|${userName}`),
       store,
       location: locationTrimmed,
       barcode: outsideBarcode.trim(),
       name: outsideName.trim(),
-      countQty: parseFloat(outsideQty) || 0,
+      countQty: outsideQtyVal,
       unit: outsideUnit.trim(),
       userName
     };
@@ -515,6 +574,7 @@ export default function Home() {
       });
       const result = await res.json();
       if (result.success) {
+        saveIdRef.current = null;
         saveLocationOption(store, locationTrimmed);
         const savedMsg = `Đã lưu ngoài DM: ${outsideName} - SL: ${outsideQty}${locationTrimmed ? ` (Vị trí: ${locationTrimmed})` : ''}`;
         setLastSaved(savedMsg);
@@ -576,7 +636,7 @@ export default function Home() {
     </div>
   );
 
-  const handleUpdateHistoryQty = async (rowIndex: number, currentQty: number) => {
+  const handleUpdateHistoryQty = async (id: number, currentQty: number) => {
     if (!isAdmin) return; 
     const newQtyStr = prompt("Nhập số lượng thực tế MỚI để lưu lại:", currentQty.toString());
     if (newQtyStr === null || newQtyStr.trim() === "") return;
@@ -588,7 +648,7 @@ export default function Home() {
       const res = await fetch('/api/history', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ rowIndex, newQty })
+        body: JSON.stringify({ id, newQty, currentUser: userName })
       });
       const result = await res.json();
       if (result.success) {
@@ -603,12 +663,12 @@ export default function Home() {
     }
   };
 
-  const handleDeleteHistoryRow = async (rowIndex: number) => {
+  const handleDeleteHistoryRow = async (id: number) => {
     if (!isAdmin) return; 
     if (!confirm("⚠️ Chú ý: Bạn đang thực hiện quyền XÓA với tư cách Admin.\nBạn có chắc chắn muốn xóa vĩnh viễn dòng này không?")) return;
 
     try {
-      const res = await fetch(`/api/history?rowIndex=${rowIndex}`, {
+      const res = await fetch(`/api/history?id=${id}&currentUser=${encodeURIComponent(userName)}`, {
         method: 'DELETE',
       });
       const result = await res.json();
@@ -624,10 +684,11 @@ export default function Home() {
     }
   };
 
-  const handleExportReport = async () => {
+  const handleExportReport = async (sessionId: number | null = null) => {
     setIsExporting(true);
     try {
-      const res = await fetch(`/api/export?store=${encodeURIComponent(store)}`);
+      const sessionQs = sessionId ? `&sessionId=${sessionId}` : "";
+      const res = await fetch(`/api/export?store=${encodeURIComponent(store)}${sessionQs}`);
       if (!res.ok) throw new Error("Lỗi Server khi tải báo cáo");
       
       const result = await res.json();
@@ -655,8 +716,24 @@ export default function Home() {
 
       const workbook = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(workbook, worksheet, "BaoCaoKiemKe");
-      
-      const fileName = `${store.replace(/[^a-zA-Z0-9]/g, "_")}_BaoCao.xlsx`;
+
+      // Sheet thông tin đợt: để biết file này chốt theo tồn kho lúc nào
+      const info = result.session;
+      if (info) {
+        const infoSheet = XLSX.utils.aoa_to_sheet([
+          ["Kho", displayStoreName(store)],
+          ["Đợt kiểm kê", info.name],
+          ["Trạng thái", info.status === 'closed' ? "Đã chốt số" : "Đang kiểm"],
+          ["Tồn kho lấy lúc", fmtTime(info.stockTakenAt)],
+          ["Mở đợt lúc", fmtTime(info.openedAt)],
+          ["Chốt lúc", info.status === 'closed' ? fmtTime(info.closedAt) : "—"],
+        ]);
+        infoSheet['!cols'] = [{wch: 18}, {wch: 40}];
+        XLSX.utils.book_append_sheet(workbook, infoSheet, "ThongTinDot");
+      }
+
+      const slug = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+      const fileName = `${slug(displayStoreName(store))}${info?.name ? `_${slug(info.name)}` : ''}_BaoCao.xlsx`;
       XLSX.writeFile(workbook, fileName);
 
     } catch (e) {
@@ -666,6 +743,10 @@ export default function Home() {
     setIsExporting(false);
   };
 
+  // Đợt đã chốt chỉ để xem (database cũng chặn ghi); chỉ đợt đang mở mới sửa/xóa được
+  const viewingClosed = viewSessionId !== null && sessionPast.some((s: any) => s.id === viewSessionId);
+  const canEditHistory = isAdmin && !viewingClosed;
+
   const displayedHistory = historyList.filter(item => {
     const term = historySearchTerm.toLowerCase().trim();
     const termCode = term.replace(/[^a-z0-9]/g, '');
@@ -673,23 +754,18 @@ export default function Home() {
     let maVach = String(item.maVach || "").toLowerCase().trim();
     if (maVach.endsWith('.0')) maVach = maVach.slice(0, -2);
     const maVachClean = maVach.replace(/[^a-z0-9]/g, '');
+    const maHang = String(item.maHang || "").toLowerCase();
+    const tenHang = String(item.tenHang || "").toLowerCase();
+    const user = String(item.userName || "").toLowerCase();
     
     return (
-      item.maHang.toLowerCase().includes(termCode) ||
+      maHang.includes(termCode) ||
       maVachClean.includes(termCode) ||
       maVachClean.endsWith(termCode) ||
-      item.tenHang.toLowerCase().includes(term) ||
-      (item.userName && item.userName.toLowerCase().includes(term))
+      tenHang.includes(term) ||
+      user.includes(term)
     );
   });
-
-  if (loading) {
-    return (
-      <div className="d-flex justify-content-center align-items-center vh-100 bg-light">
-        <h4 className="text-primary fw-bold">⏳ Đang tải hệ thống và cơ sở dữ liệu kho...</h4>
-      </div>
-    );
-  }
 
   return (
     <div className="container-fluid bg-light min-vh-100 py-4">
@@ -735,12 +811,17 @@ export default function Home() {
       )}
 
       <div className="container" style={{ maxWidth: '1200px' }}>
+        {loadError && (
+          <div className="alert alert-danger fw-bold shadow-sm">
+            Lỗi: {loadError}
+          </div>
+        )}
         
         {step > 0 && (
           <div className="d-none d-md-flex justify-content-between align-items-center mb-4 pb-3 border-bottom bg-white p-3 rounded-4 shadow-sm">
             <div>
               <h3 className="text-primary fw-bold m-0">🖥️ HỆ THỐNG KIỂM KÊ KHO (PC VERSION)</h3>
-              <span className="text-muted small">Kho đang làm việc: <strong className="text-success">{store}</strong></span>
+              <span className="text-muted small">Kho đang làm việc: <strong className="text-success">{displayStoreName(store)}</strong></span>
             </div>
             <div className="d-flex align-items-center gap-3">
               <span className={`badge fs-6 py-2 px-3 ${isAdmin ? 'bg-danger' : 'bg-secondary'}`}>
@@ -753,7 +834,7 @@ export default function Home() {
 
         {fromOrderApp && (
           <div className="d-none d-md-block alert alert-info border-0 shadow-sm mb-4 fw-bold">
-            🔗 Đã mở từ app đơn hàng · Người dùng: <span className="text-primary">{userName || '...'}</span> · Kho: <span className="text-success">{store || '...'}</span>
+            🔗 Đã mở từ app đơn hàng · Người dùng: <span className="text-primary">{userName || '...'}</span> · Kho: <span className="text-success">{store ? displayStoreName(store) : '...'}</span>
           </div>
         )}
 
@@ -794,7 +875,7 @@ export default function Home() {
                   onChange={(e) => setStore(e.target.value)}
                 >
                   <option value="">-- Chọn cửa hàng --</option>
-                  {STORES.map((s: string) => <option key={s} value={s}>{s}</option>)}
+                  {STORES.map((s: string) => <option key={s} value={s}>{displayStoreName(s)}</option>)}
                 </select>
                 <button 
                   className="btn btn-primary btn-lg w-100 fw-bold shadow-sm" 
@@ -802,7 +883,13 @@ export default function Home() {
                     if(!store) alert("Vui lòng chọn cửa hàng!"); 
                     else { 
                       setStep(2); 
+                      setSessionCurrent(null);
+                      setSessionPast([]);
+                      setProgress(null);
+                      setLastSaved("");
+                      setRecentSavedList([]);
                       loadProgress(store); 
+                      loadSessions(store);
                       const opts = loadLocationOptions(store);
                       setLocationOptions(opts);
                       setLocation(opts[0] || "");
@@ -825,12 +912,19 @@ export default function Home() {
                 <div className="d-flex justify-content-between align-items-center mb-3">
                   <h5 className="text-primary fw-bold m-0">🔍 Tìm kiếm & Quét sản phẩm</h5>
                   <div>
-                    <button className="btn btn-sm btn-outline-info me-2 fw-bold" onClick={() => { setStep(5); fetchHistory(); setHistorySearchTerm(""); }}>📋 Lịch sử nhập</button>
+                    <button className="btn btn-sm btn-outline-info me-2 fw-bold" onClick={() => { setViewSessionId(null); setStep(5); fetchHistory(null); setHistorySearchTerm(""); }}>📋 Lịch sử nhập</button>
                     <button className="btn btn-sm btn-outline-secondary" onClick={() => setStep(1)}>Đổi kho</button>
                   </div>
                 </div>
 
                 {lastSaved && <div className="alert alert-success py-2 small fw-bold shadow-sm mb-3">🔔 {lastSaved}</div>}
+
+                {!loadingSession && !sessionCurrent && (
+                  <div className="alert alert-warning fw-bold mb-3">
+                    ⚠️ Kho này chưa có đợt kiểm kê đang mở (hoặc đã chốt số), nên chưa thể nhập số liệu.
+                    {isAdmin ? " Bấm “Mở đợt kiểm kê” ở khung bên phải." : " Hãy nhờ Admin mở đợt kiểm kê (lấy tồn kho) trước."}
+                  </div>
+                )}
 
                 <div className="mb-3">
                   <label className="form-label fw-bold text-dark">Nhập mã hàng, mã vạch hoặc tên sản phẩm:</label>
@@ -842,32 +936,36 @@ export default function Home() {
                     value={searchQuery} 
                     onChange={handleSearch} 
                     autoComplete="off"
+                    disabled={!sessionCurrent}
                   />
                 </div>
+
+                {isSearching && searchResults.length === 0 && (
+                  <div className="text-muted small mb-2">⏳ Đang tìm...</div>
+                )}
+                {!isSearching && searchQuery.trim().length >= 2 && searchResults.length === 0 && !loadError && (
+                  <div className="text-muted small mb-2">Không tìm thấy sản phẩm nào khớp.</div>
+                )}
 
                 {searchResults.length > 0 && (
                   <div className="mb-3 position-relative">
                     <ul className="list-group shadow border rounded-3" style={{ maxHeight: '350px', overflowY: 'auto' }}>
-                      {searchResults.map((item: any, idx: number) => {
-                        let mv = String(item[2] || "");
-                        if (mv.endsWith('.0')) mv = mv.slice(0, -2); 
-                        return (
-                          <li 
-                            key={idx} 
-                            className="list-group-item list-group-item-action py-3 px-3 d-flex justify-content-between align-items-center" 
-                            style={{ cursor: 'pointer' }} 
-                            onClick={() => selectProduct(item)}
-                          >
-                            <div>
-                              <strong className="text-primary fs-6">{item[6]}</strong><br/>
-                              <small className="text-muted">
-                                Mã hàng: <strong>{item[0]}</strong> | Mã vạch: <strong>{mv || "N/A"}</strong>
-                              </small>
-                            </div>
-                            <span className="badge bg-info text-dark fs-6">ĐVT: {item[8] || "-"}</span>
-                          </li>
-                        )
-                      })}
+                      {searchResults.map((item: any) => (
+                        <li 
+                          key={item.maHang} 
+                          className="list-group-item list-group-item-action py-3 px-3 d-flex justify-content-between align-items-center" 
+                          style={{ cursor: 'pointer' }} 
+                          onClick={() => selectProduct(item)}
+                        >
+                          <div>
+                            <strong className="text-primary fs-6">{item.ten}</strong><br/>
+                            <small className="text-muted">
+                              Mã hàng: <strong>{item.maHang}</strong> | Mã vạch: <strong>{item.maVach || "N/A"}</strong>
+                            </small>
+                          </div>
+                          <span className="badge bg-info text-dark fs-6">ĐVT: {item.dvt || "-"}</span>
+                        </li>
+                      ))}
                     </ul>
                   </div>
                 )}
@@ -876,12 +974,14 @@ export default function Home() {
                   <button 
                     className={`btn ${isScanningLive ? 'btn-danger' : 'btn-success'} flex-grow-1 py-3 fw-bold shadow-sm`} 
                     onClick={toggleLiveCamera}
+                    disabled={!sessionCurrent && !isScanningLive}
                   >
                     {isScanningLive ? "🛑 Tắt Camera Web" : "📷 Bật Camera Quét Mã"}
                   </button>
 
                   <button 
                     className="btn btn-warning flex-grow-1 py-3 fw-bold shadow-sm text-dark" 
+                    disabled={!sessionCurrent}
                     onClick={() => {
                       setOutsideBarcode("");
                       setOutsideName("");
@@ -897,8 +997,72 @@ export default function Home() {
             </div>
 
             <div className="col-lg-5">
+              {/* ĐỢT KIỂM KÊ: tồn kho được chụp tại thời điểm đi kiểm của từng chi nhánh, chốt xong là khóa */}
               <div className="card p-4 shadow border-0 rounded-4 bg-white mb-4">
-                <h5 className="text-success fw-bold mb-3">📊 Tiến độ kiểm kê kho</h5>
+                <h5 className="text-primary fw-bold mb-3">📅 Đợt kiểm kê của kho này</h5>
+                {loadingSession ? (
+                  <div className="text-center text-muted py-2">⏳ Đang tải...</div>
+                ) : sessionCurrent ? (
+                  <>
+                    <div className="p-3 bg-light border border-success rounded-3 mb-3">
+                      <div className="fw-bold text-success">🟢 {sessionCurrent.name} <span className="badge bg-success ms-1">Đang kiểm</span></div>
+                      <div className="small text-muted mt-1">Tồn kho lấy lúc: <strong>{fmtTime(sessionCurrent.stockTakenAt)}</strong></div>
+                      <div className="small text-muted">Số mã có tồn: <strong>{sessionCurrent.stockItems}</strong> · Đã nhập: <strong>{sessionCurrent.countRows}</strong> dòng</div>
+                    </div>
+                    {isAdmin && (
+                      <div className="d-flex gap-2">
+                        <button className="btn btn-outline-secondary btn-sm fw-bold flex-grow-1" onClick={() => runSessionAction('refresh')} disabled={sessionBusy}>
+                          🔄 Lấy lại tồn kho
+                        </button>
+                        <button className="btn btn-danger btn-sm fw-bold flex-grow-1" onClick={() => runSessionAction('close')} disabled={sessionBusy}>
+                          {sessionBusy ? "⏳ Đang xử lý..." : "🔒 Chốt số kho"}
+                        </button>
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    <div className="small text-muted mb-3">
+                      Chưa có đợt đang mở. Khi mở đợt, tồn kho của <strong>chỉ kho này</strong> được lấy từ Google Sheets ngay lúc đó và giữ cố định; các kho khác hoặc đợt đã chốt không bị ảnh hưởng.
+                    </div>
+                    {isAdmin ? (
+                      <button className="btn btn-primary w-100 fw-bold" onClick={() => runSessionAction('open')} disabled={sessionBusy}>
+                        {sessionBusy ? "⏳ Đang lấy tồn kho..." : "➕ Mở đợt kiểm kê (lấy tồn kho ngay bây giờ)"}
+                      </button>
+                    ) : (
+                      <div className="text-muted small fw-bold">Chỉ Admin mới mở được đợt kiểm kê.</div>
+                    )}
+                  </>
+                )}
+
+                {sessionPast.length > 0 && (
+                  <div className="mt-3 pt-3 border-top">
+                    <div className="fw-bold text-secondary small mb-2">🔒 Các đợt đã chốt ({sessionPast.length})</div>
+                    <div className="list-group list-group-flush" style={{ maxHeight: '220px', overflowY: 'auto' }}>
+                      {sessionPast.map((s: any) => (
+                        <div key={s.id} className="list-group-item px-0 py-2 small">
+                          <div className="d-flex justify-content-between align-items-start gap-2">
+                            <div>
+                              <strong className="text-dark">{s.name}</strong>
+                              <div className="text-muted">
+                                {s.isLegacy ? "Dữ liệu cũ" : <>Tồn lúc {fmtTime(s.stockTakenAt)}</>} · Chốt {fmtTime(s.closedAt)}
+                              </div>
+                              <div className="text-muted">Đã kiểm {s.countedItems} mã · {s.countRows} dòng</div>
+                            </div>
+                            <div className="d-flex flex-column gap-1">
+                              <button className="btn btn-outline-primary btn-sm fw-bold" onClick={() => handleExportReport(s.id)} disabled={isExporting}>📥 Báo cáo</button>
+                              <button className="btn btn-outline-info btn-sm fw-bold" onClick={() => { setViewSessionId(s.id); setHistorySearchTerm(""); setStep(5); fetchHistory(s.id); }}>📋 Xem</button>
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="card p-4 shadow border-0 rounded-4 bg-white mb-4">
+                <h5 className="text-success fw-bold mb-3">📊 Tiến độ đợt đang kiểm</h5>
                 {loadingProgress ? (
                   <div className="text-center text-muted py-3">⏳ Đang tải dữ liệu tiến độ...</div>
                 ) : progress ? (
@@ -923,14 +1087,14 @@ export default function Home() {
                     
                     <button 
                       className="btn btn-outline-primary w-100 fw-bold py-2 mb-2" 
-                      onClick={handleExportReport}
+                      onClick={() => handleExportReport(null)}
                       disabled={isExporting}
                     >
                       {isExporting ? "⏳ ĐANG XUẤT FILE EXCEL..." : "📥 TẢI BÁO CÁO CHÊNH LỆCH (EXCEL)"}
                     </button>
                   </>
                 ) : (
-                  <div className="text-center text-muted small">Chưa có dữ liệu tiến độ.</div>
+                  <div className="text-center text-muted small">{sessionCurrent ? "Chưa có dữ liệu tiến độ." : "Chưa có đợt kiểm kê đang mở."}</div>
                 )}
               </div>
 
@@ -1100,6 +1264,35 @@ export default function Home() {
             </div>
 
             <div className="p-4">
+              <div className="row mb-3">
+                <div className="col-12">
+                  <label className="form-label fw-bold text-dark">📅 Đợt kiểm kê đang xem:</label>
+                  <select
+                    className="form-select form-select-lg border-primary"
+                    value={viewSessionId ?? ""}
+                    onChange={(e) => {
+                      const next = e.target.value ? Number(e.target.value) : null;
+                      setViewSessionId(next);
+                      fetchHistory(next);
+                    }}
+                  >
+                    {sessionCurrent ? (
+                      <option value="">🟢 {sessionCurrent.name} (đang kiểm)</option>
+                    ) : (
+                      <option value="">— Chưa có đợt đang mở —</option>
+                    )}
+                    {sessionPast.map((s: any) => (
+                      <option key={s.id} value={s.id}>🔒 {s.name} (đã chốt {fmtTime(s.closedAt)})</option>
+                    ))}
+                  </select>
+                  {viewingClosed && (
+                    <div className="form-text text-danger fw-bold mt-2">
+                      🔒 Đợt đã chốt số: chỉ xem, không sửa hoặc xóa được.
+                    </div>
+                  )}
+                </div>
+              </div>
+
               <div className="row mb-4">
                 <div className="col-12">
                   <label className="form-label fw-bold text-dark">
@@ -1115,12 +1308,12 @@ export default function Home() {
                   />
                   {!isAdmin && (
                     <div className="form-text text-info fw-bold mt-2">
-                      📌 Chế độ nhân viên: Bạn chỉ xem và tìm kiếm được các mã hàng do bạn ({userName}) nhập tại kho {store}.
+                      📌 Chế độ nhân viên: Bạn chỉ xem và tìm kiếm được các mã hàng do bạn ({userName}) nhập tại kho {displayStoreName(store)}.
                     </div>
                   )}
                   {isAdmin && (
                     <div className="form-text text-danger fw-bold mt-2">
-                      👑 Chế độ Admin: Đang hiển thị toàn bộ lịch sử của tất cả các kho trên hệ thống.
+                      👑 Chế độ Admin: Đang hiển thị toàn bộ dòng của đợt này tại kho {displayStoreName(store)}.
                     </div>
                   )}
                 </div>
@@ -1149,14 +1342,14 @@ export default function Home() {
                         <th className="text-center" style={{ width: '8%' }}>Hệ thống</th>
                         <th className="text-center" style={{ width: '8%' }}>Thực tế</th>
                         <th className="text-center" style={{ width: '9%' }}>Chênh lệch</th>
-                        {isAdmin && <th className="text-center" style={{ width: '14%' }}>Thao tác</th>}
+                        {canEditHistory && <th className="text-center" style={{ width: '14%' }}>Thao tác</th>}
                       </tr>
                     </thead>
                     <tbody>
                       {displayedHistory.map((item, idx) => (
                         <tr key={idx}>
                           <td><small className="text-muted">{item.time}</small></td>
-                          <td><small className="text-secondary fw-bold">{item.store.replace('Kho Địa điểm kinh doanh ', 'CH ')}</small></td>
+                          <td><small className="text-secondary fw-bold">{displayStoreName(item.store)}</small></td>
                           <td><small className="text-dark">{item.location || "-"}</small></td>
                           <td>
                             <span className="badge bg-secondary px-2 py-1">{item.userName || "N/A"}</span>
@@ -1171,19 +1364,19 @@ export default function Home() {
                           <td className={`text-center fw-bold fs-6 ${item.chenhLech < 0 ? 'text-danger' : item.chenhLech > 0 ? 'text-primary' : 'text-muted'}`}>
                             {item.chenhLech}
                           </td>
-                          {isAdmin && (
+                          {canEditHistory && (
                             <td className="text-center">
                               <div className="d-flex justify-content-center gap-2">
                                 <button 
                                   className="btn btn-sm btn-warning fw-bold text-dark shadow-sm px-3" 
-                                  onClick={() => handleUpdateHistoryQty(item.rowIndex, item.slThucTe)}
+                                  onClick={() => handleUpdateHistoryQty(item.id, item.slThucTe)}
                                   title="Chỉnh sửa số lượng"
                                 >
                                   ✏️ Sửa
                                 </button>
                                 <button 
                                   className="btn btn-sm btn-danger fw-bold shadow-sm px-3" 
-                                  onClick={() => handleDeleteHistoryRow(item.rowIndex)}
+                                  onClick={() => handleDeleteHistoryRow(item.id)}
                                   title="Xóa dòng kiểm kê này"
                                 >
                                   🗑️ Xóa
