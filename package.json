@@ -9,6 +9,7 @@
     "lint": "eslint"
   },
   "dependencies": {
+    "@supabase/supabase-js": "2.120.0",
     "bootstrap": "^5.3.8",
     "googleapis": "^173.0.0",
     "html5-qrcode": "^2.3.8",

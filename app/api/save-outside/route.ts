@@ -1,0 +1,40 @@
+import { NextResponse } from 'next/server';
+import { db, fail } from '@/lib/supabase';
+
+export const dynamic = 'force-dynamic';
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+// Lưu hàng NGOÀI danh mục: cùng bảng `counts`, đánh dấu is_outside = true (không còn tách nhiều sheet theo kho).
+export async function POST(request: Request) {
+  try {
+    const body = await request.json();
+    const { clientId, store, location, barcode, name, countQty, unit, userName } = body;
+
+    const qty = Number(countQty);
+    if (!Number.isFinite(qty)) {
+      return NextResponse.json({ success: false, error: 'Số lượng không hợp lệ' }, { status: 400 });
+    }
+    if (!store || !String(barcode || '').trim() || !String(name || '').trim()) {
+      return NextResponse.json({ success: false, error: 'Thiếu kho, mã vạch hoặc tên sản phẩm' }, { status: 400 });
+    }
+
+    const { data, error } = await db().rpc('add_count', {
+      p_client_id: UUID_RE.test(String(clientId || '')) ? clientId : null,
+      p_store: store,
+      p_location: location || '',
+      p_ma_hang: String(barcode),
+      p_ten: String(name),
+      p_count_qty: qty,
+      p_ma_vach: String(barcode),
+      p_dvt: unit || 'Cái',
+      p_user: userName || '',
+      p_is_outside: true,
+    });
+    if (error) throw error;
+
+    return NextResponse.json({ success: true, duplicate: data === null });
+  } catch (error) {
+    return fail(error);
+  }
+}
