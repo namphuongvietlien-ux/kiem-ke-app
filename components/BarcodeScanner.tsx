@@ -7,6 +7,7 @@ import {
   describeCameraError,
   startScanner,
   type ScannerControls,
+  type ZoomRange,
 } from '@/lib/barcode-scanner';
 
 type Props = {
@@ -26,8 +27,8 @@ export default function BarcodeScanner({ onDetected, onClose, onManual }: Props)
   const [error, setError] = useState('');
   const [torchSupported, setTorchSupported] = useState(false);
   const [torchOn, setTorchOn] = useState(false);
-  const [zoomLevels, setZoomLevels] = useState<number[]>([]);
-  const [zoomIdx, setZoomIdx] = useState(0);
+  const [zoom, setZoom] = useState<ZoomRange | null>(null);
+  const [zoomValue, setZoomValue] = useState(1);
   const [photoBusy, setPhotoBusy] = useState(false);
   const [photoMsg, setPhotoMsg] = useState('');
 
@@ -38,7 +39,7 @@ export default function BarcodeScanner({ onDetected, onClose, onManual }: Props)
     setStatus('starting');
     setError('');
     setTorchOn(false);
-    setZoomIdx(0);
+    setZoom(null);
 
     startScanner({
       video,
@@ -54,7 +55,8 @@ export default function BarcodeScanner({ onDetected, onClose, onManual }: Props)
         }
         controlsRef.current = controls;
         setTorchSupported(controls.torchSupported);
-        setZoomLevels(controls.zoomLevels);
+        setZoom(controls.zoom);
+        if (controls.zoom) setZoomValue(controls.zoom.initial);
       })
       .catch((e) => {
         if (cancelled) return;
@@ -79,10 +81,9 @@ export default function BarcodeScanner({ onDetected, onClose, onManual }: Props)
     if (await controlsRef.current?.setTorch(next)) setTorchOn(next);
   };
 
-  const cycleZoom = async () => {
-    if (zoomLevels.length === 0) return;
-    const next = (zoomIdx + 1) % zoomLevels.length;
-    if (await controlsRef.current?.setZoom(zoomLevels[next])) setZoomIdx(next);
+  const changeZoom = (value: number) => {
+    setZoomValue(value);
+    controlsRef.current?.setZoom(value);
   };
 
   const onPhoto = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -130,9 +131,10 @@ export default function BarcodeScanner({ onDetected, onClose, onManual }: Props)
         autoPlay
         style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover' }}
         onClick={(e) => {
-          // Lưới an toàn cho iOS: nếu video đứng hình thì chạm để chạy tiếp
+          // Lưới an toàn cho iOS: nếu video đứng hình thì chạm để chạy tiếp; chạm cũng để lấy nét lại
           const v = e.currentTarget;
           if (v.paused) v.play().catch(() => {});
+          controlsRef.current?.refocus();
         }}
       />
 
@@ -176,7 +178,7 @@ export default function BarcodeScanner({ onDetected, onClose, onManual }: Props)
         style={{ zIndex: 2002, background: 'linear-gradient(180deg, rgba(0,0,0,0.75), transparent)' }}
       >
         <span className="text-white fw-bold small">
-          {status === 'starting' ? '⏳ Đang mở camera...' : '📷 Đưa mã vạch vào giữa khung'}
+          {status === 'starting' ? '⏳ Đang mở camera...' : '📷 Đưa mã vạch vào khung · chạm để lấy nét'}
         </span>
         <button className="btn btn-danger fw-bold shadow-sm px-3" onClick={onClose}>
           ✕ Đóng
@@ -217,15 +219,27 @@ export default function BarcodeScanner({ onDetected, onClose, onManual }: Props)
           }}
         >
           {photoMsg && <div className="alert alert-danger fw-bold py-2 small">{photoMsg}</div>}
+          {zoom && (
+            <div className="d-flex align-items-center gap-2 mb-2 px-1">
+              <span className="text-white fw-bold small" style={{ minWidth: 64 }}>
+                🔍 {zoomValue.toFixed(1)}x
+              </span>
+              <input
+                type="range"
+                className="form-range flex-grow-1"
+                min={zoom.min}
+                max={zoom.max}
+                step={zoom.step}
+                value={zoomValue}
+                onChange={(e) => changeZoom(Number(e.target.value))}
+                aria-label="Zoom"
+              />
+            </div>
+          )}
           <div className="d-flex gap-2 justify-content-center flex-wrap">
             {torchSupported && (
               <button className={`btn fw-bold ${torchOn ? 'btn-warning' : 'btn-outline-light'}`} onClick={toggleTorch}>
                 🔦 {torchOn ? 'Tắt đèn' : 'Bật đèn'}
-              </button>
-            )}
-            {zoomLevels.length > 0 && (
-              <button className="btn btn-outline-light fw-bold" onClick={cycleZoom}>
-                🔍 Zoom {zoomLevels[zoomIdx]}x
               </button>
             )}
             <label className={`btn btn-outline-light fw-bold mb-0 ${photoBusy ? 'disabled' : ''}`}>
