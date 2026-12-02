@@ -53,11 +53,4 @@ body {
   .container-fluid h5 {
     line-height: 1.2;
   }
-
-  #reader-container video {
-    width: 100% !important;
-    height: auto !important;
-    max-height: 100dvh;
-    object-fit: contain;
-  }
 }

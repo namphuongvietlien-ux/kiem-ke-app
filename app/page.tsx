@@ -4,6 +4,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import 'bootstrap/dist/css/bootstrap.min.css';
 import * as XLSX from 'xlsx';
 import { STORE_LIST, canonicalStoreName, displayStoreName } from '@/lib/stores';
+import BarcodeScanner from '@/components/BarcodeScanner';
 
 // Giá trị `store` trong app luôn là TÊN GỐC (khóa trong DB/Sheets); chỉ khi hiển thị mới đổi sang tên ngắn.
 const STORES: string[] = STORE_LIST.map((s) => s.name);
@@ -61,13 +62,11 @@ export default function Home() {
   const [loadError, setLoadError] = useState<string>("");
 
   const [isScanningLive, setIsScanningLive] = useState<boolean>(false);
-  const [scanError, setScanError] = useState<string>("");
   const [locationOptions, setLocationOptions] = useState<string[]>([]);
   const [isNewLocation, setIsNewLocation] = useState<boolean>(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
-  const scannerRef = useRef<any>(null);
   const scanLockRef = useRef<boolean>(false);
-  const scanSessionRef = useRef<number>(0);
+  const audioCtxRef = useRef<AudioContext | null>(null);
   const searchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const searchSeqRef = useRef<number>(0);
   const saveIdRef = useRef<{ fingerprint: string; id: string } | null>(null);
@@ -142,20 +141,6 @@ export default function Home() {
       searchInputRef.current.focus();
     }
   }, [step]);
-
-  // Đảm bảo camera luôn được giải phóng khi rời trang / đổi bước (bắt buộc trên iOS Safari)
-  useEffect(() => {
-    return () => {
-      const scanner = scannerRef.current;
-      if (scanner) {
-        try {
-          if (scanner.getState && scanner.getState() !== 1 /* NOT_STARTED */) {
-            scanner.stop().catch(() => {});
-          }
-        } catch (e) {}
-      }
-    };
-  }, []);
 
   const loadProgress = async (storeName: string) => {
     setLoadingProgress(true);
@@ -346,11 +331,20 @@ export default function Home() {
     openProduct({ maHang: item.maHang });
   };
 
-  // Phát tiếng "bíp" ngắn giống máy quét mã vạch siêu thị (Web Audio API, chạy tốt trên iOS/Android)
-  const playBeep = () => {
+  // AudioContext phải được tạo/resume ngay trong thao tác chạm của người dùng (iOS chặn nếu không), nên mở khóa khi bấm nút quét.
+  const unlockAudio = () => {
     try {
       const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
-      const ctx = new AudioCtx();
+      if (!audioCtxRef.current) audioCtxRef.current = new AudioCtx();
+      audioCtxRef.current?.resume?.();
+    } catch (e) {}
+  };
+
+  // Phát tiếng "bíp" ngắn giống máy quét mã vạch siêu thị
+  const playBeep = () => {
+    try {
+      const ctx = audioCtxRef.current;
+      if (!ctx) return;
       const oscillator = ctx.createOscillator();
       const gain = ctx.createGain();
       oscillator.type = 'sine';
@@ -360,143 +354,47 @@ export default function Home() {
       gain.connect(ctx.destination);
       oscillator.start();
       oscillator.stop(ctx.currentTime + 0.1);
-      oscillator.onended = () => ctx.close();
     } catch (e) {}
   };
 
-  const stopScanner = async () => {
-    scanSessionRef.current += 1;
-    const scanner = scannerRef.current;
-    if (scanner) {
-      try {
-        const state = scanner.getState();
-        if (state === 2 /* SCANNING */ || state === 3 /* PAUSED */) {
-          await scanner.stop();
-        }
-      } catch (e) {}
-    }
-    setIsScanningLive(false);
-  };
+  const stopScanner = () => setIsScanningLive(false);
 
-  const toggleLiveCamera = async () => {
+  const toggleLiveCamera = () => {
     if (isScanningLive) {
-      await stopScanner();
+      stopScanner();
       return;
     }
-
-    setIsScanningLive(true);
-    setScanError("");
+    unlockAudio();
     scanLockRef.current = false;
-    const scanSession = ++scanSessionRef.current;
-
-    // iOS Safari chặn autoplay nếu video.play() bị gọi quá xa thao tác chạm của người dùng -> video bị đứng, hiện nút Play
-    // nên chủ động play() lại ngay khi camera đã khởi động, thay vì để lệ thuộc hoàn toàn vào thư viện
-    const forcePlayVideo = () => {
-      const videoEl = document.querySelector('#reader-container video') as HTMLVideoElement | null;
-      if (videoEl && videoEl.paused) {
-        videoEl.play().catch(() => {});
-      }
-    };
-
-    // Chờ overlay mount ổn định như bản đã hoạt động tốt trên mobile trước đây.
-    setTimeout(async () => {
-      try {
-        if (scanSession !== scanSessionRef.current) return;
-        const { Html5Qrcode, Html5QrcodeSupportedFormats } = await import('html5-qrcode');
-
-        // Dùng lại đúng 1 instance để tránh rò rỉ luồng camera (nguyên nhân Safari/iOS từ chối cấp quyền camera sau vài lần bật/tắt)
-        if (!scannerRef.current) {
-          scannerRef.current = new Html5Qrcode("reader-container", {
-            verbose: false,
-            // Giữ cấu hình decoder tương thích với iOS/Samsung đã chạy ổn ở 1c00c0d.
-            formatsToSupport: [
-              Html5QrcodeSupportedFormats.EAN_13,
-              Html5QrcodeSupportedFormats.EAN_8,
-              Html5QrcodeSupportedFormats.UPC_A,
-              Html5QrcodeSupportedFormats.UPC_E,
-              Html5QrcodeSupportedFormats.CODE_128,
-              Html5QrcodeSupportedFormats.CODE_39,
-              Html5QrcodeSupportedFormats.ITF,
-              Html5QrcodeSupportedFormats.QR_CODE,
-            ],
-          });
-        }
-        const scanner = scannerRef.current;
-        if (scanSession !== scanSessionRef.current) return;
-
-        const videoConstraints = {};
-
-        const scanConfig = {
-          fps: 15,
-          qrbox: (viewfinderWidth: number, viewfinderHeight: number) => {
-            const size = Math.floor(Math.min(viewfinderWidth, viewfinderHeight) * 0.75);
-            return { width: size, height: Math.floor(size * 0.55) };
-          },
-          aspectRatio: 1.777778,
-          disableFlip: false,
-        };
-
-        const onScanSuccess = (decodedText: string) => {
-          // Chặn xử lý trùng lặp khi camera bắt được nhiều khung hình liên tiếp cùng 1 mã
-          if (scanSession !== scanSessionRef.current || scanLockRef.current) return;
-          scanLockRef.current = true;
-
-          if (navigator.vibrate) navigator.vibrate(120);
-          playBeep();
-          try { scanner.pause(true); } catch (e) {}
-
-          stopScanner();
-
-          // Tra mã trong database; không thấy thì chuyển sang form hàng ngoài danh mục
-          openProduct({ code: decodedText }).then((found) => {
-            if (found) return;
-            setOutsideBarcode(decodedText);
-            setOutsideName("");
-            setOutsideUnit("Cái");
-            setOutsideQty("");
-            setStep(4);
-            checkCounted(decodedText);
-          });
-        };
-
-        const startCamera = async () => {
-          try {
-            await scanner.start({ facingMode: "environment", ...videoConstraints }, scanConfig, onScanSuccess, () => {});
-            return;
-          } catch (preferredError) {
-            const cameras = await Html5Qrcode.getCameras();
-            if (!cameras || cameras.length === 0) throw preferredError;
-            const rearCamera = cameras.find((c: any) => /back|rear|environment/i.test(c.label)) || cameras[cameras.length - 1];
-
-            try {
-              await scanner.start({ deviceId: { exact: rearCamera.id }, ...videoConstraints }, scanConfig, onScanSuccess, () => {});
-              return;
-            } catch {
-              // Cuối cùng bỏ độ phân giải lý tưởng; một số Oppo/ColorOS chỉ chấp nhận constraint camera tối giản.
-              await scanner.start({ deviceId: { exact: rearCamera.id } }, scanConfig, onScanSuccess, () => {});
-            }
-          }
-        };
-
-        await startCamera();
-        if (scanSession !== scanSessionRef.current) {
-          try {
-            if (scanner.getState() === 2 || scanner.getState() === 3) await scanner.stop();
-          } catch {}
-          return;
-        }
-
-        forcePlayVideo();
-        // Thử lại play() thêm vài nhịp phòng khi frame đầu chưa kịp gắn thẻ <video> vào DOM
-        setTimeout(forcePlayVideo, 150);
-        setTimeout(forcePlayVideo, 500);
-      } catch {
-        if (scanSession !== scanSessionRef.current) return;
-        setScanError("Không mở được camera trên thiết bị này. Bạn có thể nhập mã bằng tay.");
-      }
-    }, 300);
+    setIsScanningLive(true);
   };
 
+  // Bộ quét (components/BarcodeScanner) gọi hàm này khi đọc được mã
+  const handleScanDetected = (code: string) => {
+    if (scanLockRef.current) return;
+    scanLockRef.current = true;
+
+    if (navigator.vibrate) navigator.vibrate(120);
+    playBeep();
+    setIsScanningLive(false);
+
+    // Tra mã trong database; không thấy thì chuyển sang form hàng ngoài danh mục
+    openProduct({ code }).then((found) => {
+      if (found) return;
+      setOutsideBarcode(code);
+      setOutsideName("");
+      setOutsideUnit("Cái");
+      setOutsideQty("");
+      setStep(4);
+      checkCounted(code);
+    });
+  };
+
+  const handleScanManual = () => {
+    setIsScanningLive(false);
+    setStep(2);
+    setTimeout(() => searchInputRef.current?.focus(), 0);
+  };
 
   const handleSave = async () => {
     if (countQty === "") return alert("Vui lòng nhập số lượng kiểm kê thực tế!");
@@ -769,45 +667,13 @@ export default function Home() {
 
   return (
     <div className="container-fluid bg-light min-vh-100 py-4">
-      {/* LỚP PHỦ TOÀN MÀN HÌNH KHI QUÉT MÃ - camera lớn, dễ bắt mã như máy quét siêu thị, luôn có nút thoát để quay lại nhập tay */}
+      {/* LỚP PHỦ TOÀN MÀN HÌNH KHI QUÉT MÃ - luôn có nút thoát / nhập tay / chụp ảnh dự phòng */}
       {isScanningLive && (
-        <div 
-          className="position-fixed top-0 start-0 w-100 h-100 d-flex flex-column"
-          style={{ zIndex: 2000, backgroundColor: '#000' }}
-        >
-          <div 
-            className="position-absolute top-0 start-0 w-100 d-flex justify-content-between align-items-center p-3"
-            style={{ zIndex: 2002, background: 'linear-gradient(180deg, rgba(0,0,0,0.75), transparent)' }}
-          >
-            <span className="text-white fw-bold small">📷 Đưa mã vạch vào giữa khung hình</span>
-            <button 
-              className="btn btn-danger fw-bold shadow-sm px-3" 
-              onClick={stopScanner}
-            >
-              ✕ Đóng & Nhập tay
-            </button>
-          </div>
-          {scanError && (
-            <div className="position-absolute top-50 start-50 translate-middle text-center text-white px-4" style={{ zIndex: 2002, width: 'min(92vw, 420px)' }}>
-              <div className="alert alert-warning fw-bold mb-3">{scanError}</div>
-              <button
-                className="btn btn-light btn-lg fw-bold"
-                onClick={() => { stopScanner(); setStep(2); setScanError(""); setTimeout(() => searchInputRef.current?.focus(), 0); }}
-              >
-                Nhập mã bằng tay
-              </button>
-            </div>
-          )}
-          <div 
-            id="reader-container" 
-            className="flex-grow-1 w-100"
-            onClick={() => {
-              // Lưới an toàn: nếu iOS chặn autoplay và video đang đứng hình (hiện nút Play của trình duyệt), chạm vào là chạy tiếp ngay
-              const videoEl = document.querySelector('#reader-container video') as HTMLVideoElement | null;
-              if (videoEl && videoEl.paused) videoEl.play().catch(() => {});
-            }}
-          ></div>
-        </div>
+        <BarcodeScanner
+          onDetected={handleScanDetected}
+          onClose={stopScanner}
+          onManual={handleScanManual}
+        />
       )}
 
       <div className="container" style={{ maxWidth: '1200px' }}>
