@@ -6,6 +6,7 @@ import * as XLSX from 'xlsx';
 import { STORE_LIST, canonicalStoreName, displayStoreName } from '@/lib/stores';
 import BarcodeScanner from '@/components/BarcodeScanner';
 import SessionImportForm, { type ImportMode, type ImportPayload } from '@/components/SessionImportForm';
+import { buildReportWorkbook } from '@/lib/export-report';
 
 // Giá trị `store` trong app luôn là TÊN GỐC (khóa trong DB/Sheets); chỉ khi hiển thị mới đổi sang tên ngắn.
 const STORES: string[] = STORE_LIST.map((s) => s.name);
@@ -48,8 +49,11 @@ export default function Home() {
 
   // === State thống kê số lượng đã kiểm & người kiểm ===
   const [alreadyCounted, setAlreadyCounted] = useState<number>(0);
-  const [countedBy, setCountedBy] = useState<string>(""); 
+  const [countedBy, setCountedBy] = useState<string>("");
+  const [countRows, setCountRows] = useState<number>(0);
   const [loadingCounted, setLoadingCounted] = useState<boolean>(false);
+  // 'base' = nhập theo ĐVT tồn kho; 'alt' = nhập theo đơn vị vừa quét (thùng/hộp) rồi quy đổi
+  const [qtyUnitMode, setQtyUnitMode] = useState<'base' | 'alt'>('base');
 
   // State ngoài danh mục
   const [outsideBarcode, setOutsideBarcode] = useState<string>("");
@@ -176,20 +180,69 @@ export default function Home() {
     setLoadingSession(false);
   };
 
-  // Chốt số kho (cần PIN quản trị). Mở đợt / nạp lại tồn / cập nhật danh mục dùng form import file Excel (submitImport).
-  const runSessionAction = async (action: 'close') => {
+  // Chốt số / hủy đợt (cần PIN). Đợt test nên HỦY, không chốt (chốt khóa vĩnh viễn).
+  const runSessionAction = async (action: 'close' | 'cancel') => {
     if (sessionBusy) return;
-    if (!confirm(`CHỐT SỐ kho:\n${displayStoreName(store)}\n\nSau khi chốt, số liệu và tồn kho của đợt này bị KHÓA, không ai sửa/xóa được nữa. Tiếp tục?`)) return;
-
     const pin = prompt("Nhập mã PIN quản trị:");
     if (!pin) return;
 
     setSessionBusy(true);
     try {
+      if (action === 'close') {
+        const preRes = await fetch('/api/session', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'preflight', store, pin, user: userName }),
+        });
+        const pre = await preRes.json();
+        if (!pre.success) {
+          alert("❌ " + (pre.error || "Không lấy được tóm tắt đợt"));
+          setSessionBusy(false);
+          return;
+        }
+        const p = pre.preflight || {};
+        const msg =
+          `CHỐT SỐ kho: ${displayStoreName(store)}\n\n` +
+          `Đã kiểm: ${p.countedItems ?? 0} mã\n` +
+          `Chưa kiểm (tồn > 0): ${p.uncounted ?? 0} mã\n` +
+          `Khớp: ${p.matchCount ?? 0} · Dư: ${p.surplusCount ?? 0} · Thiếu: ${p.shortageCount ?? 0}\n` +
+          `Ngoài danh mục: ${p.outsideCount ?? 0} · Cần đếm lại: ${p.recountCount ?? 0}\n` +
+          `Tồn lúc chốt: ${p.hasCloseStock ? 'đã nạp' : 'CHƯA nạp (tùy chọn)'}\n\n` +
+          `Sau khi chốt, số liệu bị KHÓA vĩnh viễn. Tiếp tục?`;
+        if (!confirm(msg)) {
+          setSessionBusy(false);
+          return;
+        }
+      } else {
+        const typed = prompt(
+          `HỦY đợt đang mở của ${displayStoreName(store)}.\nXóa toàn bộ tồn kho và số đã đếm của đợt này.\n\nGõ đúng tên đầy đủ của kho để xác nhận:\n${store}`
+        );
+        if (!typed) {
+          setSessionBusy(false);
+          return;
+        }
+        const res = await fetch('/api/session', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'cancel', store, pin, user: userName, confirmStore: typed }),
+        });
+        const result = await res.json();
+        if (!result.success) alert("❌ " + (result.error || "Không hủy được"));
+        else {
+          alert(`🗑️ Đã hủy đợt. Xóa ${result.cancelled?.deletedCounts ?? 0} dòng đếm, ${result.cancelled?.deletedStock ?? 0} mã tồn.`);
+          setLastSaved("");
+          setRecentSavedList([]);
+        }
+        setSessionBusy(false);
+        loadSessions(store);
+        loadProgress(store);
+        return;
+      }
+
       const res = await fetch('/api/session', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action, store, pin, user: userName }),
+        body: JSON.stringify({ action: 'close', store, pin, user: userName }),
       });
       const result = await res.json();
       if (!result.success) {
@@ -235,6 +288,7 @@ export default function Home() {
         const parts: string[] = [];
         if (mode === 'open') parts.push(`✅ Đã mở đợt kiểm kê, lưu tồn ${result.snapshot?.stockItems ?? 0} mã vào database.`);
         if (mode === 'refresh') parts.push(`✅ Đã nạp lại tồn kho (${result.snapshot?.stockItems ?? 0} mã).`);
+        if (mode === 'closeStock') parts.push(`✅ Đã nạp tồn lúc chốt (${result.snapshot?.closeStockItems ?? 0} mã). Tồn lúc mở đợt không đổi.`);
         if (result.catalog) parts.push(`📦 Danh mục: ${result.catalog.products} sản phẩm, ${result.catalog.altBarcodes} mã vạch đơn vị khác.`);
         alert(parts.join('\n'));
         setImportMode(null);
@@ -271,12 +325,14 @@ export default function Home() {
     setLoadingCounted(true);
     setAlreadyCounted(0);
     setCountedBy("");
+    setCountRows(0);
     try {
       const res = await fetch(`/api/counted?store=${encodeURIComponent(store)}&code=${encodeURIComponent(code)}`);
       const result = await res.json();
       if (result.success) {
         setAlreadyCounted(result.totalCounted);
         setCountedBy(result.countedBy || "");
+        setCountRows(Number(result.countRows || 0));
       }
     } catch (e) {
       console.error("Lỗi đếm số lượng đã kiểm:", e);
@@ -351,6 +407,8 @@ export default function Home() {
       setSearchQuery("");
       setSearchResults([]);
       setCountQty("");
+      const su = result.product.scannedUnit;
+      setQtyUnitMode(su?.ratio && su.dvt && su.dvt !== result.product.unit ? 'alt' : 'base');
       setStep(3);
       checkCounted(result.product.maHang);
       return true;
@@ -433,47 +491,74 @@ export default function Home() {
   const handleSave = async () => {
     if (countQty === "") return alert("Vui lòng nhập số lượng kiểm kê thực tế!");
     if (isSaving) return;
-    const thucTeVal = parseFloat(countQty);
-    if (!Number.isFinite(thucTeVal)) return alert("Số lượng không hợp lệ!");
+    const enteredVal = parseFloat(countQty);
+    if (!Number.isFinite(enteredVal)) return alert("Số lượng không hợp lệ!");
+
+    const alt = selectedProduct.scannedUnit;
+    const useAlt = qtyUnitMode === 'alt' && alt?.ratio && alt.dvt && alt.dvt !== selectedProduct.unit;
+    const baseQty = useAlt ? enteredVal * Number(alt.ratio) : enteredVal;
+    if (!Number.isFinite(baseQty)) return alert("Số lượng quy đổi không hợp lệ!");
+
+    if (countRows > 0) {
+      const ok = confirm(
+        `Mã này đã có ${countRows} lượt đếm (tổng ${alreadyCounted} ${selectedProduct.unit}` +
+          `${countedBy ? `, bởi ${countedBy}` : ''}).\n\n` +
+          `Chọn OK = CỘNG THÊM số vừa nhập.\nChọn Cancel = KHÔNG LƯU.\n\nMuốn thay số cũ thì nhờ Admin sửa ở Lịch sử.`
+      );
+      if (!ok) return;
+    }
+
+    if (useAlt) {
+      const ok = confirm(
+        `Bạn đang nhập ${enteredVal} ${alt.dvt} = ${baseQty} ${selectedProduct.unit}.\nLưu theo đơn vị cơ sở ${selectedProduct.unit}?`
+      );
+      if (!ok) return;
+    }
+
     setIsSaving(true);
     const locationTrimmed = location.trim();
-    
-    // Tồn hệ thống do server tự tính từ database, không gửi từ điện thoại
-    const payload = {
-      clientId: getClientId(`save|${store}|${selectedProduct.maHang}|${thucTeVal}|${locationTrimmed}|${userName}`),
-      store, 
+
+    const payload: Record<string, unknown> = {
+      clientId: getClientId(`save|${store}|${selectedProduct.maHang}|${baseQty}|${locationTrimmed}|${userName}|${useAlt ? enteredVal : ''}`),
+      store,
       location: locationTrimmed,
-      barcode: selectedProduct.maHang, 
+      barcode: selectedProduct.maHang,
       name: selectedProduct.name,
-      countQty: thucTeVal,
-      maVach: selectedProduct.barcode, 
-      unit: selectedProduct.unit, 
-      userName
+      countQty: baseQty,
+      maVach: selectedProduct.barcode,
+      unit: selectedProduct.unit,
+      userName,
     };
-    
+    if (useAlt) {
+      payload.enteredQty = enteredVal;
+      payload.enteredDvt = alt.dvt;
+      payload.ratio = Number(alt.ratio);
+    }
+
     try {
-      const res = await fetch('/api/save', { 
-        method: 'POST', 
-        headers: { 'Content-Type': 'application/json' }, 
-        body: JSON.stringify(payload) 
+      const res = await fetch('/api/save', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
       });
       const result = await res.json();
-      
+
       if (result.success) {
         saveIdRef.current = null;
         saveLocationOption(store, locationTrimmed);
-        const savedMsg = `Đã lưu: ${selectedProduct.name} - SL: ${thucTeVal} ${selectedProduct.unit}${locationTrimmed ? ` (Vị trí: ${locationTrimmed})` : ''}`;
+        const unitLabel = useAlt ? `${enteredVal} ${alt.dvt} (= ${baseQty} ${selectedProduct.unit})` : `${baseQty} ${selectedProduct.unit}`;
+        const savedMsg = `Đã lưu: ${selectedProduct.name} - SL: ${unitLabel}${locationTrimmed ? ` (Vị trí: ${locationTrimmed})` : ''}`;
         setLastSaved(savedMsg);
-        setRecentSavedList(prev => [{ name: selectedProduct.name, qty: thucTeVal, unit: selectedProduct.unit, time: new Date().toLocaleTimeString() }, ...prev.slice(0, 9)]);
-        setStep(2); 
+        setRecentSavedList((prev) => [{ name: selectedProduct.name, qty: baseQty, unit: selectedProduct.unit, time: new Date().toLocaleTimeString() }, ...prev.slice(0, 9)]);
+        setStep(2);
         loadProgress(store);
       } else {
         alert("❌ Lỗi từ server: " + result.error);
       }
-    } catch (err) { 
-      alert("❌ Lỗi mạng, không thể kết nối đến máy chủ!"); 
+    } catch (err) {
+      alert("❌ Lỗi mạng, không thể kết nối đến máy chủ!");
     }
-    
+
     setIsSaving(false);
   };
 
@@ -485,6 +570,13 @@ export default function Home() {
     if (isSaving) return;
     const outsideQtyVal = parseFloat(outsideQty);
     if (!Number.isFinite(outsideQtyVal)) return alert("Số lượng không hợp lệ!");
+    if (countRows > 0) {
+      const ok = confirm(
+        `Mã này đã có ${countRows} lượt đếm (tổng ${alreadyCounted}` +
+          `${countedBy ? `, bởi ${countedBy}` : ''}).\n\nOK = CỘNG THÊM · Cancel = KHÔNG LƯU.`
+      );
+      if (!ok) return;
+    }
     setIsSaving(true);
     const locationTrimmed = location.trim();
     const payload = {
@@ -617,57 +709,27 @@ export default function Home() {
   };
 
   const handleExportReport = async (sessionId: number | null = null) => {
+    const pin = prompt("Nhập mã PIN quản trị để xuất báo cáo:");
+    if (!pin) return;
     setIsExporting(true);
     try {
       const sessionQs = sessionId ? `&sessionId=${sessionId}` : "";
-      const res = await fetch(`/api/export?store=${encodeURIComponent(store)}${sessionQs}`);
-      if (!res.ok) throw new Error("Lỗi Server khi tải báo cáo");
-      
-      const result = await res.json();
+      const res = await fetch(`/api/export?store=${encodeURIComponent(store)}${sessionQs}&pin=${encodeURIComponent(pin)}`);
+      const result = await res.json().catch(() => ({ success: false, error: `Máy chủ trả lỗi ${res.status}` }));
       if (!result.success) {
-        alert("Lỗi xuất dữ liệu: " + result.error);
-        setIsExporting(false); 
+        alert("Lỗi xuất dữ liệu: " + (result.error || res.statusText));
+        setIsExporting(false);
         return;
       }
-      
-      const reportData = result.data;
-      const formattedData = reportData.map((item: any) => ({
-        "Mã hàng": item.maHang,
-        "Tên hàng": item.tenHang,
-        "ĐVT": item.dvt,
-        "Hệ thống": item.slHeThong,
-        "Thực tế": item.slThucTe,
-        "Chênh lệch": item.chenhLech,
-        "Trạng thái": item.trangThai
-      }));
 
-      const worksheet = XLSX.utils.json_to_sheet(formattedData);
-      worksheet['!cols'] = [
-        {wch: 15}, {wch: 50}, {wch: 8}, {wch: 12}, {wch: 12}, {wch: 12}, {wch: 15}
-      ];
-
-      const workbook = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(workbook, worksheet, "BaoCaoKiemKe");
-
-      // Sheet thông tin đợt: để biết file này chốt theo tồn kho lúc nào
-      const info = result.session;
-      if (info) {
-        const infoSheet = XLSX.utils.aoa_to_sheet([
-          ["Kho", displayStoreName(store)],
-          ["Đợt kiểm kê", info.name],
-          ["Trạng thái", info.status === 'closed' ? "Đã chốt số" : "Đang kiểm"],
-          ["Tồn kho lấy lúc", fmtTime(info.stockTakenAt)],
-          ["Mở đợt lúc", fmtTime(info.openedAt)],
-          ["Chốt lúc", info.status === 'closed' ? fmtTime(info.closedAt) : "—"],
-        ]);
-        infoSheet['!cols'] = [{wch: 18}, {wch: 40}];
-        XLSX.utils.book_append_sheet(workbook, infoSheet, "ThongTinDot");
-      }
-
-      const slug = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_+|_+$/g, '');
-      const fileName = `${slug(displayStoreName(store))}${info?.name ? `_${slug(info.name)}` : ''}_BaoCao.xlsx`;
+      const { workbook, fileName } = buildReportWorkbook({
+        storeLabel: displayStoreName(store),
+        session: result.session,
+        rows: result.data || [],
+        counts: result.counts || [],
+        summary: result.summary,
+      });
       XLSX.writeFile(workbook, fileName);
-
     } catch (e) {
       alert("Lỗi mạng khi xuất báo cáo!");
       console.error(e);
@@ -921,13 +983,26 @@ export default function Home() {
                       <div className="small text-muted">Số mã có tồn: <strong>{sessionCurrent.stockItems}</strong> · Đã nhập: <strong>{sessionCurrent.countRows}</strong> dòng</div>
                     </div>
                     {isAdmin && (
-                      <div className="d-flex gap-2">
-                        <button className="btn btn-outline-secondary btn-sm fw-bold flex-grow-1" onClick={() => setImportMode(importMode === 'refresh' ? null : 'refresh')} disabled={sessionBusy}>
-                          🔄 Nạp lại tồn kho (file)
-                        </button>
-                        <button className="btn btn-danger btn-sm fw-bold flex-grow-1" onClick={() => runSessionAction('close')} disabled={sessionBusy}>
-                          {sessionBusy ? "⏳ Đang xử lý..." : "🔒 Chốt số kho"}
-                        </button>
+                      <div className="d-flex flex-column gap-2">
+                        <div className="d-flex gap-2">
+                          <button className="btn btn-outline-secondary btn-sm fw-bold flex-grow-1" onClick={() => setImportMode(importMode === 'refresh' ? null : 'refresh')} disabled={sessionBusy}>
+                            🔄 Nạp lại tồn kho (file)
+                          </button>
+                          <button className="btn btn-outline-primary btn-sm fw-bold flex-grow-1" onClick={() => setImportMode(importMode === 'closeStock' ? null : 'closeStock')} disabled={sessionBusy}>
+                            📥 Tồn lúc chốt
+                          </button>
+                        </div>
+                        <div className="d-flex gap-2">
+                          <button className="btn btn-outline-danger btn-sm fw-bold flex-grow-1" onClick={() => runSessionAction('cancel')} disabled={sessionBusy}>
+                            🗑️ Hủy đợt (test)
+                          </button>
+                          <button className="btn btn-danger btn-sm fw-bold flex-grow-1" onClick={() => runSessionAction('close')} disabled={sessionBusy}>
+                            {sessionBusy ? "⏳ Đang xử lý..." : "🔒 Chốt số kho"}
+                          </button>
+                        </div>
+                        {sessionCurrent.closeStockTakenAt && (
+                          <div className="small text-success">Đã nạp tồn lúc chốt: {fmtTime(sessionCurrent.closeStockTakenAt)}</div>
+                        )}
                       </div>
                     )}
                   </>
@@ -1048,11 +1123,17 @@ export default function Home() {
               <div className="card p-5 shadow border-0 rounded-4 bg-white">
                 <h4 className="text-primary fw-bold mb-3 border-bottom pb-2">Xác nhận số lượng thực tế</h4>
 
-                {selectedProduct.scannedUnit && selectedProduct.scannedUnit.dvt !== selectedProduct.unit && (
+                {selectedProduct.scannedUnit?.ratio && selectedProduct.scannedUnit.dvt !== selectedProduct.unit && (
                   <div className="alert alert-warning fw-bold py-2">
                     ⚠️ Mã vừa quét là mã của đơn vị <u>{selectedProduct.scannedUnit.dvt}</u>
-                    {selectedProduct.scannedUnit.ratio ? <> (1 {selectedProduct.scannedUnit.dvt} = {selectedProduct.scannedUnit.ratio} {selectedProduct.unit})</> : null}.
-                    Hãy nhập số lượng theo đơn vị tính tồn kho: <u>{selectedProduct.unit}</u>.
+                    {' '}(1 {selectedProduct.scannedUnit.dvt} = {selectedProduct.scannedUnit.ratio} {selectedProduct.unit}).
+                    Chọn đơn vị nhập bên dưới; hệ thống sẽ quy đổi về <u>{selectedProduct.unit}</u> trước khi lưu.
+                  </div>
+                )}
+                {countRows > 0 && (
+                  <div className="alert alert-info fw-bold py-2">
+                    Mã này đã có <u>{countRows}</u> lượt đếm (tổng {alreadyCounted} {selectedProduct.unit}
+                    {countedBy ? <> · {countedBy}</> : null}). Bấm Lưu sẽ <u>cộng thêm</u>; muốn thay số thì nhờ Admin sửa ở Lịch sử.
                   </div>
                 )}
                 
@@ -1094,15 +1175,38 @@ export default function Home() {
 
                 <div className="mb-4">
                   <label className="form-label fw-bold fs-5 text-success">📦 Nhập số lượng kiểm kê thực tế:</label>
-                  <input 
-                    type="number" 
-                    className="form-control form-control-lg bg-light border-success fs-4 text-center fw-bold" 
-                    placeholder="0" 
-                    value={countQty} 
-                    onChange={(e) => setCountQty(e.target.value)} 
+                  {selectedProduct.scannedUnit?.ratio && selectedProduct.scannedUnit.dvt !== selectedProduct.unit && (
+                    <div className="btn-group w-100 mb-2" role="group">
+                      <button
+                        type="button"
+                        className={`btn ${qtyUnitMode === 'alt' ? 'btn-warning' : 'btn-outline-secondary'} fw-bold`}
+                        onClick={() => setQtyUnitMode('alt')}
+                      >
+                        Theo {selectedProduct.scannedUnit.dvt}
+                      </button>
+                      <button
+                        type="button"
+                        className={`btn ${qtyUnitMode === 'base' ? 'btn-success' : 'btn-outline-secondary'} fw-bold`}
+                        onClick={() => setQtyUnitMode('base')}
+                      >
+                        Theo {selectedProduct.unit}
+                      </button>
+                    </div>
+                  )}
+                  <input
+                    type="number"
+                    className="form-control form-control-lg bg-light border-success fs-4 text-center fw-bold"
+                    placeholder="0"
+                    value={countQty}
+                    onChange={(e) => setCountQty(e.target.value)}
                     onKeyDown={(e) => e.key === 'Enter' && handleSave()}
-                    autoFocus 
+                    autoFocus
                   />
+                  {qtyUnitMode === 'alt' && selectedProduct.scannedUnit?.ratio && countQty !== '' && Number.isFinite(parseFloat(countQty)) && (
+                    <div className="small text-muted mt-2 text-center fw-bold">
+                      = {parseFloat(countQty) * Number(selectedProduct.scannedUnit.ratio)} {selectedProduct.unit}
+                    </div>
+                  )}
                 </div>
 
                 {renderLocationField(handleSave)}

@@ -11,9 +11,10 @@ export type SessionRow = {
   closed_at: string | null;
   closed_by: string | null;
   is_legacy: boolean;
+  close_stock_taken_at?: string | null;
 };
 
-const COLUMNS = 'id,store_id,name,status,stock_taken_at,opened_at,opened_by,closed_at,closed_by,is_legacy';
+const COLUMNS = 'id,store_id,name,status,stock_taken_at,opened_at,opened_by,closed_at,closed_by,is_legacy,close_stock_taken_at';
 
 export function parseSessionId(value: unknown): number | null {
   const n = Number(value);
@@ -45,5 +46,6 @@ export function sessionPayload(s: SessionRow | null) {
     closedAt: s.closed_at,
     closedBy: s.closed_by,
     isLegacy: s.is_legacy,
+    closeStockTakenAt: s.close_stock_taken_at ?? null,
   };
 }

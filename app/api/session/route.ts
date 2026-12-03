@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { db, fail, getStoreId } from '@/lib/supabase';
 import { checkAdminAccess } from '@/lib/admin-auth';
 import { resolveSession, sessionPayload } from '@/lib/session';
-import { applyCatalog, applyStock } from '@/lib/stock-import';
+import { applyCatalog, applyCloseStock, applyStock } from '@/lib/stock-import';
 import { sanitizeCatalog, sanitizeStockRows } from '@/lib/import-excel';
 
 export const dynamic = 'force-dynamic';
@@ -22,6 +22,7 @@ type SessionSummary = {
   counted_items: number | string;
   counted_qty: number | string;
   count_rows: number | string;
+  close_stock_taken_at?: string | null;
 };
 
 const toPayload = (s: SessionSummary) => ({
@@ -38,6 +39,7 @@ const toPayload = (s: SessionSummary) => ({
   countedItems: Number(s.counted_items),
   countedQty: Number(s.counted_qty),
   countRows: Number(s.count_rows),
+  closeStockTakenAt: s.close_stock_taken_at ?? null,
 });
 
 // Danh sách các đợt kiểm kê của 1 kho: 1 đợt đang mở (nếu có) + các đợt đã chốt
@@ -73,15 +75,18 @@ function readImport(body: Record<string, unknown>) {
   return { stock, catalog, note };
 }
 
-// POST { action: 'open' | 'refresh' | 'catalog' | 'close', store, pin, user, name?, stock?, catalog? }  (cần PIN quản trị)
-//  open    : mở đợt mới, lưu tồn kho (từ file Excel) của kho này vào đợt; kèm file danh mục thì cập nhật danh mục
-//  refresh : nạp lại tồn kho từ file (chỉ khi đợt chưa có số liệu kiểm nào)
-//  catalog : chỉ cập nhật danh mục hàng hóa (không cần mở đợt)
-//  close   : chốt số, khoá đợt vĩnh viễn
+// POST { action: 'open' | 'refresh' | 'catalog' | 'closeStock' | 'close' | 'cancel' | 'preflight', store, pin, user, name?, stock?, catalog?, confirmStore? }
+//  open       : mở đợt mới + lưu tồn kho (+ danh mục tùy chọn)
+//  refresh    : nạp lại tồn kho từ file (chỉ khi đợt chưa có dòng kiểm)
+//  catalog    : chỉ cập nhật danh mục
+//  closeStock : nạp tồn kho tại thời điểm chốt (không đổi tồn lúc mở đợt)
+//  close      : chốt số, khoá đợt vĩnh viễn
+//  cancel     : hủy đợt đang mở (xóa số liệu). Cần confirmStore = tên đầy đủ của kho
+//  preflight  : tóm tắt trước khi chốt/hủy (cũng cần PIN)
 export async function POST(request: Request) {
   try {
     const body = (await request.json()) as Record<string, unknown>;
-    const { action, store, pin, user, name } = body as Record<string, string | undefined>;
+    const { action, store, pin, user, name, confirmStore } = body as Record<string, string | undefined>;
 
     const auth = checkAdminAccess(request, pin);
     if (!auth.ok) return NextResponse.json({ success: false, error: auth.error }, { status: auth.status });
@@ -166,10 +171,46 @@ export async function POST(request: Request) {
       });
     }
 
+    if (action === 'closeStock') {
+      const session = await resolveSession(store);
+      if (!session) {
+        return NextResponse.json({ success: false, error: 'Kho chưa có đợt kiểm kê đang mở' }, { status: 409 });
+      }
+      const { stock } = readImport(body);
+      if (!stock || stock.length === 0) return bad('Chưa có dữ liệu tồn kho của kho này. Hãy chọn file tồn kho.');
+      const written = await applyCloseStock(session.id, stock);
+      return NextResponse.json({
+        success: true,
+        session: sessionPayload(await resolveSession(store, session.id)),
+        snapshot: { closeStockItems: written },
+      });
+    }
+
+    if (action === 'preflight') {
+      const session = await resolveSession(store);
+      if (!session) {
+        return NextResponse.json({ success: false, error: 'Kho chưa có đợt kiểm kê đang mở' }, { status: 409 });
+      }
+      const { data, error } = await db().rpc('session_preflight', { p_session_id: session.id });
+      if (error) throw error;
+      return NextResponse.json({ success: true, session: sessionPayload(session), preflight: data });
+    }
+
     if (action === 'close') {
       const { data: id, error } = await db().rpc('close_session', { p_store: store, p_by: by });
       if (error) throw error;
       return NextResponse.json({ success: true, session: sessionPayload(await resolveSession(store, Number(id))) });
+    }
+
+    if (action === 'cancel') {
+      const expected = String(store || '').trim().toLowerCase();
+      const typed = String(confirmStore || '').trim().toLowerCase();
+      if (!typed || typed !== expected) {
+        return bad('Hãy gõ đúng tên đầy đủ của kho để xác nhận hủy đợt');
+      }
+      const { data, error } = await db().rpc('cancel_session', { p_store: store, p_by: by });
+      if (error) throw error;
+      return NextResponse.json({ success: true, cancelled: data });
     }
 
     return NextResponse.json({ success: false, error: 'Hành động không hợp lệ' }, { status: 400 });

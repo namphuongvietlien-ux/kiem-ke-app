@@ -1,0 +1,208 @@
+# Logic cốt lõi của ứng dụng Kiểm kê (kiem-ke-app)
+
+> **Mục đích:** ghi lại những quy tắc mà nếu sửa sai sẽ làm hỏng số liệu kiểm kê.
+> **Ai đọc:** người và AI sửa dự án. **Đọc file này TRƯỚC KHI sửa** `app/api/*`, `lib/*`, `supabase/migrations/*`, `app/page.tsx`.
+> **Quy tắc:** thay đổi nào chạm vào mục 3 (Bất biến) hoặc mục 5 (Báo cáo) phải cập nhật file này trong cùng commit.
+>
+> Trạng thái file: **ĐÃ DUYỆT** (03/12/2026). Mục 8 đang triển khai trên nhánh `feature/report-v2-and-data-handling`.
+> Đợt Q7 id 6 là **đợt test** — nên dùng **Hủy đợt**, không chốt số (chốt sẽ khóa vĩnh viễn).
+
+---
+
+## 1. Tổng quan
+
+- Ứng dụng kiểm kê hàng hóa dùng trên điện thoại và máy tính, cho nhiều cửa hàng (kho).
+- Nhân viên quét hoặc tìm hàng, nhập số lượng thực tế. Admin mở đợt, chốt số, xuất báo cáo chênh lệch.
+- Công nghệ: Next.js 16 (App Router, có thay đổi so với bản cũ, xem `AGENTS.md`), React 19, Bootstrap 5, TypeScript.
+- Dữ liệu: Supabase Postgres, schema `kiemke`. Trình duyệt **không** gọi thẳng database; mọi truy cập đi qua `app/api/*` bằng khóa bí mật phía máy chủ (`lib/supabase.ts`).
+- Triển khai: Vercel, dự án `kiem-ke-app`, nhánh `main` là bản chính.
+
+## 2. Mô hình dữ liệu (schema `kiemke`)
+
+| Bảng | Vai trò | Khóa / ràng buộc quan trọng |
+|---|---|---|
+| `stores` | Danh sách kho. Tên phải khớp `lib/stores.ts` | `name` duy nhất |
+| `products` | Danh mục hàng hóa (mã hàng, tên, ĐVT, mã vạch) | `ma_hang` |
+| `product_barcodes` | Mã vạch phụ của đơn vị lớn (thùng, hộp): `dvt`, `ty_le` (quy đổi ra đơn vị cơ sở) | `ma_vach_norm` |
+| `sessions` | Đợt kiểm kê của một kho: `open` hoặc `closed` | Chỉ **1 đợt mở / kho** (unique index `sessions_one_open_per_store`) |
+| `stock` | Ảnh chụp tồn kho **của từng đợt** (kèm tên, ĐVT lúc đó) | PK `(session_id, ma_hang)` |
+| `counts` | Từng lượt đếm: `count_qty`, `sys_qty` (tồn lúc lưu), `diff`, `location`, `user_name`, `is_outside`, `client_id` | `client_id` duy nhất (chống ghi trùng khi gửi lại) |
+
+Chuẩn hóa mã: `kiemke.norm(t)` = chữ thường, bỏ mọi ký tự không phải a-z, 0-9. Dùng để so khớp mã hàng và mã vạch.
+
+Migrations (chỉ thêm mới, không sửa file đã áp dụng):
+`20261202151335_kiemke_schema.sql`, `20261202160000_kiemke_sessions.sql`, `20261202170000_kiemke_excel_import.sql`.
+
+## 3. Bất biến, KHÔNG ĐƯỢC phá vỡ
+
+1. **Đợt đã chốt là bất biến.** Trigger `sessions_guard`, `counts_guard`, `stock_guard` chặn thêm, sửa, xóa ở tầng database (lỗi `55000` → HTTP 409). Không viết code hay migration nào vô hiệu hóa các trigger này. Ngoại lệ duy nhất: `import_legacy` bật cờ `kiemke.importing` để nhập dữ liệu cũ.
+2. **Mỗi kho tối đa 1 đợt đang mở.** Các kho độc lập nhau. Kho A mở/chốt không ảnh hưởng kho B.
+3. **Mọi số liệu gắn với một đợt.** Tồn kho là ảnh chụp theo đợt (`stock.session_id`). Báo cáo, tiến độ, tra cứu "đã kiểm" đều tính trên đợt, không tính trên tồn kho hiện tại hay danh mục hiện tại. Đổi danh mục sau này **không** làm đổi báo cáo đã chốt.
+4. **`count_qty` luôn là số lượng theo đơn vị cơ sở của mặt hàng** (đơn vị trong cột `dvt` của `stock`). Xem mục 6.
+5. **Ghi kiểm kê chỉ qua hàm `kiemke.add_count`.** Hàm tự tìm đợt đang mở của kho, tự lấy `sys_qty` từ ảnh chụp, từ chối nếu không có đợt mở. Không insert thẳng vào `counts` từ API.
+6. **Chống ghi trùng bằng `client_id` (UUID).** App tự gửi lại khi mất mạng; `add_count` trả `null` nếu `client_id` đã tồn tại, API coi là thành công (`duplicate: true`).
+7. **Chỉ máy chủ được chạm database.** RLS bật, không có policy nào; quyền chỉ cấp cho `service_role`. Khóa bí mật `SUPABASE_SECRET_KEY` không bao giờ đưa xuống trình duyệt (`lib/supabase.ts` chỉ dùng phía server). Schema `kiemke` phải nằm trong *Exposed schemas* của Supabase.
+8. **Hành động quản trị cần PIN.** Mở đợt, nạp lại tồn, cập nhật danh mục, chốt số: `checkAdminAccess` (`lib/admin-auth.ts`) kiểm `ADMIN_PIN` (≥ 4 ký tự) hoặc header `x-admin-token` = `ADMIN_SYNC_TOKEN`. Việc gõ tên "admin"/"phuong" ở màn hình đăng nhập **không** đủ cho các hành động này.
+9. **Tên kho chuẩn hóa một chỗ:** `lib/stores.ts` (`STORE_LIST`, `canonicalStoreName`, `displayStoreName`). Giá trị gửi lên API và so khớp trong DB là **tên đầy đủ** (`name`); tên ngắn (`short`) chỉ để hiển thị.
+10. **Tiến độ dùng mẫu số là mã có tồn > 0.001** (`kiemke.progress`). Nếu đổi cách tính, phải đổi cả báo cáo và tài liệu này.
+
+## 4. Luồng nghiệp vụ
+
+### 4.1 Mở đợt kiểm kê (admin)
+`POST /api/session` với `action: 'open'`, cần PIN.
+1. Admin chọn **file danh mục** (`Nhap_khau_cap_nhat_thong_tin_hang_hoa*.xlsx`) và **file tồn kho** (`TỔNG HỢP TỒN KHO*.xlsx`).
+2. Trình duyệt đọc file (`lib/import-excel.ts`), gửi JSON lên máy chủ. Máy chủ **kiểm tra lại** bằng `sanitizeStockRows` / `sanitizeCatalog` (lỗi dữ liệu → mã `22023` → HTTP 400).
+3. Thứ tự: áp danh mục (`import_catalog`) → `open_session` → nạp tồn (`import_stock`). Nếu nạp tồn lỗi, **xóa đợt vừa tạo** (không để đợt rỗng).
+4. Tên file lưu vào `sessions.note`.
+
+Quy tắc đọc file tồn kho (một file cho tất cả kho):
+- Dòng có cột A bắt đầu bằng "Kho ..." là dòng của kho. Chỉ lấy dòng của kho đang mở đợt.
+- Dòng cột A là tên hàng (cột H trống) là tổng theo mặt hàng: **bỏ qua**, chỉ dùng để lấy tên hàng.
+- Số lượng = cột "Cuối kỳ".
+
+Quy tắc đọc file danh mục:
+- Dòng có tên hàng là mặt hàng gốc. Dòng không có tên nhưng có mã vạch, ĐVT, "Tỷ lệ quy đổi" là đơn vị phụ → lưu vào `product_barcodes`.
+
+### 4.2 Đếm hàng (nhân viên)
+- Quét mã vạch (`components/BarcodeScanner.tsx`, `lib/barcode-scanner.ts`) hoặc tìm theo tên/mã.
+- `GET /api/product?code=` tra mã: trước hết `lookup_alt_barcode` (mã đơn vị phụ), kèm `scannedUnit {dvt, ratio}`.
+- `POST /api/save` (hàng trong danh mục) hoặc `POST /api/save-outside` (hàng ngoài danh mục, `is_outside = true`) → `add_count`.
+- Hàng ngoài danh mục: không có tồn, `sys_qty = 0`.
+
+### 4.3 Sửa, xóa lượt đếm
+- `PUT/DELETE /api/history`: chỉ "Admin". **Lưu ý đã biết:** hiện nhận diện admin bằng *tên* (`isAdminName`) nên có thể giả mạo; chỉ nên dùng khi đợt còn mở (đợt đã chốt được database chặn).
+
+### 4.4 Chốt số (admin)
+`POST /api/session` `action: 'close'` cần PIN → `close_session`. Từ lúc này đợt bị khóa vĩnh viễn (mục 3.1). Sau đó mở được đợt mới cho kho đó.
+**Không chốt một đợt chỉ để thử nghiệm.** Database cho phép xóa đợt khi còn mở (đợt đã chốt thì không), nhưng hiện **chưa có nút/API "Hủy đợt"**; muốn bỏ đợt thử phải xóa bằng SQL (xem mục 8.5).
+
+### 4.5 Nạp lại tồn / cập nhật danh mục
+- `action: 'refresh'`: nạp lại tồn của đợt **đang mở** (thay thế ảnh chụp). Dòng đếm cũ giữ nguyên `sys_qty` đã lưu.
+- `action: 'catalog'`: cập nhật danh mục hàng hóa, không đụng đến đợt nào.
+
+## 5. Báo cáo chênh lệch (hiện tại, phiên bản 1)
+
+Nguồn: hàm `kiemke.report(p_session_id)`, API `GET /api/export?store=&sessionId=`, xuất Excel ở `app/page.tsx` (`handleExportReport`, thư viện `xlsx`, chạy ở trình duyệt).
+
+Cách tính hiện tại:
+- Tập mã = (mã trong `stock` có `qty > 0.001`) ∪ (mã có trong `counts`).
+- `sl_he_thong` = tồn trong ảnh chụp; nếu mã không có trong `stock` thì lấy `sys_qty` đã lưu; không có thì 0.
+- `sl_thuc_te` = **tổng** `count_qty` mọi lượt đếm của mã trong đợt.
+- `chenh_lech = sl_thuc_te - sl_he_thong`; ngưỡng so sánh 0.001: `Dư hàng` / `Thiếu hàng` / `Khớp`.
+- Sắp xếp theo chênh lệch tăng dần, rồi mã hàng. Đọc phân trang 1000 dòng/lần (giới hạn PostgREST).
+- Tên và ĐVT lấy từ ảnh chụp của đợt.
+
+Sai sót đã xác định ở phiên bản 1 (sẽ sửa ở mục 8):
+1. Hàng chưa ai đếm bị ghi "Thiếu hàng" với thực tế 0 (đợt Q7 chưa đếm gì vẫn ra 2.824 dòng "Thiếu").
+2. Hàng ngoài danh mục không được đánh dấu, có thể bị gộp với mã trùng trong tồn kho.
+3. Cộng dồn mọi lượt đếm, không cho biết số lần/số người đếm.
+4. Hàng tồn ≤ 0.001 không đếm thì không lên báo cáo (bỏ sót tồn âm).
+5. Số lượng đơn vị phụ (thùng) chưa được quy đổi.
+6. `/api/export` không yêu cầu PIN.
+
+## 6. Đơn vị tính
+
+- Bất biến: `count_qty` tính theo **đơn vị cơ sở** của mặt hàng.
+- `product_barcodes.ty_le` = số đơn vị cơ sở trong 1 đơn vị phụ (1 thùng = `ty_le` cái).
+- Hiện tại: quét mã đơn vị phụ chỉ hiện cảnh báo, số nhập được lưu nguyên → có nguy cơ nhập "số thùng" nhưng so với tồn "cái". Sẽ sửa ở mục 8.3.
+
+## 7. Quét mã vạch (đừng làm hỏng)
+
+- Camera: `getUserMedia`, ưu tiên camera sau, xin 4K, mặc định zoom 2x nếu thiết bị hỗ trợ, đèn pin, chạm để lấy nét lại. Chỉ chạy trên **HTTPS**; trình duyệt trong ứng dụng (Zalo, Facebook...) có thể chặn camera → có đường lui chụp ảnh và nhập tay.
+- Bộ giải mã: `BarcodeDetector` gốc (Android Chrome) ưu tiên, bổ trợ bằng ZXing-C++ qua `zxing-wasm`.
+- `zxing-wasm` **ghim đúng phiên bản 3.1.8**, file `public/wasm/zxing_reader.wasm` phải khớp phiên bản này. Nâng cấp thư viện phải thay luôn file wasm và kiểm tra lại.
+- Mã yếu (`code_128`, `code_39`, `itf`) phải đọc trùng 2 lần liên tiếp trong 1,5 giây mới nhận.
+- Vùng ngắm `GUIDE` (`lib/barcode-scanner.ts`) phải khớp khung vẽ trong `BarcodeScanner.tsx`.
+- Không dùng điều kiện `document.hidden` để dừng vòng quét (đã gây lỗi khi thử nghiệm).
+
+## 8. Kế hoạch triển khai (ĐÃ DUYỆT 03/12/2026)
+
+Quyết định đã chốt:
+- Ngưỡng cần đếm lại: lệch tuyệt đối ≥ **10** đơn vị **hoặc** ≥ **20%** tồn (tồn > 0).
+- Đếm trùng: nhân viên chọn **Cộng thêm** hoặc **Không lưu**; muốn thay số thì Admin sửa ở Lịch sử.
+- Nạp tồn lúc chốt: **làm** (tùy chọn trước khi chốt).
+- Nút **Hủy đợt** đang mở: **có**.
+- Giá trị tiền chênh lệch: **ngoài phạm vi** (file danh mục chưa có giá).
+
+### 8.1 Báo cáo phiên bản 2 (logic)
+Thay `kiemke.report` bằng bản mới (migration mới, **không sửa migration cũ**). Cột mới: `da_kiem`, `ngoai_danh_muc`, `so_lan_dem`, `so_nguoi_dem`, `ghi_chu`.
+
+Trạng thái mới:
+
+| Trạng thái | Điều kiện | Chênh lệch |
+|---|---|---|
+| Khớp | Đã kiểm, \|thực tế − hệ thống\| ≤ 0.001 | 0 |
+| Dư hàng | Đã kiểm, thực tế > hệ thống | tính |
+| Thiếu hàng | Đã kiểm, thực tế < hệ thống | tính |
+| Chưa kiểm | Có trong `stock`, không có lượt đếm nào | để trống, **không** tính vào tổng chênh lệch |
+| Ngoài danh mục | Mọi lượt đếm có `is_outside = true` | tính so với 0 |
+
+Quy tắc kèm theo:
+- Gom nhóm theo `(ma_hang, is_outside)`: hàng ngoài danh mục có mã trùng mã tồn kho vẫn nằm **dòng riêng**.
+- Giữ cả mã tồn âm hoặc bằng 0 (cột `ghi_chu` ghi "Tồn âm" / "Tồn 0").
+- `so_lan_dem` > 1 hoặc `so_nguoi_dem` > 1 thì ghi chú "Đếm nhiều lần" để soát.
+- Mẫu số tiến độ (mục 3.10) giữ nguyên: mã có tồn > 0.001.
+
+### 8.2 File Excel nhiều sheet
+1. **TongHop**: số mã, số mã đã kiểm và %, số Khớp / Dư / Thiếu / Chưa kiểm / Ngoài danh mục, tổng dư, tổng thiếu.
+2. **ChenhLech**: chỉ hàng đã kiểm mà lệch.
+3. **ChuaKiem**.
+4. **NgoaiDanhMuc**.
+5. **ChiTietLuotDem**: thời gian, vị trí, người đếm, số lượng, hàng ngoài danh mục (đọc từ `counts`, phân trang).
+6. **ThongTinDot**: giữ như hiện tại.
+7. **CanDemLai**: hàng lệch vượt ngưỡng (xem 8.5).
+
+### 8.3 Đơn vị tính
+- Khi quét mã đơn vị phụ: ô nhập có lựa chọn đơn vị (đơn vị cơ sở / đơn vị vừa quét), hiện rõ "= N × ty_le = X đơn vị cơ sở" trước khi lưu.
+- Lưu `count_qty` đã **quy đổi** về đơn vị cơ sở. Thêm cột nhập tùy chọn để truy vết: `entered_qty`, `entered_dvt`, `ratio` (migration thêm cột, cho phép null).
+- Không có `ty_le` thì không cho chọn đơn vị phụ.
+
+### 8.4 Chống đếm trùng
+- Khi lưu mã đã có lượt đếm trong đợt (cùng vị trí, hoặc bất kỳ): hiện cảnh báo kèm số đã đếm và người đếm. Nhân viên chọn **Cộng thêm** hoặc **Không lưu**. Muốn thay số thì Admin sửa ở Lịch sử.
+- Không đổi quy tắc cộng dồn ở báo cáo; chỉ thêm cảnh báo và cột `so_lan_dem`.
+
+### 8.5 Chốt số và xử lý chênh lệch
+- Trước khi chốt: hiện số mã **chưa kiểm** và số mã lệch; Admin phải xác nhận rõ.
+- **Đếm lại:** sheet `CanDemLai` liệt kê mã lệch lớn. Ngưỡng đề xuất: chênh lệch tuyệt đối ≥ 10 đơn vị **hoặc** ≥ 20% tồn (tồn > 0). *Cần duyệt con số.*
+- **Tồn lúc chốt (tùy chọn):** Admin có thể nạp file tồn kho tại thời điểm chốt, lưu vào cột riêng (`stock.close_qty`, `sessions.close_stock_taken_at`). Báo cáo thêm "Tồn lúc chốt" và "Chênh lệch sau điều chỉnh bán hàng" = thực tế − tồn lúc chốt. Tồn lúc mở đợt vẫn giữ nguyên (mục 3.3).
+
+- **Hủy đợt đang mở (đề xuất):** thêm `action: 'cancel'` trong `/api/session`, cần PIN, chỉ cho đợt `open`, yêu cầu gõ lại tên kho để xác nhận. Đợt đã chốt không hủy được (database chặn).
+
+### 8.6 Quyền truy cập báo cáo
+- `/api/export` yêu cầu PIN quản trị (`checkAdminAccess`), giao diện hỏi PIN khi bấm xuất.
+
+### 8.7 Ngoài phạm vi (chưa làm)
+- **Giá trị tiền chênh lệch:** file danh mục hiện không có cột giá vốn/giá bán. Cần quyết định nguồn giá trước khi làm.
+
+## 9. Việc phải làm mỗi khi thay đổi (quy trình)
+
+1. Làm trên nhánh riêng, không đẩy thẳng `main`. Merge khi đã thử xong.
+2. Thay đổi database: **thêm migration mới** (`supabase/migrations/<timestamp>_<tên>.sql`), áp dụng, rồi thử trong khối `DO` có rollback (raise exception ở cuối) để không để lại dữ liệu thử.
+3. Không chạy thử trên đợt thật đang mở. Không chốt đợt thử.
+4. `npx tsc --noEmit` và `npm run build` phải qua. Nếu build báo lỗi type `.next` cũ, xóa `.next\dev` và `.next\types` rồi build lại.
+5. Cập nhật file này nếu đổi bất biến, luồng nghiệp vụ hoặc cách tính báo cáo.
+
+### Danh sách kiểm sau mỗi thay đổi lớn
+- [ ] Mở đợt bằng 2 file Excel mẫu: số mã tồn và danh mục khớp mong đợi.
+- [ ] Hai kho mở đợt song song không lẫn số liệu.
+- [ ] Lưu cùng `client_id` hai lần chỉ ra 1 dòng.
+- [ ] Đợt đã chốt: thêm/sửa/xóa `counts` và `stock` đều bị từ chối (409).
+- [ ] Báo cáo: hàng chưa kiểm không bị tính "Thiếu"; hàng ngoài danh mục có dòng riêng; tổng khớp với `progress`.
+- [ ] Quét thử mã EAN-13 trên iPhone và Android thật.
+
+## 10. Cấu hình môi trường (tên biến, không ghi giá trị)
+
+| Biến | Dùng cho |
+|---|---|
+| `SUPABASE_URL`, `SUPABASE_SECRET_KEY` | Kết nối database (chỉ phía máy chủ) |
+| `ADMIN_PIN` | PIN quản trị (≥ 4 ký tự) |
+| `ADMIN_SYNC_TOKEN` | Token cho script/đồng bộ (≥ 16 ký tự) |
+| `GOOGLE_CLIENT_EMAIL`, `GOOGLE_PRIVATE_KEY`, `SPREADSHEET_ID` | Chỉ cho nhập dữ liệu cũ ở `/api/admin/sync` (không còn dùng cho đợt mới) |
+
+Mẫu ở `.env.example`. Không commit `.env*` có giá trị thật.
+
+## 11. Hạn chế đã biết (chưa xử lý)
+
+- Nhận diện admin ở Lịch sử bằng tên (có thể giả mạo).
+- `/api/export`, `/api/history`, `/api/progress`... chưa có xác thực người dùng thật; chỉ hành động quản trị mới cần PIN.
+- Tồn kho là ảnh chụp lúc mở đợt; bán hàng trong lúc kiểm làm sai lệch cho tới khi làm mục 8.5.

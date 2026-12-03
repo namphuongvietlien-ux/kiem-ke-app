@@ -9,7 +9,7 @@ import {
 } from '@/lib/import-excel';
 import { displayStoreName, findStore } from '@/lib/stores';
 
-export type ImportMode = 'open' | 'refresh' | 'catalog';
+export type ImportMode = 'open' | 'refresh' | 'catalog' | 'closeStock';
 
 export type ImportPayload = {
   pin: string;
@@ -33,12 +33,14 @@ const TITLES: Record<ImportMode, string> = {
   open: '➕ Mở đợt kiểm kê từ file Excel',
   refresh: '🔄 Nạp lại tồn kho từ file Excel',
   catalog: '📦 Cập nhật danh mục hàng hóa từ file Excel',
+  closeStock: '📥 Nạp tồn kho lúc chốt (tùy chọn)',
 };
 
 const SUBMIT_LABEL: Record<ImportMode, string> = {
   open: 'Mở đợt & lưu vào database',
   refresh: 'Nạp lại tồn kho',
   catalog: 'Cập nhật danh mục',
+  closeStock: 'Lưu tồn lúc chốt',
 };
 
 const fmt = (n: number) => n.toLocaleString('vi-VN', { maximumFractionDigits: 2 });
@@ -46,6 +48,7 @@ const MAX_BODY_BYTES = 4_000_000; // giới hạn body của Vercel ~4.5MB
 
 export default function SessionImportForm({ mode, storeLabel, storeName, busy, onSubmit, onCancel }: Props) {
   const needStock = mode !== 'catalog';
+  // closeStock chỉ cần file tồn + PIN, không cần danh mục / tên đợt
   const [name, setName] = useState('');
   const [pin, setPin] = useState('');
   const [stockFile, setStockFile] = useState<File | null>(null);
@@ -148,19 +151,26 @@ export default function SessionImportForm({ mode, storeLabel, storeName, busy, o
         </div>
       )}
 
-      <div className="mb-3">
-        <label className="form-label fw-bold small mb-1">
-          {needStock ? '2) File danh mục hàng hóa (.xlsx)' : 'File danh mục hàng hóa (.xlsx) *'}
-          {needStock && <span className="text-muted fw-normal"> — không bắt buộc, chọn khi danh mục có thay đổi</span>}
-        </label>
-        <input type="file" accept=".xlsx,.xls" className="form-control form-control-sm" disabled={busy} onChange={(e) => onCatalogFile(e.target.files?.[0])} />
-        {catalog && (
-          <div className="small text-success fw-bold mt-1">
-            ✅ {fmt(catalog.products.length)} sản phẩm · {fmt(catalog.alt.length)} mã vạch đơn vị khác (hộp/thùng...)
-          </div>
-        )}
-        {catalogError && <div className="small text-danger fw-bold mt-1">❌ {catalogError}</div>}
-      </div>
+      {mode !== 'closeStock' && (
+        <div className="mb-3">
+          <label className="form-label fw-bold small mb-1">
+            {needStock ? '2) File danh mục hàng hóa (.xlsx)' : 'File danh mục hàng hóa (.xlsx) *'}
+            {needStock && <span className="text-muted fw-normal"> — không bắt buộc, chọn khi danh mục có thay đổi</span>}
+          </label>
+          <input type="file" accept=".xlsx,.xls" className="form-control form-control-sm" disabled={busy} onChange={(e) => onCatalogFile(e.target.files?.[0])} />
+          {catalog && (
+            <div className="small text-success fw-bold mt-1">
+              ✅ {fmt(catalog.products.length)} sản phẩm · {fmt(catalog.alt.length)} mã vạch đơn vị khác (hộp/thùng...)
+            </div>
+          )}
+          {catalogError && <div className="small text-danger fw-bold mt-1">❌ {catalogError}</div>}
+        </div>
+      )}
+      {mode === 'closeStock' && (
+        <div className="small text-muted mb-3">
+          Tồn lúc mở đợt <strong>không đổi</strong>. File này chỉ dùng để so sánh chênh lệch sau bán hàng trong lúc kiểm.
+        </div>
+      )}
 
       <div className="mb-3">
         <label className="form-label fw-bold small mb-1">Mã PIN quản trị *</label>

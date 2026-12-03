@@ -63,3 +63,18 @@ export async function applyStock(sessionId: number, rows: StockRow[], replace: b
   }
   return written;
 }
+
+// Nạp tồn kho tại thời điểm chốt (không đổi stock.qty). reset = true ở lô đầu.
+export async function applyCloseStock(sessionId: number, rows: StockRow[]): Promise<number> {
+  let written = 0;
+  for (let i = 0; i < rows.length; i += STOCK_CHUNK) {
+    const { data, error } = await db().rpc('import_close_stock', {
+      p_session_id: sessionId,
+      p_rows: rows.slice(i, i + STOCK_CHUNK),
+      p_reset: i === 0,
+    });
+    if (error) throw error;
+    written += Number(data || 0);
+  }
+  return written;
+}
