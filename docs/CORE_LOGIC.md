@@ -39,6 +39,10 @@ Migrations (chỉ thêm mới, không sửa file đã áp dụng):
 
 `catalog_kind = 'in'`: hàng trong DanhSach (có mã). `catalog_kind = 'out'`: ngoài danh mục gốc (không mã vạch/mã chuẩn, mã sinh `NDM-…`); vẫn tìm được theo tên, badge **Ngoài danh mục**. Lượt đếm thủ công ngoài DM vẫn dùng `counts.is_outside` như cũ.
 
+Khi **cùng tên** (hoặc tên lồng nhau) có cả `in` và `out`, `search_products` / `scan_lookup` **chỉ hiện bản trong danh mục** (`has_in_catalog_twin`).
+
+Tồn ngoài DM lấy từ Google Sheet LichSu (+ map mã trong DM nếu khớp): sau `open`/`refresh` tồn Excel, `mergeOutsideStockIntoSession` ghi thêm vào `stock` đợt đang mở — `sysQty` hiện khi quét/tìm.
+
 `tracked = false` (**Ngừng theo dõi**): ẩn khỏi `scan_lookup` / `search_products` / `lookup_product`; quét mã trả `stopped: true` (không mở form ngoài DM). Nạp lại danh mục (`import_catalog`) **không** reset cờ này. Đánh dấu bằng `mark_untracked`.
 
 ## 3. Bất biến, KHÔNG ĐƯỢC phá vỡ

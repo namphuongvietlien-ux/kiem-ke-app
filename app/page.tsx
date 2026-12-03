@@ -1254,7 +1254,9 @@ export default function Home() {
                     <div className="p-3 bg-light border border-info rounded-3 h-100 d-flex flex-column justify-content-center shadow-sm">
                       {!selectedProduct.isOutside && (
                         <div className="d-flex justify-content-between align-items-center mb-2">
-                          <span className="text-muted fw-bold small">TỒN HỆ THỐNG:</span>
+                          <span className="text-muted fw-bold small">
+                            TỒN {selectedProduct.catalogKind === 'out' ? '(ngoài DM)' : 'HỆ THỐNG'}:
+                          </span>
                           <span className="text-danger fw-bold fs-5">{selectedProduct.sysQty}</span>
                         </div>
                       )}

@@ -3,6 +3,7 @@ import { db, fail, getStoreId } from '@/lib/supabase';
 import { checkAdminAccess } from '@/lib/admin-auth';
 import { resolveSession, sessionPayload } from '@/lib/session';
 import { applyCatalog, applyCloseStock, applyStock } from '@/lib/stock-import';
+import { mergeOutsideStockIntoSession } from '@/lib/outside-stock-sheet';
 import { sanitizeCatalog, sanitizeStockRows } from '@/lib/import-excel';
 
 export const dynamic = 'force-dynamic';
@@ -119,11 +120,17 @@ export async function POST(request: Request) {
 
       try {
         const written = await applyStock(Number(id), stock, false);
+        let outsideMerge: { outProducts: number; outStock: number; inDelta: number } | null = null;
+        try {
+          outsideMerge = await mergeOutsideStockIntoSession(store, Number(id));
+        } catch (mergeErr) {
+          console.error('mergeOutsideStockIntoSession (open):', mergeErr);
+        }
         if (note) await db().from('sessions').update({ note }).eq('id', Number(id));
         return NextResponse.json({
           success: true,
           session: sessionPayload(await resolveSession(store, Number(id))),
-          snapshot: { stockItems: written },
+          snapshot: { stockItems: written, outsideMerge },
           catalog: catalogResult,
         });
       } catch (loadError) {
@@ -158,6 +165,12 @@ export async function POST(request: Request) {
 
       const catalogResult = catalog ? await applyCatalog(catalog.products, catalog.alt) : null;
       const written = await applyStock(session.id, stock, true);
+      let outsideMerge: { outProducts: number; outStock: number; inDelta: number } | null = null;
+      try {
+        outsideMerge = await mergeOutsideStockIntoSession(store, session.id);
+      } catch (mergeErr) {
+        console.error('mergeOutsideStockIntoSession (refresh):', mergeErr);
+      }
       const { error: updateError } = await db()
         .from('sessions')
         .update({ stock_taken_at: new Date().toISOString(), ...(note ? { note } : {}) })
@@ -166,7 +179,7 @@ export async function POST(request: Request) {
       return NextResponse.json({
         success: true,
         session: sessionPayload(await resolveSession(store, session.id)),
-        snapshot: { stockItems: written },
+        snapshot: { stockItems: written, outsideMerge },
         catalog: catalogResult,
       });
     }
