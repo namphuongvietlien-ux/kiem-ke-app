@@ -45,22 +45,21 @@ export async function POST(request: Request) {
       return NextResponse.json({ success: false, error: 'Thiếu products[]' }, { status: 400 });
     }
 
-    const products: CatalogRow[] = raw
-      .map((r) => {
-        const ten = String(r.ten || '').trim();
-        let ma = String(r.ma_hang || '').trim();
-        const kind = r.catalog_kind === 'out' ? 'out' : 'in';
-        if (!ma && ten && kind === 'out') ma = outsideSlugCode(ten);
-        if (!ma || !ten) return null;
-        return {
-          ma_hang: ma,
-          ma_vach: String(r.ma_vach || (/^\d{8,}$/.test(ma) ? ma : '')).trim(),
-          ten,
-          dvt: String(r.dvt || '-').trim() || '-',
-          catalog_kind: kind,
-        } satisfies CatalogRow;
-      })
-      .filter((x): x is CatalogRow => !!x);
+    const products: CatalogRow[] = [];
+    for (const r of raw) {
+      const ten = String(r.ten || '').trim();
+      let ma = String(r.ma_hang || '').trim();
+      const kind: 'in' | 'out' = r.catalog_kind === 'out' ? 'out' : 'in';
+      if (!ma && ten && kind === 'out') ma = outsideSlugCode(ten);
+      if (!ma || !ten) continue;
+      products.push({
+        ma_hang: ma,
+        ma_vach: String(r.ma_vach || (/^\d{8,}$/.test(ma) ? ma : '')).trim(),
+        ten,
+        dvt: String(r.dvt || '-').trim() || '-',
+        catalog_kind: kind,
+      });
+    }
 
     const result = await applyCatalog(products, []);
     return NextResponse.json({
