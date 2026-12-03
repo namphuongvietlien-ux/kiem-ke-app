@@ -6,6 +6,7 @@ import * as XLSX from 'xlsx';
 import { STORE_LIST, canonicalStoreName, displayStoreName } from '@/lib/stores';
 import BarcodeScanner from '@/components/BarcodeScanner';
 import SessionImportForm, { type ImportMode, type ImportPayload } from '@/components/SessionImportForm';
+import ZonePanel from '@/components/ZonePanel';
 import { buildReportWorkbook } from '@/lib/export-report';
 
 // Giá trị `store` trong app luôn là TÊN GỐC (khóa trong DB/Sheets); chỉ khi hiển thị mới đổi sang tên ngắn.
@@ -1056,6 +1057,17 @@ export default function Home() {
                   </div>
                 )}
               </div>
+
+              {sessionCurrent && (
+                <ZonePanel
+                  store={store}
+                  storeLabel={displayStoreName(store)}
+                  sessionId={sessionCurrent.id}
+                  isAdmin={isAdmin}
+                  userName={userName}
+                  suggestedLocations={locationOptions}
+                />
+              )}
 
               <div className="card p-4 shadow border-0 rounded-4 bg-white mb-4">
                 <h5 className="text-success fw-bold mb-3">📊 Tiến độ đợt đang kiểm</h5>

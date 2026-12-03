@@ -4,8 +4,8 @@
 > **Ai đọc:** người và AI sửa dự án. **Đọc file này TRƯỚC KHI sửa** `app/api/*`, `lib/*`, `supabase/migrations/*`, `app/page.tsx`.
 > **Quy tắc:** thay đổi nào chạm vào mục 3 (Bất biến) hoặc mục 5 (Báo cáo) phải cập nhật file này trong cùng commit.
 >
-> Trạng thái file: **ĐÃ DUYỆT** (03/12/2026). Mục 8 đang triển khai trên nhánh `feature/report-v2-and-data-handling`.
-> Đợt Q7 id 6 là **đợt test** — nên dùng **Hủy đợt**, không chốt số (chốt sẽ khóa vĩnh viễn).
+> Trạng thái file: **ĐÃ DUYỆT** (03/12/2026). Báo cáo v2 đã lên `main`. Khóa khu + phiếu recheck: nhánh `feature/zone-lock-slip`.
+> Đợt Q7 id 6 là **đợt test** — dùng **Hủy đợt**, không chốt số.
 
 ---
 
@@ -27,6 +27,7 @@
 | `sessions` | Đợt kiểm kê của một kho: `open` hoặc `closed` | Chỉ **1 đợt mở / kho** (unique index `sessions_one_open_per_store`) |
 | `stock` | Ảnh chụp tồn kho **của từng đợt** (kèm tên, ĐVT lúc đó) | PK `(session_id, ma_hang)` |
 | `counts` | Từng lượt đếm: `count_qty`, `sys_qty` (tồn lúc lưu), `diff`, `location`, `user_name`, `is_outside`, `client_id` | `client_id` duy nhất (chống ghi trùng khi gửi lại) |
+| `zone_locks` | Khu (vị trí) đã khóa trong đợt: không thêm/sửa/xóa `counts` thuộc khu đó | PK `(session_id, location_norm)` |
 
 Chuẩn hóa mã: `kiemke.norm(t)` = chữ thường, bỏ mọi ký tự không phải a-z, 0-9. Dùng để so khớp mã hàng và mã vạch.
 
@@ -72,13 +73,23 @@ Quy tắc đọc file danh mục:
 ### 4.3 Sửa, xóa lượt đếm
 - `PUT/DELETE /api/history`: chỉ "Admin". **Lưu ý đã biết:** hiện nhận diện admin bằng *tên* (`isAdminName`) nên có thể giả mạo; chỉ nên dùng khi đợt còn mở (đợt đã chốt được database chặn).
 
-### 4.4 Chốt số (admin)
-`POST /api/session` `action: 'close'` cần PIN → `close_session`. Từ lúc này đợt bị khóa vĩnh viễn (mục 3.1). Sau đó mở được đợt mới cho kho đó.
-**Không chốt một đợt chỉ để thử nghiệm.** Database cho phép xóa đợt khi còn mở (đợt đã chốt thì không), nhưng hiện **chưa có nút/API "Hủy đợt"**; muốn bỏ đợt thử phải xóa bằng SQL (xem mục 8.5).
+### 4.4 Khóa khu và phiếu recheck (admin)
+Dùng khi kiểm cuốn chiếu theo khu (Q7) trong lúc vẫn bán hàng.
+- Vị trí = ô `location` khi lưu đếm (vd: `Kho thuốc`, `Sảnh`). Chuẩn hóa bằng `kiemke.norm`.
+- `POST /api/zones` `action: 'lock'|'unlock'` + PIN → `lock_zone` / `unlock_zone`.
+- Trigger `counts_zone_guard`: khu đã khóa → không thêm/sửa/xóa dòng đếm của khu đó (lỗi `55000`). Muốn sửa sau recheck: **mở khóa** rồi sửa.
+- `GET /api/zones?store=` danh sách khu + trạng thái khóa.
+- `GET /api/zones/slip?store=&location=&pin=` phiếu recheck (in HTML hoặc Excel): cột SL đã kiểm + cột trống SL recheck / ghi chú + chỗ ký.
+- Quy trình gợi ý: kiểm xong khu → khóa khu → in phiếu recheck → đối chiếu → lệch thì mở khóa và sửa → khóa lại.
 
-### 4.5 Nạp lại tồn / cập nhật danh mục
+### 4.5 Chốt số / hủy đợt (admin)
+- `close`: chốt số, khóa đợt vĩnh viễn (mục 3.1). Hiện tóm tắt preflight trước khi chốt.
+- `cancel`: hủy đợt đang mở (xóa counts + session; zone_locks cascade). Cần gõ đúng tên đầy đủ kho. **Đợt test dùng hủy, không chốt.**
+
+### 4.6 Nạp lại tồn / cập nhật danh mục / tồn lúc chốt
 - `action: 'refresh'`: nạp lại tồn của đợt **đang mở** (thay thế ảnh chụp). Dòng đếm cũ giữ nguyên `sys_qty` đã lưu.
 - `action: 'catalog'`: cập nhật danh mục hàng hóa, không đụng đến đợt nào.
+- `action: 'closeStock'`: nạp tồn lúc chốt (không đổi `stock.qty`).
 
 ## 5. Báo cáo chênh lệch (phiên bản 2 — đã triển khai)
 
