@@ -3,19 +3,34 @@ import { db, fail } from '@/lib/supabase';
 
 export const dynamic = 'force-dynamic';
 
+type ScanCandidate = {
+  maHang: string;
+  barcode: string;
+  name: string;
+  unit: string;
+  catalogKind?: string;
+  inStock?: boolean;
+};
+
 type ScanLookup = {
   ok: boolean;
   found?: boolean;
+  stopped?: boolean;
+  message?: string;
   code?: string;
   error?: string;
   sessionId?: number;
+  ambiguous?: boolean;
+  candidates?: ScanCandidate[];
   product?: {
     maHang: string;
     barcode: string;
     name: string;
     unit: string;
     sysQty: number | string;
+    catalogKind?: string;
     scannedUnit: { dvt: string; ratio: number | string | null } | null;
+    altUnits?: { dvt: string; ratio: number | string | null; barcode?: string }[];
   };
   counted?: {
     total: number | string;
@@ -52,23 +67,48 @@ export async function GET(request: Request) {
     }
 
     if (!result.found || !result.product) {
-      return NextResponse.json({ success: true, found: false, sessionId: result.sessionId ?? null });
+      return NextResponse.json({
+        success: true,
+        found: false,
+        stopped: Boolean(result.stopped),
+        message: result.message || null,
+        sessionId: result.sessionId ?? null,
+      });
     }
 
     const su = result.product.scannedUnit;
+    const candidates = Array.isArray(result.candidates) ? result.candidates : [];
+    const altUnits = (Array.isArray(result.product.altUnits) ? result.product.altUnits : [])
+      .map((u) => ({
+        dvt: String(u.dvt || '').trim(),
+        ratio: u.ratio === null || u.ratio === undefined ? null : Number(u.ratio),
+        barcode: String(u.barcode || ''),
+      }))
+      .filter((u) => u.dvt && u.ratio != null && Number.isFinite(u.ratio) && u.ratio > 0);
     return NextResponse.json({
       success: true,
       found: true,
       sessionId: result.sessionId ?? null,
+      ambiguous: Boolean(result.ambiguous) && candidates.length > 1,
+      candidates: candidates.map((c) => ({
+        maHang: c.maHang,
+        barcode: c.barcode || '',
+        name: c.name || '',
+        unit: c.unit || '-',
+        catalogKind: c.catalogKind === 'out' ? 'out' : 'in',
+        inStock: Boolean(c.inStock),
+      })),
       product: {
         maHang: result.product.maHang,
         barcode: result.product.barcode,
         name: result.product.name,
         unit: result.product.unit || '-',
         sysQty: Number(result.product.sysQty ?? 0),
+        catalogKind: result.product.catalogKind === 'out' ? 'out' : 'in',
         scannedUnit: su
           ? { dvt: su.dvt, ratio: su.ratio === null || su.ratio === undefined ? null : Number(su.ratio) }
           : null,
+        altUnits,
       },
       counted: {
         totalCounted: Number(result.counted?.total ?? 0),

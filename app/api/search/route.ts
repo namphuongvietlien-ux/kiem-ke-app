@@ -14,11 +14,12 @@ export async function GET(request: Request) {
 
     return NextResponse.json({
       success: true,
-      data: (data || []).map((p: { ma_hang: string; ma_vach: string; ten: string; dvt: string }) => ({
+      data: (data || []).map((p: { ma_hang: string; ma_vach: string; ten: string; dvt: string; catalog_kind?: string }) => ({
         maHang: p.ma_hang,
         maVach: p.ma_vach,
         ten: p.ten,
         dvt: p.dvt,
+        catalogKind: p.catalog_kind === 'out' ? 'out' : 'in',
       })),
     });
   } catch (error) {

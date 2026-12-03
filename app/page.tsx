@@ -53,21 +53,17 @@ export default function Home() {
   const [countedBy, setCountedBy] = useState<string>("");
   const [countRows, setCountRows] = useState<number>(0);
   const [loadingCounted, setLoadingCounted] = useState<boolean>(false);
-  // 'base' = nhập theo ĐVT tồn kho; 'alt' = nhập theo đơn vị vừa quét (thùng/hộp) rồi quy đổi
-  const [qtyUnitMode, setQtyUnitMode] = useState<'base' | 'alt'>('base');
+  // 'base' = ĐVT tồn kho; khác = ĐVT phụ (hộp/thùng) theo ratio
+  const [qtyUnitMode, setQtyUnitMode] = useState<'base' | string>('base');
+  const [qtyUnitRatio, setQtyUnitRatio] = useState<number | null>(null);
 
-  // State ngoài danh mục
-  const [outsideBarcode, setOutsideBarcode] = useState<string>("");
-  const [outsideName, setOutsideName] = useState<string>("");
-  const [outsideUnit, setOutsideUnit] = useState<string>("Cái");
-  const [outsideQty, setOutsideQty] = useState<string>("");
-  
   const [progress, setProgress] = useState<any>(null);
   const [loadingProgress, setLoadingProgress] = useState<boolean>(false);
   const [isExporting, setIsExporting] = useState<boolean>(false);
   const [loadError, setLoadError] = useState<string>("");
 
   const [isScanningLive, setIsScanningLive] = useState<boolean>(false);
+  const [barcodeCandidates, setBarcodeCandidates] = useState<any[]>([]);
   const [locationOptions, setLocationOptions] = useState<string[]>([]);
   const [isNewLocation, setIsNewLocation] = useState<boolean>(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -110,7 +106,8 @@ export default function Home() {
     setLocationOptions(updated);
   };
 
-  const isAdmin = userName.toLowerCase() === 'phuong' || userName.toLowerCase() === 'admin';
+  // Chỉ tên Phuong thấy chức năng quản trị (mở đợt, báo cáo, khóa khu…). PIN vẫn bắt buộc khi thao tác.
+  const isAdmin = userName.trim().toLowerCase() === 'phuong';
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -402,14 +399,54 @@ export default function Home() {
         alert("❌ Lỗi tải sản phẩm: " + (result.error || "không rõ"));
         return true; // đã báo lỗi, không chuyển sang form hàng ngoài danh mục
       }
-      if (!result.found) return false;
+      if (!result.found) {
+        setBarcodeCandidates([]);
+        if (result.stopped) {
+          alert(result.message || "Mã ngừng theo dõi — không kiểm kê.");
+          return true; // đã xử lý: không mở form ngoài danh mục
+        }
+        return false;
+      }
 
+      // Nhiều mã hàng cùng mã vạch + tên khác nhau → cho user chọn, không đẩy ra ngoài DM
+      const cands = Array.isArray(result.candidates) ? result.candidates : [];
+      if (result.ambiguous && cands.length > 1) {
+        const fold = (s: string) =>
+          String(s || '')
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .toLowerCase()
+            .replace(/đ/g, 'd')
+            .replace(/[^a-z0-9]+/g, '');
+        const names = new Set(cands.map((c: any) => fold(c.name)));
+        if (names.size > 1) {
+          setBarcodeCandidates(cands);
+          setSearchQuery("");
+          setSearchResults([]);
+          setSelectedProduct(null);
+          setStep(2);
+          return true;
+        }
+      }
+
+      setBarcodeCandidates([]);
       setSelectedProduct(result.product);
       setSearchQuery("");
       setSearchResults([]);
       setCountQty("");
       const su = result.product.scannedUnit;
-      setQtyUnitMode(su?.ratio && su.dvt && su.dvt !== result.product.unit ? 'alt' : 'base');
+      const alts = Array.isArray(result.product.altUnits) ? result.product.altUnits : [];
+      if (su?.ratio && su.dvt && su.dvt !== result.product.unit) {
+        setQtyUnitMode(String(su.dvt));
+        setQtyUnitRatio(Number(su.ratio));
+      } else if (alts.length === 1 && alts[0].ratio && alts[0].dvt) {
+        // Chỉ 1 ĐVT phụ: vẫn mặc định đơn vị cơ sở, nhưng sẵn ratio để chọn
+        setQtyUnitMode('base');
+        setQtyUnitRatio(null);
+      } else {
+        setQtyUnitMode('base');
+        setQtyUnitRatio(null);
+      }
       // Đã kiểm đi kèm scan_lookup — không gọi thêm /api/counted (tiết kiệm 1 vòng mạng)
       if (result.counted) {
         setAlreadyCounted(Number(result.counted.totalCounted || 0));
@@ -479,15 +516,10 @@ export default function Home() {
     playBeep();
     setIsScanningLive(false);
 
-    // Tra mã trong database; không thấy thì chuyển sang form hàng ngoài danh mục
+    // Tra mã trong database; không thấy → cùng màn nhập SL (ngoài DM)
     openProduct({ code }).then((found) => {
       if (found) return;
-      setOutsideBarcode(code);
-      setOutsideName("");
-      setOutsideUnit("Cái");
-      setOutsideQty("");
-      setStep(4);
-      checkCounted(code);
+      openOutsideDraft(code);
     });
   };
 
@@ -497,16 +529,55 @@ export default function Home() {
     setTimeout(() => searchInputRef.current?.focus(), 0);
   };
 
+  /** Quét/tìm không khớp → cùng màn nhập SL (ngoài DM), không tách bước 4. */
+  const openOutsideDraft = (code: string) => {
+    const c = String(code || '').trim();
+    if (!c) return;
+    setBarcodeCandidates([]);
+    setSelectedProduct({
+      maHang: c,
+      barcode: c,
+      name: '',
+      unit: 'Cái',
+      sysQty: 0,
+      catalogKind: 'out',
+      isOutside: true,
+      scannedUnit: null,
+      altUnits: [],
+    });
+    setSearchQuery('');
+    setSearchResults([]);
+    setCountQty('');
+    setQtyUnitMode('base');
+    setQtyUnitRatio(null);
+    checkCounted(c);
+    setStep(3);
+  };
+
   const handleSave = async () => {
-    if (countQty === "") return alert("Vui lòng nhập số lượng kiểm kê thực tế!");
+    if (!selectedProduct) return;
+    if (selectedProduct.isOutside) {
+      if (!String(selectedProduct.name || '').trim()) return alert('Vui lòng nhập tên sản phẩm!');
+      if (!String(selectedProduct.unit || '').trim()) return alert('Vui lòng nhập đơn vị tính!');
+    }
+    if (countQty === '') return alert('Vui lòng nhập số lượng kiểm kê thực tế!');
     if (isSaving) return;
     const enteredVal = parseFloat(countQty);
-    if (!Number.isFinite(enteredVal)) return alert("Số lượng không hợp lệ!");
+    if (!Number.isFinite(enteredVal)) return alert('Số lượng không hợp lệ!');
 
-    const alt = selectedProduct.scannedUnit;
-    const useAlt = qtyUnitMode === 'alt' && alt?.ratio && alt.dvt && alt.dvt !== selectedProduct.unit;
-    const baseQty = useAlt ? enteredVal * Number(alt.ratio) : enteredVal;
-    if (!Number.isFinite(baseQty)) return alert("Số lượng quy đổi không hợp lệ!");
+    const alts: { dvt: string; ratio: number | null; barcode?: string }[] = Array.isArray(selectedProduct.altUnits)
+      ? selectedProduct.altUnits
+      : [];
+    const su = selectedProduct.scannedUnit;
+    const chosenAlt =
+      qtyUnitMode !== 'base'
+        ? alts.find((a) => a.dvt === qtyUnitMode && a.ratio)
+          || (su?.dvt === qtyUnitMode && su?.ratio ? { dvt: su.dvt, ratio: Number(su.ratio) } : null)
+          || (qtyUnitRatio ? { dvt: String(qtyUnitMode), ratio: qtyUnitRatio } : null)
+        : null;
+    const useAlt = !!(chosenAlt && chosenAlt.ratio && chosenAlt.dvt && chosenAlt.dvt !== selectedProduct.unit);
+    const baseQty = useAlt ? enteredVal * Number(chosenAlt!.ratio) : enteredVal;
+    if (!Number.isFinite(baseQty)) return alert('Số lượng quy đổi không hợp lệ!');
 
     if (countRows > 0) {
       const ok = confirm(
@@ -519,107 +590,79 @@ export default function Home() {
 
     if (useAlt) {
       const ok = confirm(
-        `Bạn đang nhập ${enteredVal} ${alt.dvt} = ${baseQty} ${selectedProduct.unit}.\nLưu theo đơn vị cơ sở ${selectedProduct.unit}?`
+        `Bạn đang nhập ${enteredVal} ${chosenAlt!.dvt} = ${baseQty} ${selectedProduct.unit}.\nLưu theo đơn vị cơ sở ${selectedProduct.unit}?`
       );
       if (!ok) return;
     }
 
     setIsSaving(true);
     const locationTrimmed = location.trim();
-
-    const payload: Record<string, unknown> = {
-      clientId: getClientId(`save|${store}|${selectedProduct.maHang}|${baseQty}|${locationTrimmed}|${userName}|${useAlt ? enteredVal : ''}`),
-      store,
-      location: locationTrimmed,
-      barcode: selectedProduct.maHang,
-      name: selectedProduct.name,
-      countQty: baseQty,
-      maVach: selectedProduct.barcode,
-      unit: selectedProduct.unit,
-      userName,
-    };
-    if (useAlt) {
-      payload.enteredQty = enteredVal;
-      payload.enteredDvt = alt.dvt;
-      payload.ratio = Number(alt.ratio);
-    }
+    const isOutside = Boolean(selectedProduct.isOutside);
+    const name = String(selectedProduct.name || '').trim();
+    const unit = String(selectedProduct.unit || 'Cái').trim() || 'Cái';
+    const code = String(selectedProduct.barcode || selectedProduct.maHang || '').trim();
 
     try {
-      const res = await fetch('/api/save', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      const result = await res.json();
+      let result: { success?: boolean; error?: string };
+      if (isOutside) {
+        const res = await fetch('/api/save-outside', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            clientId: getClientId(`outside|${store}|${code}|${name}|${baseQty}|${locationTrimmed}|${userName}`),
+            store,
+            location: locationTrimmed,
+            barcode: code,
+            name,
+            countQty: baseQty,
+            unit,
+            userName,
+          }),
+        });
+        result = await res.json();
+      } else {
+        const payload: Record<string, unknown> = {
+          clientId: getClientId(`save|${store}|${selectedProduct.maHang}|${baseQty}|${locationTrimmed}|${userName}|${useAlt ? enteredVal : ''}`),
+          store,
+          location: locationTrimmed,
+          barcode: selectedProduct.maHang,
+          name: selectedProduct.name,
+          countQty: baseQty,
+          maVach: selectedProduct.barcode,
+          unit: selectedProduct.unit,
+          userName,
+        };
+        if (useAlt) {
+          payload.enteredQty = enteredVal;
+          payload.enteredDvt = chosenAlt!.dvt;
+          payload.ratio = Number(chosenAlt!.ratio);
+        }
+        const res = await fetch('/api/save', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        result = await res.json();
+      }
 
       if (result.success) {
         saveIdRef.current = null;
         saveLocationOption(store, locationTrimmed);
-        const unitLabel = useAlt ? `${enteredVal} ${alt.dvt} (= ${baseQty} ${selectedProduct.unit})` : `${baseQty} ${selectedProduct.unit}`;
-        const savedMsg = `Đã lưu: ${selectedProduct.name} - SL: ${unitLabel}${locationTrimmed ? ` (Vị trí: ${locationTrimmed})` : ''}`;
-        setLastSaved(savedMsg);
-        setRecentSavedList((prev) => [{ name: selectedProduct.name, qty: baseQty, unit: selectedProduct.unit, time: new Date().toLocaleTimeString() }, ...prev.slice(0, 9)]);
+        const unitLabel = useAlt
+          ? `${enteredVal} ${chosenAlt!.dvt} (= ${baseQty} ${unit})`
+          : `${baseQty} ${unit}`;
+        const prefix = isOutside ? 'Đã lưu ngoài DM' : 'Đã lưu';
+        setLastSaved(`${prefix}: ${name} - SL: ${unitLabel}${locationTrimmed ? ` (Vị trí: ${locationTrimmed})` : ''}`);
+        setRecentSavedList((prev) => [{ name, qty: baseQty, unit, time: new Date().toLocaleTimeString() }, ...prev.slice(0, 9)]);
         setStep(2);
         loadProgress(store);
       } else {
-        alert("❌ Lỗi từ server: " + result.error);
+        alert('❌ Lỗi từ server: ' + (result.error || 'không rõ'));
       }
     } catch (err) {
-      alert("❌ Lỗi mạng, không thể kết nối đến máy chủ!");
+      alert('❌ Lỗi mạng, không thể kết nối đến máy chủ!');
     }
 
-    setIsSaving(false);
-  };
-
-  const handleSaveOutside = async () => {
-    if (!outsideBarcode.trim()) return alert("Vui lòng nhập mã vạch / mã hàng!");
-    if (!outsideName.trim()) return alert("Vui lòng nhập tên sản phẩm!");
-    if (outsideQty === "") return alert("Vui lòng nhập số lượng thực tế!");
-
-    if (isSaving) return;
-    const outsideQtyVal = parseFloat(outsideQty);
-    if (!Number.isFinite(outsideQtyVal)) return alert("Số lượng không hợp lệ!");
-    if (countRows > 0) {
-      const ok = confirm(
-        `Mã này đã có ${countRows} lượt đếm (tổng ${alreadyCounted}` +
-          `${countedBy ? `, bởi ${countedBy}` : ''}).\n\nOK = CỘNG THÊM · Cancel = KHÔNG LƯU.`
-      );
-      if (!ok) return;
-    }
-    setIsSaving(true);
-    const locationTrimmed = location.trim();
-    const payload = {
-      clientId: getClientId(`outside|${store}|${outsideBarcode.trim()}|${outsideName.trim()}|${outsideQtyVal}|${locationTrimmed}|${userName}`),
-      store,
-      location: locationTrimmed,
-      barcode: outsideBarcode.trim(),
-      name: outsideName.trim(),
-      countQty: outsideQtyVal,
-      unit: outsideUnit.trim(),
-      userName
-    };
-
-    try {
-      const res = await fetch('/api/save-outside', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      });
-      const result = await res.json();
-      if (result.success) {
-        saveIdRef.current = null;
-        saveLocationOption(store, locationTrimmed);
-        const savedMsg = `Đã lưu ngoài DM: ${outsideName} - SL: ${outsideQty}${locationTrimmed ? ` (Vị trí: ${locationTrimmed})` : ''}`;
-        setLastSaved(savedMsg);
-        setRecentSavedList(prev => [{ name: outsideName, qty: outsideQty, unit: outsideUnit, time: new Date().toLocaleTimeString() }, ...prev.slice(0, 9)]);
-        setStep(2);
-        loadProgress(store);
-      } else {
-        alert("Lỗi: " + result.error);
-      }
-    } catch (e) {
-      alert("Lỗi kết nối mạng khi lưu ngoài danh mục!");
-    }
     setIsSaving(false);
   };
 
@@ -771,7 +814,7 @@ export default function Home() {
   });
 
   return (
-    <div className="container-fluid bg-light min-vh-100 py-4">
+    <div className="container-fluid bg-light min-vh-100 py-2 py-md-4 px-2 px-md-3">
       {/* LỚP PHỦ TOÀN MÀN HÌNH KHI QUÉT MÃ - luôn có nút thoát / nhập tay / chụp ảnh dự phòng */}
       {isScanningLive && (
         <BarcodeScanner
@@ -781,7 +824,7 @@ export default function Home() {
         />
       )}
 
-      <div className="container" style={{ maxWidth: '1200px' }}>
+      <div className="container px-0 px-sm-2" style={{ maxWidth: '1200px' }}>
         {loadError && (
           <div className="alert alert-danger fw-bold shadow-sm">
             Lỗi: {loadError}
@@ -789,32 +832,33 @@ export default function Home() {
         )}
         
         {step > 0 && (
-          <div className="d-none d-md-flex justify-content-between align-items-center mb-4 pb-3 border-bottom bg-white p-3 rounded-4 shadow-sm">
-            <div>
-              <h3 className="text-primary fw-bold m-0">🖥️ HỆ THỐNG KIỂM KÊ KHO (PC VERSION)</h3>
-              <span className="text-muted small">Kho đang làm việc: <strong className="text-success">{displayStoreName(store)}</strong></span>
-            </div>
-            <div className="d-flex align-items-center gap-3">
-              <span className={`badge fs-6 py-2 px-3 ${isAdmin ? 'bg-danger' : 'bg-secondary'}`}>
-                {isAdmin ? '👑 Admin' : '👤 Nhân viên'}: {userName}
+          <div className="d-flex justify-content-between align-items-center mb-3 pb-2 border-bottom bg-white p-2 p-md-3 rounded-3 shadow-sm sticky-top" style={{ zIndex: 1020, top: 0 }}>
+            <div className="min-w-0">
+              <div className="text-primary fw-bold m-0 text-truncate" style={{ fontSize: '1rem' }}>Kiểm kê kho</div>
+              <span className="text-muted small text-truncate d-block">
+                {store ? <strong className="text-success">{displayStoreName(store)}</strong> : 'Chọn kho'}
+                {userName ? <> · {userName}</> : null}
               </span>
-              <button className="btn btn-outline-danger btn-sm fw-bold px-3" onClick={handleLogout}>Thoát tài khoản</button>
+            </div>
+            <div className="d-flex align-items-center gap-2 flex-shrink-0">
+              {isAdmin && <span className="badge bg-danger d-none d-sm-inline">Admin</span>}
+              <button className="btn btn-outline-danger btn-sm fw-bold" onClick={handleLogout}>Thoát</button>
             </div>
           </div>
         )}
 
         {fromOrderApp && (
-          <div className="d-none d-md-block alert alert-info border-0 shadow-sm mb-4 fw-bold">
-            🔗 Đã mở từ app đơn hàng · Người dùng: <span className="text-primary">{userName || '...'}</span> · Kho: <span className="text-success">{store ? displayStoreName(store) : '...'}</span>
+          <div className="alert alert-info border-0 shadow-sm mb-3 fw-bold py-2 small">
+            Từ app đơn hàng · {userName || '...'} · {store ? displayStoreName(store) : '...'}
           </div>
         )}
 
         {/* BƯỚC 0: ĐĂNG NHẬP */}
         {step === 0 && (
-          <div className="row justify-content-center mt-5">
-            <div className="col-md-6">
-              <div className="card p-5 shadow border-0 rounded-4 bg-white">
-                <h3 className="text-center text-primary mb-4 fw-bold">ĐĂNG NHẬP HỆ THỐNG</h3>
+          <div className="row justify-content-center mt-3 mt-md-5">
+            <div className="col-12 col-md-6">
+              <div className="card p-3 p-md-5 shadow border-0 rounded-4 bg-white">
+                <h3 className="text-center text-primary mb-4 fw-bold">Đăng nhập kiểm kê</h3>
                 <label className="form-label fw-bold">Tên nhân viên kiểm kê:</label>
                 <input 
                   type="text" 
@@ -835,10 +879,10 @@ export default function Home() {
 
         {/* BƯỚC 1: CHỌN CỬA HÀNG */}
         {step === 1 && (
-          <div className="row justify-content-center mt-5">
-            <div className="col-md-6">
-              <div className="card p-5 shadow border-0 rounded-4 bg-white">
-                <h4 className="text-center text-secondary mb-4 fw-bold">CHỌN KHO / CỬA HÀNG KIỂM KÊ</h4>
+          <div className="row justify-content-center mt-3 mt-md-5">
+            <div className="col-12 col-md-6">
+              <div className="card p-3 p-md-5 shadow border-0 rounded-4 bg-white">
+                <h4 className="text-center text-secondary mb-4 fw-bold">Chọn kho kiểm kê</h4>
                 <label className="form-label fw-bold">Danh sách cửa hàng:</label>
                 <select 
                   className="form-select mb-4 form-select-lg" 
@@ -877,13 +921,13 @@ export default function Home() {
 
         {/* BƯỚC 2: MÀN HÌNH CHÍNH PC */}
         {step === 2 && (
-          <div className="row g-4">
+          <div className="row g-3 g-md-4">
             <div className="col-lg-7">
-              <div className="card p-4 shadow border-0 rounded-4 bg-white h-100">
-                <div className="d-flex justify-content-between align-items-center mb-3">
-                  <h5 className="text-primary fw-bold m-0">🔍 Tìm kiếm & Quét sản phẩm</h5>
-                  <div>
-                    <button className="btn btn-sm btn-outline-info me-2 fw-bold" onClick={() => { setViewSessionId(null); setStep(5); fetchHistory(null); setHistorySearchTerm(""); }}>📋 Lịch sử nhập</button>
+              <div className="card p-3 p-md-4 shadow border-0 rounded-4 bg-white h-100">
+                <div className="d-flex justify-content-between align-items-center mb-3 gap-2 flex-wrap">
+                  <h5 className="text-primary fw-bold m-0">🔍 Quét / tìm hàng</h5>
+                  <div className="d-flex gap-2">
+                    <button className="btn btn-sm btn-outline-info fw-bold" onClick={() => { setViewSessionId(null); setStep(5); fetchHistory(null); setHistorySearchTerm(""); }}>Lịch sử</button>
                     <button className="btn btn-sm btn-outline-secondary" onClick={() => setStep(1)}>Đổi kho</button>
                   </div>
                 </div>
@@ -915,7 +959,43 @@ export default function Home() {
                   <div className="text-muted small mb-2">⏳ Đang tìm...</div>
                 )}
                 {!isSearching && searchQuery.trim().length >= 2 && searchResults.length === 0 && !loadError && (
-                  <div className="text-muted small mb-2">Không tìm thấy sản phẩm nào khớp.</div>
+                  <div className="mb-2">
+                    <div className="text-muted small mb-2">Không tìm thấy trong danh mục.</div>
+                    <button
+                      type="button"
+                      className="btn btn-outline-warning btn-sm fw-bold"
+                      disabled={!sessionCurrent}
+                      onClick={() => openOutsideDraft(searchQuery.trim())}
+                    >
+                      Nhập ngoài danh mục với mã này
+                    </button>
+                  </div>
+                )}
+
+                {barcodeCandidates.length > 0 && (
+                  <div className="alert alert-warning border-warning mb-3">
+                    <div className="fw-bold mb-2">Mã vạch trùng {barcodeCandidates.length} sản phẩm — chọn đúng mã:</div>
+                    <ul className="list-group">
+                      {barcodeCandidates.map((item: any) => (
+                        <li
+                          key={item.maHang}
+                          className="list-group-item list-group-item-action py-3 px-3"
+                          style={{ cursor: 'pointer' }}
+                          onClick={() => {
+                            setBarcodeCandidates([]);
+                            selectProduct({ maHang: item.maHang });
+                          }}
+                        >
+                          <strong className="text-primary">{item.name}</strong>
+                          {item.inStock && <span className="badge bg-success ms-2">Có trong tồn đợt</span>}
+                          <br />
+                          <small className="text-muted">
+                            Mã hàng: <strong>{item.maHang}</strong> · ĐVT: {item.unit || '-'}
+                          </small>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
                 )}
 
                 {searchResults.length > 0 && (
@@ -929,9 +1009,13 @@ export default function Home() {
                           onClick={() => selectProduct(item)}
                         >
                           <div>
-                            <strong className="text-primary fs-6">{item.ten}</strong><br/>
+                            <strong className="text-primary fs-6">{item.ten}</strong>
+                            {item.catalogKind === 'out' && (
+                              <span className="badge bg-warning text-dark ms-2">Ngoài danh mục</span>
+                            )}
+                            <br/>
                             <small className="text-muted">
-                              Mã hàng: <strong>{item.maHang}</strong> | Mã vạch: <strong>{item.maVach || "N/A"}</strong>
+                              Mã hàng: <strong>{item.maHang}</strong> | Mã vạch: <strong>{item.maVach || "—"}</strong>
                             </small>
                           </div>
                           <span className="badge bg-info text-dark fs-6">ĐVT: {item.dvt || "-"}</span>
@@ -941,35 +1025,21 @@ export default function Home() {
                   </div>
                 )}
 
-                <div className="d-flex gap-2 mt-3">
+                <div className="d-grid gap-2 mt-3">
                   <button 
-                    className={`btn ${isScanningLive ? 'btn-danger' : 'btn-success'} flex-grow-1 py-3 fw-bold shadow-sm`} 
+                    className={`btn ${isScanningLive ? 'btn-danger' : 'btn-success'} py-3 fw-bold shadow-sm`} 
                     onClick={toggleLiveCamera}
                     disabled={!sessionCurrent && !isScanningLive}
                   >
-                    {isScanningLive ? "🛑 Tắt Camera Web" : "📷 Bật Camera Quét Mã"}
-                  </button>
-
-                  <button 
-                    className="btn btn-warning flex-grow-1 py-3 fw-bold shadow-sm text-dark" 
-                    disabled={!sessionCurrent}
-                    onClick={() => {
-                      setOutsideBarcode("");
-                      setOutsideName("");
-                      setOutsideUnit("Cái");
-                      setOutsideQty("");
-                      setStep(4);
-                    }}
-                  >
-                    ➕ Thêm Ngoài Danh Mục
+                    {isScanningLive ? "Tắt camera" : "📷 Quét mã vạch"}
                   </button>
                 </div>
               </div>
             </div>
 
             <div className="col-lg-5">
-              {/* ĐỢT KIỂM KÊ: tồn kho được chụp tại thời điểm đi kiểm của từng chi nhánh, chốt xong là khóa */}
-              <div className="card p-4 shadow border-0 rounded-4 bg-white mb-4">
+              {/* ĐỢT KIỂM KÊ: chỉ Phuong thấy khối quản trị đợt */}
+              <div className={`card p-3 p-md-4 shadow border-0 rounded-4 bg-white mb-3 mb-md-4 ${isAdmin ? '' : 'd-none'}`}>
                 <h5 className="text-primary fw-bold mb-3">📅 Đợt kiểm kê của kho này</h5>
                 {isAdmin && importMode && (
                   <SessionImportForm
@@ -1055,7 +1125,9 @@ export default function Home() {
                               <div className="text-muted">Đã kiểm {s.countedItems} mã · {s.countRows} dòng</div>
                             </div>
                             <div className="d-flex flex-column gap-1">
-                              <button className="btn btn-outline-primary btn-sm fw-bold" onClick={() => handleExportReport(s.id)} disabled={isExporting}>📥 Báo cáo</button>
+                              {isAdmin && (
+                                <button className="btn btn-outline-primary btn-sm fw-bold" onClick={() => handleExportReport(s.id)} disabled={isExporting}>📥 Báo cáo</button>
+                              )}
                               <button className="btn btn-outline-info btn-sm fw-bold" onClick={() => { setViewSessionId(s.id); setHistorySearchTerm(""); setStep(5); fetchHistory(s.id); }}>📋 Xem</button>
                             </div>
                           </div>
@@ -1066,7 +1138,7 @@ export default function Home() {
                 )}
               </div>
 
-              {sessionCurrent && (
+              {isAdmin && sessionCurrent && (
                 <ZonePanel
                   store={store}
                   storeLabel={displayStoreName(store)}
@@ -1077,7 +1149,7 @@ export default function Home() {
                 />
               )}
 
-              <div className="card p-4 shadow border-0 rounded-4 bg-white mb-4">
+              <div className="card p-3 p-md-4 shadow border-0 rounded-4 bg-white mb-3 mb-md-4">
                 <h5 className="text-success fw-bold mb-3">📊 Tiến độ đợt đang kiểm</h5>
                 {loadingProgress ? (
                   <div className="text-center text-muted py-3">⏳ Đang tải dữ liệu tiến độ...</div>
@@ -1101,21 +1173,23 @@ export default function Home() {
                       <span>Khớp: <strong className="text-success">{progress.matchCount}</strong> | Lệch: <strong className="text-danger">{progress.diffCount}</strong></span>
                     </div>
                     
-                    <button 
-                      className="btn btn-outline-primary w-100 fw-bold py-2 mb-2" 
-                      onClick={() => handleExportReport(null)}
-                      disabled={isExporting}
-                    >
-                      {isExporting ? "⏳ ĐANG XUẤT FILE EXCEL..." : "📥 TẢI BÁO CÁO CHÊNH LỆCH (EXCEL)"}
-                    </button>
+                    {isAdmin && (
+                      <button 
+                        className="btn btn-outline-primary w-100 fw-bold py-2 mb-2" 
+                        onClick={() => handleExportReport(null)}
+                        disabled={isExporting}
+                      >
+                        {isExporting ? "⏳ ĐANG XUẤT FILE EXCEL..." : "📥 TẢI BÁO CÁO CHÊNH LỆCH (EXCEL)"}
+                      </button>
+                    )}
                   </>
                 ) : (
                   <div className="text-center text-muted small">{sessionCurrent ? "Chưa có dữ liệu tiến độ." : "Chưa có đợt kiểm kê đang mở."}</div>
                 )}
               </div>
 
-              <div className="card p-4 shadow border-0 rounded-4 bg-white">
-                <h6 className="text-secondary fw-bold mb-3">🕒 Sản phẩm vừa lưu gần đây</h6>
+              <div className="card p-3 p-md-4 shadow border-0 rounded-4 bg-white">
+                <h6 className="text-secondary fw-bold mb-3">🕒 Vừa lưu gần đây</h6>
                 {recentSavedList.length === 0 ? (
                   <p className="text-muted small text-center mb-0">Chưa có sản phẩm nào được lưu trong phiên này.</p>
                 ) : (
@@ -1136,18 +1210,25 @@ export default function Home() {
           </div>
         )}
 
-        {/* BƯỚC 3: NHẬP SỐ LƯỢNG VÀ LƯU */}
+        {/* BƯỚC 3: NHẬP SỐ LƯỢNG (cả trong DM + ngoài DM) */}
         {step === 3 && selectedProduct && (
           <div className="row justify-content-center">
-            <div className="col-md-8">
-              <div className="card p-5 shadow border-0 rounded-4 bg-white">
-                <h4 className="text-primary fw-bold mb-3 border-bottom pb-2">Xác nhận số lượng thực tế</h4>
+            <div className="col-12 col-md-8">
+              <div className="card p-3 p-md-4 shadow border-0 rounded-4 bg-white">
+                <h4 className={`fw-bold mb-3 border-bottom pb-2 ${selectedProduct.isOutside ? 'text-warning' : 'text-primary'}`}>
+                  {selectedProduct.isOutside ? 'Ngoài danh mục — nhập tên & số lượng' : 'Xác nhận số lượng thực tế'}
+                </h4>
 
                 {selectedProduct.scannedUnit?.ratio && selectedProduct.scannedUnit.dvt !== selectedProduct.unit && (
                   <div className="alert alert-warning fw-bold py-2">
                     ⚠️ Mã vừa quét là mã của đơn vị <u>{selectedProduct.scannedUnit.dvt}</u>
                     {' '}(1 {selectedProduct.scannedUnit.dvt} = {selectedProduct.scannedUnit.ratio} {selectedProduct.unit}).
                     Chọn đơn vị nhập bên dưới; hệ thống sẽ quy đổi về <u>{selectedProduct.unit}</u> trước khi lưu.
+                  </div>
+                )}
+                {!selectedProduct.scannedUnit && Array.isArray(selectedProduct.altUnits) && selectedProduct.altUnits.length > 0 && (
+                  <div className="alert alert-info fw-bold py-2">
+                    Mã này có đơn vị hộp/thùng. Có thể nhập theo ĐVT phụ bên dưới (sẽ quy đổi về <u>{selectedProduct.unit}</u>).
                   </div>
                 )}
                 {countRows > 0 && (
@@ -1157,29 +1238,34 @@ export default function Home() {
                   </div>
                 )}
                 
-                <div className="row mb-3">
-                  <div className="col-sm-7">
-                    <p className="mb-1"><strong>Mã hàng:</strong> {selectedProduct.maHang}</p>
-                    <p className="mb-1"><strong>Mã vạch:</strong> <span className="text-success fw-bold">{selectedProduct.barcode || "N/A"}</span></p>
-                    <p className="mb-1"><strong>Đơn vị tính:</strong> <span className="text-info fw-bold">{selectedProduct.unit}</span></p>
+                <div className="row mb-3 g-2">
+                  <div className="col-12 col-sm-7">
+                    <p className="mb-1"><strong>Mã:</strong> <span className="text-success fw-bold">{selectedProduct.barcode || selectedProduct.maHang}</span></p>
+                    {!selectedProduct.isOutside && (
+                      <>
+                        <p className="mb-1"><strong>Mã hàng:</strong> {selectedProduct.maHang}</p>
+                        <p className="mb-1"><strong>Danh mục:</strong> {selectedProduct.catalogKind === 'out' ? 'Ngoài danh mục' : 'Trong danh mục'}</p>
+                        <p className="mb-1"><strong>ĐVT:</strong> <span className="text-info fw-bold">{selectedProduct.unit}</span></p>
+                      </>
+                    )}
                   </div>
                   
-                  {/* CỘT THỐNG KÊ KÈM TÊN NGƯỜI ĐÃ KIỂM */}
-                  <div className="col-sm-5">
+                  <div className="col-12 col-sm-5">
                     <div className="p-3 bg-light border border-info rounded-3 h-100 d-flex flex-column justify-content-center shadow-sm">
-                      <div className="d-flex justify-content-between align-items-center mb-2">
-                        <span className="text-muted fw-bold small">TỒN HỆ THỐNG:</span>
-                        <span className="text-danger fw-bold fs-5">{selectedProduct.sysQty}</span>
-                      </div>
-                      <div className="d-flex justify-content-between align-items-center border-top pt-2 mt-1">
-                        <span className="text-secondary fw-bold small">MÃ NÀY ĐÃ KIỂM:</span>
+                      {!selectedProduct.isOutside && (
+                        <div className="d-flex justify-content-between align-items-center mb-2">
+                          <span className="text-muted fw-bold small">TỒN HỆ THỐNG:</span>
+                          <span className="text-danger fw-bold fs-5">{selectedProduct.sysQty}</span>
+                        </div>
+                      )}
+                      <div className={`d-flex justify-content-between align-items-center ${selectedProduct.isOutside ? '' : 'border-top pt-2 mt-1'}`}>
+                        <span className="text-secondary fw-bold small">ĐÃ KIỂM:</span>
                         {loadingCounted ? (
                           <span className="spinner-border spinner-border-sm text-primary" role="status"></span>
                         ) : (
                           <span className="text-primary fw-bold fs-4">{alreadyCounted}</span>
                         )}
                       </div>
-                      {/* Bổ sung hiển thị tên người đã đếm */}
                       {alreadyCounted > 0 && countedBy && (
                         <div className="text-end mt-1">
                           <span className="badge bg-warning text-dark small shadow-sm">Bởi: {countedBy}</span>
@@ -1189,30 +1275,73 @@ export default function Home() {
                   </div>
                 </div>
 
-                <div className="mb-4 bg-light p-3 rounded-3 border">
-                  <h5 className="text-dark fw-bold mb-0">{selectedProduct.name}</h5>
-                </div>
+                {selectedProduct.isOutside ? (
+                  <div className="mb-3">
+                    <label className="form-label fw-bold">Tên sản phẩm</label>
+                    <input
+                      type="text"
+                      className="form-control form-control-lg bg-light"
+                      value={selectedProduct.name}
+                      onChange={(e) => setSelectedProduct({ ...selectedProduct, name: e.target.value })}
+                      placeholder="Nhập tên hàng ngoài danh mục"
+                      autoFocus
+                    />
+                    <label className="form-label fw-bold mt-3">Đơn vị tính</label>
+                    <input
+                      type="text"
+                      className="form-control form-control-lg bg-light"
+                      value={selectedProduct.unit}
+                      onChange={(e) => setSelectedProduct({ ...selectedProduct, unit: e.target.value })}
+                    />
+                  </div>
+                ) : (
+                  <div className="mb-3 bg-light p-3 rounded-3 border">
+                    <h5 className="text-dark fw-bold mb-0">
+                      {selectedProduct.name}
+                      {selectedProduct.catalogKind === 'out' && (
+                        <span className="badge bg-warning text-dark ms-2 fs-6">Ngoài danh mục</span>
+                      )}
+                    </h5>
+                  </div>
+                )}
 
                 <div className="mb-4">
-                  <label className="form-label fw-bold fs-5 text-success">📦 Nhập số lượng kiểm kê thực tế:</label>
-                  {selectedProduct.scannedUnit?.ratio && selectedProduct.scannedUnit.dvt !== selectedProduct.unit && (
-                    <div className="btn-group w-100 mb-2" role="group">
-                      <button
-                        type="button"
-                        className={`btn ${qtyUnitMode === 'alt' ? 'btn-warning' : 'btn-outline-secondary'} fw-bold`}
-                        onClick={() => setQtyUnitMode('alt')}
-                      >
-                        Theo {selectedProduct.scannedUnit.dvt}
-                      </button>
-                      <button
-                        type="button"
-                        className={`btn ${qtyUnitMode === 'base' ? 'btn-success' : 'btn-outline-secondary'} fw-bold`}
-                        onClick={() => setQtyUnitMode('base')}
-                      >
-                        Theo {selectedProduct.unit}
-                      </button>
-                    </div>
-                  )}
+                  <label className="form-label fw-bold fs-5 text-success">📦 Số lượng thực tế:</label>
+                  {(() => {
+                    const alts: { dvt: string; ratio: number | null }[] = [];
+                    const seen = new Set<string>();
+                    const pushAlt = (dvt?: string, ratio?: number | null) => {
+                      const d = String(dvt || '').trim();
+                      const r = ratio == null ? NaN : Number(ratio);
+                      if (!d || d === selectedProduct.unit || !Number.isFinite(r) || r <= 0 || seen.has(d)) return;
+                      seen.add(d);
+                      alts.push({ dvt: d, ratio: r });
+                    };
+                    (selectedProduct.altUnits || []).forEach((u: any) => pushAlt(u.dvt, u.ratio));
+                    if (selectedProduct.scannedUnit) pushAlt(selectedProduct.scannedUnit.dvt, selectedProduct.scannedUnit.ratio);
+                    if (!alts.length) return null;
+                    return (
+                      <div className="d-flex flex-wrap gap-2 mb-2">
+                        <button
+                          type="button"
+                          className={`btn ${qtyUnitMode === 'base' ? 'btn-success' : 'btn-outline-secondary'} fw-bold`}
+                          onClick={() => { setQtyUnitMode('base'); setQtyUnitRatio(null); }}
+                        >
+                          {selectedProduct.unit}
+                        </button>
+                        {alts.map((a) => (
+                          <button
+                            key={a.dvt}
+                            type="button"
+                            className={`btn ${qtyUnitMode === a.dvt ? 'btn-warning' : 'btn-outline-secondary'} fw-bold`}
+                            onClick={() => { setQtyUnitMode(a.dvt); setQtyUnitRatio(a.ratio); }}
+                          >
+                            {a.dvt} <small className="opacity-75">(×{a.ratio})</small>
+                          </button>
+                        ))}
+                      </div>
+                    );
+                  })()}
                   <input
                     type="number"
                     className="form-control form-control-lg bg-light border-success fs-4 text-center fw-bold"
@@ -1220,87 +1349,26 @@ export default function Home() {
                     value={countQty}
                     onChange={(e) => setCountQty(e.target.value)}
                     onKeyDown={(e) => e.key === 'Enter' && handleSave()}
-                    autoFocus
+                    autoFocus={!selectedProduct.isOutside}
+                    inputMode="decimal"
                   />
-                  {qtyUnitMode === 'alt' && selectedProduct.scannedUnit?.ratio && countQty !== '' && Number.isFinite(parseFloat(countQty)) && (
+                  {qtyUnitMode !== 'base' && qtyUnitRatio && countQty !== '' && Number.isFinite(parseFloat(countQty)) && (
                     <div className="small text-muted mt-2 text-center fw-bold">
-                      = {parseFloat(countQty) * Number(selectedProduct.scannedUnit.ratio)} {selectedProduct.unit}
+                      = {parseFloat(countQty) * Number(qtyUnitRatio)} {selectedProduct.unit}
                     </div>
                   )}
                 </div>
 
                 {renderLocationField(handleSave)}
                 
-                <div className="d-flex gap-3">
+                <div className="d-flex gap-2 gap-md-3">
                   <button className="btn btn-outline-secondary btn-lg flex-grow-1 fw-bold" onClick={() => setStep(2)} disabled={isSaving}>Hủy</button>
-                  <button className="btn btn-success btn-lg flex-grow-2 fw-bold shadow-sm" onClick={handleSave} disabled={isSaving}>
-                    {isSaving ? "⏳ ĐANG LƯU..." : "💾 LƯU VÀO KHO (Enter)"}
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* BƯỚC 4: FORM NGOÀI DANH MỤC */}
-        {step === 4 && (
-          <div className="row justify-content-center">
-            <div className="col-md-7">
-              <div className="card p-5 shadow border-0 rounded-4 bg-white">
-                <h4 className="text-warning fw-bold mb-3 border-bottom pb-2 text-dark">⚠️ Thêm Sản Phẩm Ngoài Danh Mục</h4>
-
-                <div className="mb-3">
-                  <label className="form-label fw-bold">Mã vạch / Mã hàng:</label>
-                  <input 
-                    type="text" 
-                    className="form-control form-control-lg bg-light" 
-                    value={outsideBarcode} 
-                    onChange={(e) => setOutsideBarcode(e.target.value)} 
-                    onBlur={(e) => checkCounted(e.target.value)}
-                    autoFocus 
-                  />
-                </div>
-                
-                {outsideBarcode && (
-                  <div className="mb-3 p-3 bg-light border border-info rounded-3 shadow-sm">
-                    <div className="d-flex justify-content-between align-items-center">
-                      <span className="text-secondary fw-bold small">SỐ LƯỢNG MÃ NÀY ĐÃ KIỂM:</span>
-                      {loadingCounted ? (
-                        <span className="spinner-border spinner-border-sm text-primary" role="status"></span>
-                      ) : (
-                        <span className="text-primary fw-bold fs-4">{alreadyCounted}</span>
-                      )}
-                    </div>
-                    {/* Bổ sung hiển thị tên người đã đếm */}
-                    {alreadyCounted > 0 && countedBy && (
-                      <div className="d-flex justify-content-end mt-1">
-                        <span className="badge bg-warning text-dark small shadow-sm">Bởi: {countedBy}</span>
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                <div className="mb-3">
-                  <label className="form-label fw-bold">Tên sản phẩm:</label>
-                  <input type="text" className="form-control form-control-lg bg-light" value={outsideName} onChange={(e) => setOutsideName(e.target.value)} />
-                </div>
-                <div className="row mb-3">
-                  <div className="col-md-6">
-                    <label className="form-label fw-bold">Đơn vị tính:</label>
-                    <input type="text" className="form-control form-control-lg bg-light" value={outsideUnit} onChange={(e) => setOutsideUnit(e.target.value)} />
-                  </div>
-                  <div className="col-md-6">
-                    <label className="form-label fw-bold">📦 Số lượng thực tế:</label>
-                    <input type="number" className="form-control form-control-lg bg-light border-primary" value={outsideQty} onChange={(e) => setOutsideQty(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && handleSaveOutside()} />
-                  </div>
-                </div>
-
-                {renderLocationField(handleSaveOutside)}
-                
-                <div className="d-flex gap-3 mt-4">
-                  <button className="btn btn-outline-secondary btn-lg flex-grow-1 fw-bold" onClick={() => setStep(2)} disabled={isSaving}>Hủy</button>
-                  <button className="btn btn-warning btn-lg flex-grow-2 fw-bold text-dark shadow-sm" onClick={handleSaveOutside} disabled={isSaving}>
-                    {isSaving ? "⏳ ĐANG LƯU..." : "💾 LƯU VÀO SHEET NGOÀI (Enter)"}
+                  <button
+                    className={`btn btn-lg flex-grow-1 fw-bold shadow-sm ${selectedProduct.isOutside ? 'btn-warning text-dark' : 'btn-success'}`}
+                    onClick={handleSave}
+                    disabled={isSaving}
+                  >
+                    {isSaving ? '⏳ ĐANG LƯU...' : selectedProduct.isOutside ? '💾 Lưu ngoài DM' : '💾 Lưu (Enter)'}
                   </button>
                 </div>
               </div>

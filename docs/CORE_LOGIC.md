@@ -22,7 +22,7 @@
 | Bảng | Vai trò | Khóa / ràng buộc quan trọng |
 |---|---|---|
 | `stores` | Danh sách kho. Tên phải khớp `lib/stores.ts` | `name` duy nhất |
-| `products` | Danh mục hàng hóa (mã hàng, tên, ĐVT, mã vạch) | `ma_hang` |
+| `products` | Danh mục hàng hóa (mã hàng, tên, ĐVT, mã vạch, `catalog_kind`: `in`/`out`, `tracked`) | `ma_hang` |
 | `product_barcodes` | Mã vạch phụ của đơn vị lớn (thùng, hộp): `dvt`, `ty_le` (quy đổi ra đơn vị cơ sở) | `ma_vach_norm` |
 | `sessions` | Đợt kiểm kê của một kho: `open` hoặc `closed` | Chỉ **1 đợt mở / kho** (unique index `sessions_one_open_per_store`) |
 | `stock` | Ảnh chụp tồn kho **của từng đợt** (kèm tên, ĐVT lúc đó) | PK `(session_id, ma_hang)` |
@@ -30,9 +30,16 @@
 | `zone_locks` | Khu (vị trí) đã khóa trong đợt: không thêm/sửa/xóa `counts` thuộc khu đó | PK `(session_id, location_norm)` |
 
 Chuẩn hóa mã: `kiemke.norm(t)` = chữ thường, bỏ mọi ký tự không phải a-z, 0-9. Dùng để so khớp mã hàng và mã vạch.
+Quét mã (`scan_lookup`): khớp biến thể UPC-A 12 số ↔ EAN-13 (thêm/bớt `0` đầu). Nếu nhiều SP cùng mã vạch → chọn ưu tiên (có trong tồn đợt → trong danh mục → mã ngắn); không còn trả "không tìm thấy" chỉ vì trùng mã vạch.
 
 Migrations (chỉ thêm mới, không sửa file đã áp dụng):
-`20261202151335_kiemke_schema.sql`, `20261202160000_kiemke_sessions.sql`, `20261202170000_kiemke_excel_import.sql`.
+`20261202151335_kiemke_schema.sql`, `20261202160000_kiemke_sessions.sql`, `20261202170000_kiemke_excel_import.sql`,
+`20261203130000_kiemke_catalog_kind.sql`, `20261203131000_kiemke_search_catalog_kind.sql`,
+`20261203150000_kiemke_tracked.sql`.
+
+`catalog_kind = 'in'`: hàng trong DanhSach (có mã). `catalog_kind = 'out'`: ngoài danh mục gốc (không mã vạch/mã chuẩn, mã sinh `NDM-…`); vẫn tìm được theo tên, badge **Ngoài danh mục**. Lượt đếm thủ công ngoài DM vẫn dùng `counts.is_outside` như cũ.
+
+`tracked = false` (**Ngừng theo dõi**): ẩn khỏi `scan_lookup` / `search_products` / `lookup_product`; quét mã trả `stopped: true` (không mở form ngoài DM). Nạp lại danh mục (`import_catalog`) **không** reset cờ này. Đánh dấu bằng `mark_untracked`.
 
 ## 3. Bất biến, KHÔNG ĐƯỢC phá vỡ
 
@@ -43,7 +50,7 @@ Migrations (chỉ thêm mới, không sửa file đã áp dụng):
 5. **Ghi kiểm kê chỉ qua hàm `kiemke.add_count`.** Hàm tự tìm đợt đang mở của kho, tự lấy `sys_qty` từ ảnh chụp, từ chối nếu không có đợt mở. Không insert thẳng vào `counts` từ API.
 6. **Chống ghi trùng bằng `client_id` (UUID).** App tự gửi lại khi mất mạng; `add_count` trả `null` nếu `client_id` đã tồn tại, API coi là thành công (`duplicate: true`).
 7. **Chỉ máy chủ được chạm database.** RLS bật, không có policy nào; quyền chỉ cấp cho `service_role`. Khóa bí mật `SUPABASE_SECRET_KEY` không bao giờ đưa xuống trình duyệt (`lib/supabase.ts` chỉ dùng phía server). Schema `kiemke` phải nằm trong *Exposed schemas* của Supabase.
-8. **Hành động quản trị cần PIN.** Mở đợt, nạp lại tồn, cập nhật danh mục, chốt số: `checkAdminAccess` (`lib/admin-auth.ts`) kiểm `ADMIN_PIN` (≥ 4 ký tự) hoặc header `x-admin-token` = `ADMIN_SYNC_TOKEN`. Việc gõ tên "admin"/"phuong" ở màn hình đăng nhập **không** đủ cho các hành động này.
+8. **Hành động quản trị cần PIN.** Mở đợt, nạp lại tồn, cập nhật danh mục, chốt số, xuất báo cáo: `checkAdminAccess` (`lib/admin-auth.ts`) kiểm `ADMIN_PIN` (≥ 4 ký tự) hoặc header `x-admin-token` = `ADMIN_SYNC_TOKEN`. UI quản trị (mở đợt, khóa khu, tải báo cáo…) chỉ hiện khi tên đăng nhập là **Phuong**; gõ tên đó **không** thay PIN.
 9. **Tên kho chuẩn hóa một chỗ:** `lib/stores.ts` (`STORE_LIST`, `canonicalStoreName`, `displayStoreName`). Giá trị gửi lên API và so khớp trong DB là **tên đầy đủ** (`name`); tên ngắn (`short`) chỉ để hiển thị.
 10. **Tiến độ dùng mẫu số là mã có tồn > 0.001** (`kiemke.progress`). Nếu đổi cách tính, phải đổi cả báo cáo và tài liệu này.
 
@@ -155,8 +162,10 @@ Quy tắc kèm theo:
 7. **CanDemLai**: hàng lệch vượt ngưỡng (xem 8.5).
 
 ### 8.3 Đơn vị tính
-- Khi quét mã đơn vị phụ: ô nhập có lựa chọn đơn vị (đơn vị cơ sở / đơn vị vừa quét), hiện rõ "= N × ty_le = X đơn vị cơ sở" trước khi lưu.
-- Lưu `count_qty` đã **quy đổi** về đơn vị cơ sở. Thêm cột nhập tùy chọn để truy vết: `entered_qty`, `entered_dvt`, `ratio` (migration thêm cột, cho phép null).
+- `scan_lookup` luôn trả `altUnits` (Hộp/Thùng…) từ `product_barcodes` nếu mã hàng có ĐVT phụ — kể cả khi vừa quét mã đơn vị nhỏ.
+- Quét đúng mã hộp/thùng → `scannedUnit` gắn sẵn ĐVT đó; UI mặc định chọn ĐVT phụ.
+- Ô nhập luôn cho chọn đơn vị cơ sở hoặc ĐVT phụ; hiện `= N × ty_le` trước khi lưu.
+- Lưu `count_qty` đã **quy đổi** về đơn vị cơ sở; truy vết `entered_qty`, `entered_dvt`, `ratio`.
 - Không có `ty_le` thì không cho chọn đơn vị phụ.
 
 ### 8.4 Chống đếm trùng

@@ -4,7 +4,7 @@ import { findStore } from '@/lib/stores';
 import { parseQty } from '@/lib/qty';
 
 export type StockRow = { ma_hang: string; ten: string; dvt: string; qty: number };
-export type CatalogRow = { ma_hang: string; ma_vach: string; ten: string; dvt: string };
+export type CatalogRow = { ma_hang: string; ma_vach: string; ten: string; dvt: string; catalog_kind?: 'in' | 'out' };
 export type AltBarcodeRow = { ma_hang: string; ma_vach: string; dvt: string; ty_le: number | null };
 
 export const MAX_STOCK_ROWS = 30000;
