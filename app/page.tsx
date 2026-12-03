@@ -410,8 +410,16 @@ export default function Home() {
       setCountQty("");
       const su = result.product.scannedUnit;
       setQtyUnitMode(su?.ratio && su.dvt && su.dvt !== result.product.unit ? 'alt' : 'base');
+      // Đã kiểm đi kèm scan_lookup — không gọi thêm /api/counted (tiết kiệm 1 vòng mạng)
+      if (result.counted) {
+        setAlreadyCounted(Number(result.counted.totalCounted || 0));
+        setCountedBy(result.counted.countedBy || "");
+        setCountRows(Number(result.counted.countRows || 0));
+        setLoadingCounted(false);
+      } else {
+        checkCounted(result.product.maHang);
+      }
       setStep(3);
-      checkCounted(result.product.maHang);
       return true;
     } catch (err) {
       console.error("Lỗi tải sản phẩm:", err);
