@@ -80,25 +80,16 @@ Quy tắc đọc file danh mục:
 - `action: 'refresh'`: nạp lại tồn của đợt **đang mở** (thay thế ảnh chụp). Dòng đếm cũ giữ nguyên `sys_qty` đã lưu.
 - `action: 'catalog'`: cập nhật danh mục hàng hóa, không đụng đến đợt nào.
 
-## 5. Báo cáo chênh lệch (hiện tại, phiên bản 1)
+## 5. Báo cáo chênh lệch (phiên bản 2 — đã triển khai)
 
-Nguồn: hàm `kiemke.report(p_session_id)`, API `GET /api/export?store=&sessionId=`, xuất Excel ở `app/page.tsx` (`handleExportReport`, thư viện `xlsx`, chạy ở trình duyệt).
+Nguồn: `kiemke.report(p_session_id)`, API `GET /api/export?store=&sessionId=&pin=` (cần PIN), Excel nhiều sheet qua `lib/export-report.ts`.
 
-Cách tính hiện tại:
-- Tập mã = (mã trong `stock` có `qty > 0.001`) ∪ (mã có trong `counts`).
-- `sl_he_thong` = tồn trong ảnh chụp; nếu mã không có trong `stock` thì lấy `sys_qty` đã lưu; không có thì 0.
-- `sl_thuc_te` = **tổng** `count_qty` mọi lượt đếm của mã trong đợt.
-- `chenh_lech = sl_thuc_te - sl_he_thong`; ngưỡng so sánh 0.001: `Dư hàng` / `Thiếu hàng` / `Khớp`.
-- Sắp xếp theo chênh lệch tăng dần, rồi mã hàng. Đọc phân trang 1000 dòng/lần (giới hạn PostgREST).
-- Tên và ĐVT lấy từ ảnh chụp của đợt.
-
-Sai sót đã xác định ở phiên bản 1 (sẽ sửa ở mục 8):
-1. Hàng chưa ai đếm bị ghi "Thiếu hàng" với thực tế 0 (đợt Q7 chưa đếm gì vẫn ra 2.824 dòng "Thiếu").
-2. Hàng ngoài danh mục không được đánh dấu, có thể bị gộp với mã trùng trong tồn kho.
-3. Cộng dồn mọi lượt đếm, không cho biết số lần/số người đếm.
-4. Hàng tồn ≤ 0.001 không đếm thì không lên báo cáo (bỏ sót tồn âm).
-5. Số lượng đơn vị phụ (thùng) chưa được quy đổi.
-6. `/api/export` không yêu cầu PIN.
+Cách tính:
+- Tập mã = **mọi** mã trong `stock` (kể cả tồn ≤ 0) ∪ mã trong `counts`, gom theo `(ma_hang, is_outside)`.
+- `sl_thuc_te` / `chenh_lech` chỉ có khi **đã kiểm**; hàng chưa kiểm → trạng thái `Chưa kiểm`, không tính vào tổng chênh lệch.
+- Trạng thái: `Khớp` | `Dư hàng` | `Thiếu hàng` | `Chưa kiểm` | `Ngoài danh mục`.
+- Cột thêm: `da_kiem`, `ngoai_danh_muc`, `so_lan_dem`, `so_nguoi_dem`, `ghi_chu`, `ton_luc_chot`, `chenh_lech_so_voi_chot`, `can_dem_lai` (ngưỡng ≥10 hoặc ≥20% tồn).
+- Sheet Excel: TongHop, ChenhLech, ChuaKiem, NgoaiDanhMuc, CanDemLai, ChiTietLuotDem, ThongTinDot.
 
 ## 6. Đơn vị tính
 
