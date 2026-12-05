@@ -23,10 +23,11 @@ type HistoryRow = {
 const first = <T,>(v: T | T[] | null): T | undefined => (Array.isArray(v) ? v[0] : v ?? undefined);
 
 const formatTime = (iso: string) =>
-  new Date(iso).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
+  new Date(iso).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour12: false });
 
-// 1. LỊCH SỬ (có phân quyền), tính theo ĐỢT KIỂM KÊ: mặc định đợt đang mở của kho, hoặc ?sessionId= để xem lại đợt đã chốt.
-//    Admin có thể tìm theo người trên mọi kho/mọi đợt; nhân viên chỉ xem dòng của mình.
+const PAGE = 1000;
+
+// 1. LỊCH SỬ theo đợt của kho — lấy HẾT dòng (phân trang server), không cắt theo thời gian.
 export async function GET(request: Request) {
   try {
     const params = new URL(request.url).searchParams;
@@ -35,48 +36,47 @@ export async function GET(request: Request) {
     const searchUser = (params.get('searchUser') || '').trim();
     const isAdmin = isAdminName(currentUser);
 
-    let query = db()
-      .from('counts')
-      .select('id,counted_at,location,ma_hang,ten,sys_qty,count_qty,diff,ma_vach,user_name,stores(name),sessions(name,status)')
-      .order('counted_at', { ascending: false })
-      .order('id', { ascending: false })
-      .limit(1000);
-
-    const scopeToSession = async () => {
-      const session = store ? await resolveSession(store, parseSessionId(params.get('sessionId'))) : null;
-      return session;
-    };
-
-    if (isAdmin) {
-      if (searchUser) {
-        query = query.ilike('user_name', `%${escapeLike(searchUser)}%`);
-      } else if (store) {
-        const session = await scopeToSession();
-        if (!session) return NextResponse.json({ success: true, data: [] });
-        query = query.eq('session_id', session.id);
-      }
-    } else {
-      if (!currentUser) return NextResponse.json({ success: true, data: [] });
-      if (store) {
-        const session = await scopeToSession();
-        if (!session) return NextResponse.json({ success: true, data: [] });
-        query = query.eq('session_id', session.id);
-      }
-      query = query.ilike('user_name', escapeLike(currentUser));
+    const session = store ? await resolveSession(store, parseSessionId(params.get('sessionId'))) : null;
+    if (store && !session) {
+      return NextResponse.json({ success: true, data: [], total: 0, truncated: false });
     }
 
-    const { data, error } = await query;
-    if (error) throw error;
+    const rows: HistoryRow[] = [];
+    for (let from = 0; ; from += PAGE) {
+      let query = db()
+        .from('counts')
+        .select(
+          'id,counted_at,location,ma_hang,ten,sys_qty,count_qty,diff,ma_vach,user_name,stores(name),sessions(name,status)'
+        )
+        .order('counted_at', { ascending: false })
+        .order('id', { ascending: false })
+        .range(from, from + PAGE - 1);
 
-    const history = ((data || []) as unknown as HistoryRow[]).map((row) => {
+      if (session) query = query.eq('session_id', session.id);
+
+      if (isAdmin) {
+        if (searchUser) query = query.ilike('user_name', `%${escapeLike(searchUser)}%`);
+      } else {
+        if (!currentUser) return NextResponse.json({ success: true, data: [], total: 0, truncated: false });
+        query = query.ilike('user_name', escapeLike(currentUser));
+      }
+
+      const { data, error } = await query;
+      if (error) throw error;
+      const page = (data || []) as unknown as HistoryRow[];
+      rows.push(...page);
+      if (page.length < PAGE) break;
+    }
+
+    const history = rows.map((row) => {
       const storeName = first(row.stores)?.name;
-      const session = first(row.sessions);
+      const sess = first(row.sessions);
       return {
         id: row.id,
         time: formatTime(row.counted_at),
         store: storeName || '',
-        sessionName: session?.name || '',
-        sessionStatus: session?.status || '',
+        sessionName: sess?.name || '',
+        sessionStatus: sess?.status || '',
         location: row.location || '',
         maHang: row.ma_hang || '',
         tenHang: row.ten || '',
@@ -84,17 +84,24 @@ export async function GET(request: Request) {
         slThucTe: Number(row.count_qty),
         chenhLech: Number(row.diff),
         maVach: row.ma_vach || '',
+        dvt: '',
         userName: row.user_name || '',
       };
     });
 
-    return NextResponse.json({ success: true, data: history });
+    return NextResponse.json({
+      success: true,
+      data: history,
+      total: history.length,
+      truncated: false,
+      sessionId: session?.id ?? null,
+    });
   } catch (error) {
     return fail(error);
   }
 }
 
-// 2. SỬA SỐ LƯỢNG (chênh lệch tự tính lại trong database)
+// 2. SỬA: số lượng / mã hàng / vị trí (chỉ Admin, đợt đang mở; khu khóa vẫn bị chặn ở DB)
 export async function PUT(request: Request) {
   try {
     const body = await request.json();
@@ -105,15 +112,78 @@ export async function PUT(request: Request) {
     if (!isAdminName(body.currentUser)) {
       return NextResponse.json({ success: false, error: 'Chỉ Admin được sửa' }, { status: 403 });
     }
-    const newQty = parseQty(body.newQty);
-    if (!Number.isFinite(newQty)) {
-      return NextResponse.json({ success: false, error: 'Số lượng không hợp lệ' }, { status: 400 });
+
+    const { data: existing, error: findErr } = await db()
+      .from('counts')
+      .select('id,session_id,ma_hang,ten,ma_vach,dvt,sys_qty,count_qty,location')
+      .eq('id', id)
+      .maybeSingle();
+    if (findErr) throw findErr;
+    if (!existing) {
+      return NextResponse.json({ success: false, error: 'Không tìm thấy dòng cần sửa (có thể đã bị xóa)' }, { status: 404 });
     }
 
-    const { data, error } = await db().from('counts').update({ count_qty: newQty }).eq('id', id).select('id');
+    const patch: Record<string, unknown> = {};
+
+    if (body.newQty !== undefined && body.newQty !== null && body.newQty !== '') {
+      const newQty = parseQty(body.newQty);
+      if (!Number.isFinite(newQty)) {
+        return NextResponse.json({ success: false, error: 'Số lượng không hợp lệ' }, { status: 400 });
+      }
+      patch.count_qty = newQty;
+    }
+
+    if (typeof body.location === 'string') {
+      patch.location = body.location.trim();
+    }
+
+    if (typeof body.maHang === 'string' && body.maHang.trim()) {
+      const maHang = body.maHang.trim();
+      patch.ma_hang = maHang;
+
+      // Tên / ĐVT / mã vạch: ưu tiên body, rồi products, rồi giữ cũ
+      const { data: prod } = await db()
+        .from('products')
+        .select('ten,dvt,ma_vach')
+        .eq('ma_hang', maHang)
+        .maybeSingle();
+
+      const { data: stock } = await db()
+        .from('stock')
+        .select('qty,ten,dvt,ma_vach')
+        .eq('session_id', existing.session_id)
+        .eq('ma_hang', maHang)
+        .maybeSingle();
+
+      patch.ten =
+        (typeof body.ten === 'string' && body.ten.trim()) ||
+        stock?.ten ||
+        prod?.ten ||
+        existing.ten ||
+        '';
+      patch.dvt =
+        (typeof body.dvt === 'string' && body.dvt.trim()) ||
+        stock?.dvt ||
+        prod?.dvt ||
+        existing.dvt ||
+        '-';
+      patch.ma_vach =
+        (typeof body.maVach === 'string' && body.maVach.trim()) ||
+        stock?.ma_vach ||
+        prod?.ma_vach ||
+        '';
+      // Đổi mã → lấy lại tồn hệ thống theo mã mới trong đợt
+      patch.sys_qty = stock?.qty != null ? Number(stock.qty) : 0;
+    }
+
+    if (Object.keys(patch).length === 0) {
+      return NextResponse.json({ success: false, error: 'Không có trường nào để cập nhật' }, { status: 400 });
+    }
+
+    const { data, error } = await db().from('counts').update(patch).eq('id', id).select('id');
     if (error) throw error;
     if (!data || data.length === 0) {
-      return NextResponse.json({ success: false, error: 'Không tìm thấy dòng cần sửa (có thể đã bị xóa)' }, { status: 404 });
+      return NextResponse.json({ success: false, error: 'Không cập nhật được (đợt đã chốt hoặc khu đã khóa?)' }, { status: 404 });
     }
     return NextResponse.json({ success: true });
   } catch (error) {
@@ -121,7 +191,7 @@ export async function PUT(request: Request) {
   }
 }
 
-// 3. XÓA DÒNG (theo id cố định, không bị lệch khi có dòng khác bị xóa)
+// 3. XÓA DÒNG
 export async function DELETE(request: Request) {
   try {
     const params = new URL(request.url).searchParams;

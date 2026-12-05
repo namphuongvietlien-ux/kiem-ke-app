@@ -45,8 +45,16 @@ export default function Home() {
 
   // State quản lý lịch sử
   const [historyList, setHistoryList] = useState<any[]>([]);
-  const [historySearchTerm, setHistorySearchTerm] = useState<string>(""); 
+  const [historySearchTerm, setHistorySearchTerm] = useState<string>("");
+  const [historyUserFilter, setHistoryUserFilter] = useState<string>("");
+  const [historyTotal, setHistoryTotal] = useState<number>(0);
   const [loadingHistory, setLoadingHistory] = useState<boolean>(false);
+  const [historyEdit, setHistoryEdit] = useState<null | { id: number; mode: 'maHang' | 'location'; seed: string }>(null);
+  const [historyEditQ, setHistoryEditQ] = useState("");
+  const [historyEditHits, setHistoryEditHits] = useState<any[]>([]);
+  const [historyEditSearching, setHistoryEditSearching] = useState(false);
+  const historyEditTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const historyEditSeq = useRef(0);
 
   // === State thống kê số lượng đã kiểm & người kiểm ===
   const [alreadyCounted, setAlreadyCounted] = useState<number>(0);
@@ -311,7 +319,10 @@ export default function Home() {
       const sessionQs = sessionId ? `&sessionId=${sessionId}` : "";
       const res = await fetch(`/api/history?store=${encodeURIComponent(store)}&currentUser=${encodeURIComponent(userName)}${sessionQs}`);
       const result = await res.json();
-      if (result.success) setHistoryList(result.data);
+      if (result.success) {
+        setHistoryList(result.data || []);
+        setHistoryTotal(Number(result.total ?? (result.data || []).length));
+      }
     } catch (e) {
       console.error("Lỗi tải lịch sử:", e);
     }
@@ -712,8 +723,20 @@ export default function Home() {
     </div>
   );
 
+  const patchHistory = async (id: number, body: Record<string, unknown>) => {
+    const res = await fetch('/api/history', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id, currentUser: userName, ...body }),
+    });
+    const result = await res.json();
+    if (!result.success) throw new Error(result.error || 'Không cập nhật được');
+    await fetchHistory();
+    loadProgress(store);
+  };
+
   const handleUpdateHistoryQty = async (id: number, currentQty: number) => {
-    if (!isAdmin) return; 
+    if (!isAdmin) return;
     const newQtyStr = prompt("Nhập số lượng thực tế MỚI để lưu lại:", currentQty.toString());
     if (newQtyStr === null || newQtyStr.trim() === "") return;
 
@@ -721,21 +744,68 @@ export default function Home() {
     if (isNaN(newQty)) return alert("Số lượng không hợp lệ!");
 
     try {
-      const res = await fetch('/api/history', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id, newQty, currentUser: userName })
-      });
-      const result = await res.json();
-      if (result.success) {
-        alert("✅ Đã cập nhật số lượng thành công!");
-        fetchHistory(); 
-        loadProgress(store);
-      } else {
-        alert("Lỗi: " + result.error);
+      await patchHistory(id, { newQty });
+      alert("✅ Đã cập nhật số lượng thành công!");
+    } catch (e: any) {
+      alert("Lỗi: " + (e?.message || "kết nối máy chủ"));
+    }
+  };
+
+  const openHistoryEdit = (id: number, mode: 'maHang' | 'location', seed: string) => {
+    if (!isAdmin) return;
+    setHistoryEdit({ id, mode, seed });
+    setHistoryEditQ(seed || "");
+    setHistoryEditHits([]);
+  };
+
+  const runHistoryProductSearch = (q: string) => {
+    setHistoryEditQ(q);
+    if (historyEditTimer.current) clearTimeout(historyEditTimer.current);
+    if (q.trim().length < 2) {
+      setHistoryEditHits([]);
+      setHistoryEditSearching(false);
+      return;
+    }
+    setHistoryEditSearching(true);
+    const seq = ++historyEditSeq.current;
+    historyEditTimer.current = setTimeout(async () => {
+      try {
+        const res = await fetch(`/api/search?q=${encodeURIComponent(q.trim())}`);
+        const json = await res.json();
+        if (seq !== historyEditSeq.current) return;
+        setHistoryEditHits(Array.isArray(json.data) ? json.data : []);
+      } catch {
+        if (seq === historyEditSeq.current) setHistoryEditHits([]);
       }
-    } catch (e) {
-      alert("Lỗi kết nối máy chủ!");
+      if (seq === historyEditSeq.current) setHistoryEditSearching(false);
+    }, 200);
+  };
+
+  const applyHistoryMaHang = async (hit: { maHang: string; ten?: string; maVach?: string; dvt?: string }) => {
+    if (!historyEdit) return;
+    try {
+      await patchHistory(historyEdit.id, {
+        maHang: hit.maHang,
+        ten: hit.ten || '',
+        maVach: hit.maVach || '',
+        dvt: hit.dvt || '-',
+      });
+      setHistoryEdit(null);
+      alert("✅ Đã đổi mã hàng.");
+    } catch (e: any) {
+      alert("Lỗi: " + (e?.message || "không đổi được mã"));
+    }
+  };
+
+  const applyHistoryLocation = async () => {
+    if (!historyEdit || historyEdit.mode !== 'location') return;
+    try {
+      await patchHistory(historyEdit.id, { location: historyEditQ.trim() });
+      if (historyEditQ.trim()) saveLocationOption(store, historyEditQ.trim());
+      setHistoryEdit(null);
+      alert("✅ Đã đổi vị trí.");
+    } catch (e: any) {
+      alert("Lỗi: " + (e?.message || "không đổi được vị trí"));
     }
   };
 
@@ -793,23 +863,28 @@ export default function Home() {
   const viewingClosed = viewSessionId !== null && sessionPast.some((s: any) => s.id === viewSessionId);
   const canEditHistory = isAdmin && !viewingClosed;
 
-  const displayedHistory = historyList.filter(item => {
+  const displayedHistory = historyList.filter((item) => {
     const term = historySearchTerm.toLowerCase().trim();
+    const userTerm = historyUserFilter.toLowerCase().trim();
+    const user = String(item.userName || "").toLowerCase();
+    if (userTerm && !user.includes(userTerm)) return false;
+    if (!term) return true;
+
     const termCode = term.replace(/[^a-z0-9]/g, '');
-    
     let maVach = String(item.maVach || "").toLowerCase().trim();
     if (maVach.endsWith('.0')) maVach = maVach.slice(0, -2);
     const maVachClean = maVach.replace(/[^a-z0-9]/g, '');
     const maHang = String(item.maHang || "").toLowerCase();
     const tenHang = String(item.tenHang || "").toLowerCase();
-    const user = String(item.userName || "").toLowerCase();
-    
+    const loc = String(item.location || "").toLowerCase();
+
     return (
+      maHang.includes(term) ||
       maHang.includes(termCode) ||
       maVachClean.includes(termCode) ||
-      maVachClean.endsWith(termCode) ||
+      (termCode.length >= 4 && maVachClean.endsWith(termCode)) ||
       tenHang.includes(term) ||
-      user.includes(term)
+      loc.includes(term)
     );
   });
 
@@ -927,7 +1002,7 @@ export default function Home() {
                 <div className="d-flex justify-content-between align-items-center mb-3 gap-2 flex-wrap">
                   <h5 className="text-primary fw-bold m-0">🔍 Quét / tìm hàng</h5>
                   <div className="d-flex gap-2">
-                    <button className="btn btn-sm btn-outline-info fw-bold" onClick={() => { setViewSessionId(null); setStep(5); fetchHistory(null); setHistorySearchTerm(""); }}>Lịch sử</button>
+                    <button className="btn btn-sm btn-outline-info fw-bold" onClick={() => { setViewSessionId(null); setStep(5); fetchHistory(null); setHistorySearchTerm(""); setHistoryUserFilter(""); }}>Lịch sử</button>
                     <button className="btn btn-sm btn-outline-secondary" onClick={() => setStep(1)}>Đổi kho</button>
                   </div>
                 </div>
@@ -1128,7 +1203,7 @@ export default function Home() {
                               {isAdmin && (
                                 <button className="btn btn-outline-primary btn-sm fw-bold" onClick={() => handleExportReport(s.id)} disabled={isExporting}>📥 Báo cáo</button>
                               )}
-                              <button className="btn btn-outline-info btn-sm fw-bold" onClick={() => { setViewSessionId(s.id); setHistorySearchTerm(""); setStep(5); fetchHistory(s.id); }}>📋 Xem</button>
+                              <button className="btn btn-outline-info btn-sm fw-bold" onClick={() => { setViewSessionId(s.id); setHistorySearchTerm(""); setHistoryUserFilter(""); setStep(5); fetchHistory(s.id); }}>📋 Xem</button>
                             </div>
                           </div>
                         </div>
@@ -1421,40 +1496,64 @@ export default function Home() {
                 </div>
               </div>
 
-              <div className="row mb-4">
-                <div className="col-12">
+              <div className="row mb-3 g-3">
+                <div className="col-md-7">
                   <label className="form-label fw-bold text-dark">
-                    🔍 Tìm kiếm nhanh (Mã hàng, 6 số cuối Mã vạch, Tên SP, hoặc Người nhập):
+                    🔍 Mã / tên sản phẩm / vị trí / mã vạch
                   </label>
-                  <input 
-                    type="text" 
-                    className="form-control form-control-lg border-primary shadow-sm" 
-                    placeholder="Gõ từ khóa để lọc bảng ngay lập tức..." 
-                    value={historySearchTerm} 
+                  <input
+                    type="text"
+                    className="form-control form-control-lg border-primary shadow-sm"
+                    placeholder="Lọc theo mã hàng, tên SP, vị trí, mã vạch…"
+                    value={historySearchTerm}
                     onChange={(e) => setHistorySearchTerm(e.target.value)}
                     autoFocus
                   />
-                  {!isAdmin && (
-                    <div className="form-text text-info fw-bold mt-2">
-                      📌 Chế độ nhân viên: Bạn chỉ xem và tìm kiếm được các mã hàng do bạn ({userName}) nhập tại kho {displayStoreName(store)}.
-                    </div>
-                  )}
-                  {isAdmin && (
-                    <div className="form-text text-danger fw-bold mt-2">
-                      👑 Chế độ Admin: Đang hiển thị toàn bộ dòng của đợt này tại kho {displayStoreName(store)}.
-                    </div>
-                  )}
                 </div>
+                <div className="col-md-5">
+                  <label className="form-label fw-bold text-dark">👤 Người nhập</label>
+                  <input
+                    type="text"
+                    className="form-control form-control-lg border-secondary shadow-sm"
+                    placeholder="Lọc riêng theo tên người nhập…"
+                    value={historyUserFilter}
+                    onChange={(e) => setHistoryUserFilter(e.target.value)}
+                    disabled={!isAdmin}
+                  />
+                </div>
+              </div>
+              <div className="mb-3 small">
+                {!loadingHistory && (
+                  <span className="text-muted fw-bold">
+                    Đã tải {historyTotal} dòng cả đợt
+                    {(historySearchTerm || historyUserFilter) && displayedHistory.length !== historyTotal
+                      ? ` · đang hiện ${displayedHistory.length} sau lọc`
+                      : ''}
+                    .
+                  </span>
+                )}
+                {!isAdmin && (
+                  <div className="form-text text-info fw-bold mt-1">
+                    📌 Nhân viên: chỉ thấy dòng do bạn ({userName}) nhập tại kho {displayStoreName(store)}.
+                  </div>
+                )}
+                {isAdmin && (
+                  <div className="form-text text-danger fw-bold mt-1">
+                    👑 Admin: toàn bộ dòng đợt này tại kho {displayStoreName(store)} (không cắt theo thời gian).
+                  </div>
+                )}
               </div>
 
               {loadingHistory ? (
                 <div className="text-center py-5">
                   <div className="spinner-border text-primary" role="status"></div>
-                  <div className="mt-2 text-muted fw-bold">Đang tải dữ liệu lịch sử...</div>
+                  <div className="mt-2 text-muted fw-bold">Đang tải toàn bộ lịch sử đợt…</div>
                 </div>
               ) : displayedHistory.length === 0 ? (
                 <div className="text-center py-5 text-muted fw-bold bg-light rounded-3 border">
-                  {historySearchTerm ? "Không tìm thấy dữ liệu nào khớp với từ khóa của bạn." : "Chưa có dữ liệu lịch sử nào."}
+                  {historySearchTerm || historyUserFilter
+                    ? "Không tìm thấy dòng khớp bộ lọc."
+                    : "Chưa có dữ liệu lịch sử nào."}
                 </div>
               ) : (
                 <div className="table-responsive border rounded-3" style={{ maxHeight: '600px', overflowY: 'auto' }}>
@@ -1462,28 +1561,51 @@ export default function Home() {
                     <thead className="table-dark sticky-top">
                       <tr>
                         <th style={{ width: '10%' }}>Thời gian</th>
-                        <th style={{ width: '8%' }}>Kho</th>
+                        <th style={{ width: '7%' }}>Kho</th>
                         <th style={{ width: '10%' }}>Vị trí</th>
-                        <th style={{ width: '10%' }}>Người nhập</th>
-                        <th style={{ width: '12%' }}>Mã hàng</th>
+                        <th style={{ width: '9%' }}>Người nhập</th>
+                        <th style={{ width: '11%' }}>Mã hàng</th>
                         <th>Tên sản phẩm</th>
-                        <th className="text-center" style={{ width: '8%' }}>Hệ thống</th>
-                        <th className="text-center" style={{ width: '8%' }}>Thực tế</th>
-                        <th className="text-center" style={{ width: '9%' }}>Chênh lệch</th>
-                        {canEditHistory && <th className="text-center" style={{ width: '14%' }}>Thao tác</th>}
+                        <th className="text-center" style={{ width: '7%' }}>Hệ thống</th>
+                        <th className="text-center" style={{ width: '7%' }}>Thực tế</th>
+                        <th className="text-center" style={{ width: '8%' }}>Chênh lệch</th>
+                        {canEditHistory && <th className="text-center" style={{ width: '18%' }}>Thao tác</th>}
                       </tr>
                     </thead>
                     <tbody>
-                      {displayedHistory.map((item, idx) => (
-                        <tr key={idx}>
+                      {displayedHistory.map((item) => (
+                        <tr key={item.id}>
                           <td><small className="text-muted">{item.time}</small></td>
                           <td><small className="text-secondary fw-bold">{displayStoreName(item.store)}</small></td>
-                          <td><small className="text-dark">{item.location || "-"}</small></td>
+                          <td>
+                            <small className="text-dark">{item.location || "-"}</small>
+                            {canEditHistory && (
+                              <button
+                                type="button"
+                                className="btn btn-link btn-sm p-0 ms-1 align-baseline"
+                                title="Đổi vị trí"
+                                onClick={() => openHistoryEdit(item.id, 'location', item.location || '')}
+                              >
+                                ✎
+                              </button>
+                            )}
+                          </td>
                           <td>
                             <span className="badge bg-secondary px-2 py-1">{item.userName || "N/A"}</span>
                           </td>
                           <td>
-                            <strong className="text-primary">{item.maHang}</strong><br/>
+                            <strong className="text-primary">{item.maHang}</strong>
+                            {canEditHistory && (
+                              <button
+                                type="button"
+                                className="btn btn-link btn-sm p-0 ms-1 align-baseline"
+                                title="Đổi mã hàng"
+                                onClick={() => openHistoryEdit(item.id, 'maHang', item.maHang || '')}
+                              >
+                                ✎
+                              </button>
+                            )}
+                            <br/>
                             <small className="text-muted">{item.maVach}</small>
                           </td>
                           <td><span className="fw-medium">{item.tenHang}</span></td>
@@ -1494,20 +1616,34 @@ export default function Home() {
                           </td>
                           {canEditHistory && (
                             <td className="text-center">
-                              <div className="d-flex justify-content-center gap-2">
-                                <button 
-                                  className="btn btn-sm btn-warning fw-bold text-dark shadow-sm px-3" 
+                              <div className="d-flex justify-content-center gap-1 flex-wrap">
+                                <button
+                                  className="btn btn-sm btn-warning fw-bold text-dark shadow-sm"
                                   onClick={() => handleUpdateHistoryQty(item.id, item.slThucTe)}
-                                  title="Chỉnh sửa số lượng"
+                                  title="Sửa số lượng"
                                 >
-                                  ✏️ Sửa
+                                  SL
                                 </button>
-                                <button 
-                                  className="btn btn-sm btn-danger fw-bold shadow-sm px-3" 
-                                  onClick={() => handleDeleteHistoryRow(item.id)}
-                                  title="Xóa dòng kiểm kê này"
+                                <button
+                                  className="btn btn-sm btn-outline-primary fw-bold"
+                                  onClick={() => openHistoryEdit(item.id, 'maHang', item.maHang || '')}
+                                  title="Đổi mã hàng"
                                 >
-                                  🗑️ Xóa
+                                  Mã
+                                </button>
+                                <button
+                                  className="btn btn-sm btn-outline-secondary fw-bold"
+                                  onClick={() => openHistoryEdit(item.id, 'location', item.location || '')}
+                                  title="Đổi vị trí"
+                                >
+                                  VT
+                                </button>
+                                <button
+                                  className="btn btn-sm btn-danger fw-bold shadow-sm"
+                                  onClick={() => handleDeleteHistoryRow(item.id)}
+                                  title="Xóa dòng"
+                                >
+                                  Xóa
                                 </button>
                               </div>
                             </td>
@@ -1517,6 +1653,114 @@ export default function Home() {
                     </tbody>
                   </table>
                 </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {historyEdit && (
+          <div
+            className="position-fixed top-0 start-0 w-100 h-100 d-flex align-items-end align-items-md-center justify-content-center p-2"
+            style={{ background: 'rgba(0,0,0,.45)', zIndex: 2000 }}
+            onClick={() => setHistoryEdit(null)}
+          >
+            <div
+              className="card shadow border-0 rounded-4 w-100 p-3 p-md-4"
+              style={{ maxWidth: 560, maxHeight: '90vh', overflow: 'auto' }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              {historyEdit.mode === 'maHang' ? (
+                <>
+                  <h5 className="fw-bold text-primary mb-2">Chọn mã thay thế</h5>
+                  <p className="small text-muted mb-3">
+                    Số lượng thực tế, người đếm, vị trí giữ nguyên. Đổi mã / tên / ĐVT / tồn hệ thống theo danh mục đợt.
+                  </p>
+                  <input
+                    className="form-control form-control-lg mb-2"
+                    autoFocus
+                    placeholder="Gõ mã hàng, mã vạch hoặc tên…"
+                    value={historyEditQ}
+                    onChange={(e) => runHistoryProductSearch(e.target.value)}
+                  />
+                  {historyEditSearching && <div className="small text-muted mb-2">Đang tìm…</div>}
+                  <ul className="list-group mb-3">
+                    {historyEditHits.map((h) => (
+                      <li
+                        key={h.maHang}
+                        className="list-group-item list-group-item-action py-3"
+                        style={{ cursor: 'pointer' }}
+                        onClick={() => applyHistoryMaHang(h)}
+                      >
+                        <strong className="text-primary">{h.ten}</strong>
+                        {h.catalogKind === 'out' && (
+                          <span className="badge bg-warning text-dark ms-2">Ngoài DM</span>
+                        )}
+                        <br />
+                        <small className="text-muted">
+                          {h.maHang} · ĐVT {h.dvt || '-'}
+                          {h.maVach ? ` · MV ${h.maVach}` : ''}
+                        </small>
+                      </li>
+                    ))}
+                    {!historyEditSearching && historyEditQ.trim().length >= 2 && historyEditHits.length === 0 && (
+                      <li className="list-group-item text-muted">Không tìm thấy trong danh mục.</li>
+                    )}
+                  </ul>
+                  <div className="d-flex gap-2">
+                    <button className="btn btn-outline-secondary flex-grow-1 fw-bold" onClick={() => setHistoryEdit(null)}>
+                      Hủy
+                    </button>
+                    <button
+                      className="btn btn-primary flex-grow-1 fw-bold"
+                      onClick={() => {
+                        if (!historyEditQ.trim()) return;
+                        applyHistoryMaHang({ maHang: historyEditQ.trim() });
+                      }}
+                    >
+                      Giữ mã đã gõ
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <h5 className="fw-bold text-primary mb-2">Đổi vị trí</h5>
+                  <p className="small text-muted mb-3">
+                    Mã hàng và số lượng giữ nguyên. Nếu khu đã khóa, hệ thống có thể từ chối lưu.
+                  </p>
+                  {locationOptions.length > 0 && (
+                    <select
+                      className="form-select form-select-lg mb-2"
+                      value={locationOptions.includes(historyEditQ) ? historyEditQ : ''}
+                      onChange={(e) => setHistoryEditQ(e.target.value)}
+                    >
+                      <option value="">— Chọn vị trí đã dùng —</option>
+                      {locationOptions.map((loc) => (
+                        <option key={loc} value={loc}>{loc}</option>
+                      ))}
+                    </select>
+                  )}
+                  <input
+                    className="form-control form-control-lg mb-3"
+                    autoFocus
+                    placeholder="Hoặc gõ vị trí mới…"
+                    value={historyEditQ}
+                    onChange={(e) => setHistoryEditQ(e.target.value)}
+                    list="history-location-options"
+                  />
+                  <datalist id="history-location-options">
+                    {locationOptions.map((loc) => (
+                      <option key={loc} value={loc} />
+                    ))}
+                  </datalist>
+                  <div className="d-flex gap-2">
+                    <button className="btn btn-outline-secondary flex-grow-1 fw-bold" onClick={() => setHistoryEdit(null)}>
+                      Hủy
+                    </button>
+                    <button className="btn btn-primary flex-grow-1 fw-bold" onClick={() => applyHistoryLocation()}>
+                      Lưu vị trí
+                    </button>
+                  </div>
+                </>
               )}
             </div>
           </div>
