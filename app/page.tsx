@@ -1174,13 +1174,18 @@ export default function Home() {
                     </div>
                     
                     {isAdmin && (
-                      <button 
-                        className="btn btn-outline-primary w-100 fw-bold py-2 mb-2" 
-                        onClick={() => handleExportReport(null)}
-                        disabled={isExporting}
-                      >
-                        {isExporting ? "⏳ ĐANG XUẤT FILE EXCEL..." : "📥 TẢI BÁO CÁO CHÊNH LỆCH (EXCEL)"}
-                      </button>
+                      <>
+                        <button 
+                          className="btn btn-outline-primary w-100 fw-bold py-2 mb-2" 
+                          onClick={() => handleExportReport(null)}
+                          disabled={isExporting}
+                        >
+                          {isExporting ? "⏳ ĐANG XUẤT FILE EXCEL..." : "📥 TẢI BÁO CÁO CHÊNH LỆCH (EXCEL)"}
+                        </button>
+                        <a className="btn btn-outline-success w-100 fw-bold py-2 mb-2" href="/misa-adjust">
+                          📤 Xử lý lệch → xuất MISA
+                        </a>
+                      </>
                     )}
                   </>
                 ) : (
