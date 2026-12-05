@@ -1,0 +1,284 @@
+'use client';
+
+import React, { useEffect, useMemo, useState } from 'react';
+import { STORE_LIST, canonicalStoreName, displayStoreName } from '@/lib/stores';
+import type { ExportCountRow, ExportReportRow, ExportSessionInfo, ExportSummary } from '@/lib/export-report';
+import {
+  enrichReportRows,
+  parseMetaWorkbook,
+  type EnrichedReportRow,
+  type ProductMeta,
+} from '@/lib/report-enrich';
+import nhomMapDefault from '@/data/nhom-map.json';
+
+type MetaStats = { matched: number; withPrice: number; withNhom: number };
+
+type SessionOpt = { id: number; name: string; status: string; closedAt?: string | null };
+
+type Props = {
+  title: string;
+  subtitle: string;
+  children: (ctx: {
+    store: string;
+    enriched: EnrichedReportRow[];
+    raw: ExportReportRow[];
+    counts: ExportCountRow[];
+    summary: ExportSummary | null;
+    session: ExportSessionInfo | null;
+    metaCount: number;
+    priceCount: number;
+    warnings: string[];
+  }) => React.ReactNode;
+};
+
+export default function ReportWorkbench({ title, subtitle, children }: Props) {
+  const [userName, setUserName] = useState('');
+  const [store, setStore] = useState('');
+  const [sessions, setSessions] = useState<SessionOpt[]>([]);
+  const [sessionId, setSessionId] = useState<number | null>(null);
+  const [pin, setPin] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const [raw, setRaw] = useState<ExportReportRow[]>([]);
+  const [counts, setCounts] = useState<ExportCountRow[]>([]);
+  const [summary, setSummary] = useState<ExportSummary | null>(null);
+  const [session, setSession] = useState<ExportSessionInfo | null>(null);
+  const [dbMeta, setDbMeta] = useState<Record<string, ProductMeta>>({});
+  const [fileMeta, setFileMeta] = useState<Record<string, ProductMeta>>({});
+  const [metaStats, setMetaStats] = useState<MetaStats | null>(null);
+  const [metaWarnings, setMetaWarnings] = useState<string[]>([]);
+  const [loadMsg, setLoadMsg] = useState('');
+
+  /** Ưu tiên file Excel (nếu nạp) đè lên meta từ DB web */
+  const meta = useMemo(() => {
+    const out: Record<string, ProductMeta> = { ...dbMeta };
+    for (const [k, v] of Object.entries(fileMeta)) {
+      const prev = out[k] || { nhom: '', giaVon: null };
+      out[k] = {
+        nhom: v.nhom || prev.nhom,
+        giaVon: v.giaVon != null ? v.giaVon : prev.giaVon,
+      };
+    }
+    return out;
+  }, [dbMeta, fileMeta]);
+
+  const isAdmin = userName.trim().toLowerCase() === 'phuong';
+
+  useEffect(() => {
+    setUserName(localStorage.getItem('kiemke_username') || '');
+    const savedStore = localStorage.getItem('kiemke_store') || '';
+    if (savedStore) setStore(canonicalStoreName(savedStore) || savedStore);
+  }, []);
+
+  useEffect(() => {
+    if (!store) {
+      setSessions([]);
+      setSessionId(null);
+      return;
+    }
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch(`/api/session?store=${encodeURIComponent(store)}`);
+        const json = await res.json();
+        if (cancelled || !json.success) return;
+        const list: SessionOpt[] = [];
+        if (json.current) list.push({ id: json.current.id, name: json.current.name, status: 'open' });
+        for (const s of json.past || []) {
+          list.push({ id: s.id, name: s.name, status: 'closed', closedAt: s.closedAt });
+        }
+        setSessions(list);
+        setSessionId((prev) => {
+          if (prev && list.some((x) => x.id === prev)) return prev;
+          return list[0]?.id ?? null;
+        });
+      } catch {
+        /* ignore */
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [store]);
+
+  const enriched = enrichReportRows(raw, {
+    meta,
+    nhomMap: nhomMapDefault as Record<string, string>,
+  });
+  const metaCount = enriched.filter((r) => r.nhom && r.nhom !== 'Chưa phân nhóm').length;
+  const priceCount = enriched.filter((r) => r.giaVon != null).length;
+
+  const loadReport = async () => {
+    if (!store) return alert('Chọn kho');
+    if (!pin.trim()) return alert('Nhập PIN quản trị');
+    setBusy(true);
+    setErr('');
+    setLoadMsg('');
+    try {
+      const qs = new URLSearchParams({ store, pin: pin.trim() });
+      if (sessionId) qs.set('sessionId', String(sessionId));
+      const res = await fetch(`/api/export?${qs}`);
+      const json = await res.json();
+      if (!json.success) throw new Error(json.error || 'Không tải được báo cáo');
+      setRaw(json.data || []);
+      setCounts(json.counts || []);
+      setSummary(json.summary || null);
+      setSession(json.session || null);
+      setDbMeta(json.productMeta || {});
+      setMetaStats(json.metaStats || null);
+      const n = (json.data || []).length;
+      const ms = json.metaStats as MetaStats | undefined;
+      setLoadMsg(
+        ms
+          ? `Đã tải ${n} dòng · khớp web ${ms.matched} mã · có giá ${ms.withPrice} · có nhóm ${ms.withNhom}.`
+          : `Đã tải ${n} dòng báo cáo.`
+      );
+    } catch (e: any) {
+      setErr(e?.message || 'Lỗi tải báo cáo');
+      setRaw([]);
+      setCounts([]);
+      setSummary(null);
+      setSession(null);
+      setDbMeta({});
+      setMetaStats(null);
+    }
+    setBusy(false);
+  };
+
+  const onMetaFile = async (file: File | null) => {
+    if (!file) return;
+    try {
+      const buf = await file.arrayBuffer();
+      const { meta: parsed, warnings } = parseMetaWorkbook(buf);
+      setFileMeta(parsed);
+      setMetaWarnings(warnings.length ? warnings : ['Đã nạp file — sẽ đè nhóm/giá lên dữ liệu web khi trùng mã.']);
+    } catch {
+      alert('Không đọc được file giá/nhóm.');
+    }
+  };
+
+  if (!isAdmin) {
+    return (
+      <div className="container py-5">
+        <div className="alert alert-warning fw-bold">
+          Trang chỉ dành cho Admin (đăng nhập tên <strong>Phuong</strong> trên app kiểm kê).
+        </div>
+        <a href="/" className="btn btn-outline-primary">
+          ← Về trang chính
+        </a>
+      </div>
+    );
+  }
+
+  return (
+    <div className="container-fluid py-3 py-md-4 px-3 px-md-4" style={{ maxWidth: 1400 }}>
+      <div className="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
+        <div>
+          <h3 className="fw-bold text-primary mb-1">{title}</h3>
+          <p className="text-muted mb-0 small">{subtitle}</p>
+        </div>
+        <a href="/" className="btn btn-outline-secondary btn-sm fw-bold">
+          ← App kiểm kê
+        </a>
+      </div>
+
+      <div className="card border-0 shadow-sm rounded-4 p-3 mb-3">
+        <div className="row g-2 align-items-end">
+          <div className="col-md-3">
+            <label className="form-label fw-bold small mb-1">Kho</label>
+            <select
+              className="form-select"
+              value={store}
+              onChange={(e) => setStore(e.target.value)}
+            >
+              <option value="">— Chọn kho —</option>
+              {STORE_LIST.map((s) => (
+                <option key={s.name} value={s.name}>
+                  {displayStoreName(s.name)}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="col-md-3">
+            <label className="form-label fw-bold small mb-1">Đợt kiểm kê</label>
+            <select
+              className="form-select"
+              value={sessionId ?? ''}
+              onChange={(e) => setSessionId(e.target.value ? Number(e.target.value) : null)}
+              disabled={!sessions.length}
+            >
+              {!sessions.length && <option value="">Chưa có đợt</option>}
+              {sessions.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.status === 'open' ? '🟢' : '🔒'} {s.name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="col-md-2">
+            <label className="form-label fw-bold small mb-1">PIN</label>
+            <input
+              type="password"
+              className="form-control"
+              value={pin}
+              onChange={(e) => setPin(e.target.value)}
+              placeholder="PIN admin"
+            />
+          </div>
+          <div className="col-md-2">
+            <button className="btn btn-primary w-100 fw-bold" disabled={busy} onClick={loadReport}>
+              {busy ? 'Đang tải…' : 'Tải báo cáo'}
+            </button>
+          </div>
+          <div className="col-md-2">
+            <label className="form-label fw-bold small mb-1">Đè Excel (tuỳ chọn)</label>
+            <input
+              type="file"
+              className="form-control form-control-sm"
+              accept=".xlsx,.xls,.csv"
+              onChange={(e) => onMetaFile(e.target.files?.[0] || null)}
+            />
+          </div>
+        </div>
+        <div className="small text-muted mt-2">
+          Nhóm + giá lấy từ <strong>database web</strong> (<code>public.products</code>: category_group / giá bán;
+          giá vốn nếu &gt; 0). Excel chỉ để đè khi thiếu mã. Fallback map DanhSach: {Object.keys(nhomMapDefault).length} mã.
+          {raw.length > 0 && (
+            <>
+              {' '}
+              · Báo cáo: <strong>{raw.length}</strong>
+              {metaStats && (
+                <>
+                  {' '}
+                  · web khớp <strong>{metaStats.matched}</strong> · giá <strong>{metaStats.withPrice}</strong> · nhóm{' '}
+                  <strong>{metaStats.withNhom}</strong>
+                </>
+              )}
+              {' '}
+              · sau enrich: nhóm <strong>{metaCount}</strong> · giá <strong>{priceCount}</strong>
+            </>
+          )}
+        </div>
+        {loadMsg && <div className="small text-success fw-bold mt-1">{loadMsg}</div>}
+        {err && <div className="small text-danger fw-bold mt-1">{err}</div>}
+        {metaWarnings.map((w) => (
+          <div key={w} className="small text-warning fw-bold mt-1">
+            ⚠ {w}
+          </div>
+        ))}
+      </div>
+
+      {children({
+        store,
+        enriched,
+        raw,
+        counts,
+        summary,
+        session,
+        metaCount,
+        priceCount,
+        warnings: metaWarnings,
+      })}
+    </div>
+  );
+}

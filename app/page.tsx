@@ -1260,6 +1260,12 @@ export default function Home() {
                         <a className="btn btn-outline-success w-100 fw-bold py-2 mb-2" href="/misa-adjust">
                           📤 Xử lý lệch → xuất MISA
                         </a>
+                        <a className="btn btn-outline-warning w-100 fw-bold py-2 mb-2 text-dark" href="/can-tru">
+                          ⚖️ Cấn trừ / nghi bán nhầm mã
+                        </a>
+                        <a className="btn btn-outline-info w-100 fw-bold py-2 mb-2" href="/phan-tich">
+                          📊 Phân tích báo cáo kiểm kê
+                        </a>
                       </>
                     )}
                   </>

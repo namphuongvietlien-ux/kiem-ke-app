@@ -3,6 +3,7 @@ import { db, fail } from '@/lib/supabase';
 import { checkAdminAccess } from '@/lib/admin-auth';
 import { parseSessionId, resolveSession, sessionPayload } from '@/lib/session';
 import { summarizeRows, type ExportCountRow, type ExportReportRow } from '@/lib/export-report';
+import { loadWebProductMeta } from '@/lib/web-product-meta';
 
 export const dynamic = 'force-dynamic';
 
@@ -126,6 +127,33 @@ export async function GET(request: Request) {
       .eq('id', session.id)
       .maybeSingle();
 
+    // Meta nhóm/giá từ catalog web (public.products) — cùng project Supabase
+    const maList = [...new Set(rows.map((r) => r.maHang).filter(Boolean))];
+    const maVachByHang = new Map<string, string>();
+    for (let i = 0; i < maList.length; i += 500) {
+      const chunk = maList.slice(i, i + 500);
+      const { data: prods } = await db().from('products').select('ma_hang,ma_vach').in('ma_hang', chunk);
+      for (const p of prods || []) {
+        maVachByHang.set(p.ma_hang, p.ma_vach || '');
+      }
+    }
+    // Bổ sung mã vạch từ dòng đếm nếu thiếu
+    for (const c of counts) {
+      if (c.maHang && c.maVach && !maVachByHang.get(c.maHang)) maVachByHang.set(c.maHang, c.maVach);
+    }
+
+    let productMeta: Record<string, { nhom: string; giaVon: number | null }> = {};
+    let metaStats = { matched: 0, withPrice: 0, withNhom: 0 };
+    try {
+      const loaded = await loadWebProductMeta(
+        maList.map((maHang) => ({ maHang, maVach: maVachByHang.get(maHang) || '' }))
+      );
+      productMeta = loaded.meta;
+      metaStats = loaded.stats;
+    } catch (e) {
+      console.error('web product meta:', e);
+    }
+
     return NextResponse.json({
       success: true,
       session: {
@@ -135,6 +163,9 @@ export async function GET(request: Request) {
       data: rows,
       counts,
       summary: summarizeRows(rows),
+      productMeta,
+      metaStats,
+      metaSource: 'public.products (web)',
     });
   } catch (error) {
     return fail(error);
