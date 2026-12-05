@@ -188,9 +188,9 @@ Quy tắc kèm theo:
 
 ### 8.7 Phân tích & cấn trừ (trang phụ, Admin Phuong)
 - `/phan-tich`: dashboard KPI + biểu đồ theo trạng thái / nhóm / top mã lệch; có thể **bỏ nhóm** để xem “nếu không tính nhóm đó”. Xuất Excel sheet phân tích.
-- `/can-tru`: ghép **Dư ↔ Thiếu** nghi bán nhầm mã (điểm theo tên giống, cùng nhóm, SL hoặc giá trị gần nhau); xuất danh sách cặp.
-- Nguồn số kiểm kê: `kiemke.report` qua `/api/export` (PIN). **Nhóm + giá** lấy từ catalog web cùng project (`public.products`: `category_group` / `sku_industry`, giá = vốn nếu > 0 nếu không dùng `price` bán). Khớp `parent_sku` = mã hàng hoặc `barcode` = mã vạch. Excel chỉ đè khi thiếu. Fallback `data/nhom-map.json`.
-- Giá trị tiền **không** ghi vào báo cáo chốt Excel chính; chỉ dùng trên `/phan-tich` và `/can-tru`.
+- `/can-tru`: bảng **lệch tiền** (cột đơn giá + cột lệch tiền ±); trên cùng Σ dương / Σ âm / trần cấn trừ (= MIN dương,âm) / giá trị cặp; ghép **Dư ↔ Thiếu**; **Lưu DB** (`kiemke.offset_workspace`, 1 dòng/đợt, JSON payload) để làm tiếp nhiều lần. API `/api/offset-workspace` (PIN).
+- Nguồn số kiểm kê: `kiemke.report` qua `/api/export` (PIN). **Nhóm + giá** từ `public.products` (cùng project). Excel chỉ đè khi thiếu. Fallback `data/nhom-map.json`.
+- Giá trị tiền **không** ghi vào báo cáo chốt Excel chính; chỉ trên `/phan-tich` và `/can-tru`.
 
 ## 9. Việc phải làm mỗi khi thay đổi (quy trình)
 

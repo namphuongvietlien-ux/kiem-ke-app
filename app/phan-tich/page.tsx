@@ -18,6 +18,7 @@ import {
 } from 'recharts';
 import ReportWorkbench from '@/components/ReportWorkbench';
 import { buildAnalysis, listNhoms, money, qty, type AnalysisSnapshot } from '@/lib/analysis-stats';
+import { buildMoneyVarRows, sumMoneyVariance } from '@/lib/money-variance';
 import type { EnrichedReportRow } from '@/lib/report-enrich';
 import type { ExportSessionInfo } from '@/lib/export-report';
 
@@ -56,6 +57,10 @@ function PhanTichBody({
 
   const snap = useMemo(() => buildAnalysis(enriched, excluded), [enriched, excluded]);
   const full = useMemo(() => buildAnalysis(enriched, []), [enriched]);
+  const moneyTot = useMemo(
+    () => sumMoneyVariance(buildMoneyVarRows(snap.rows)),
+    [snap.rows]
+  );
 
   const toggleNhom = (n: string) => {
     setExcluded((prev) => (prev.includes(n) ? prev.filter((x) => x !== n) : [...prev, n]));
@@ -144,13 +149,9 @@ function PhanTichBody({
         <Kpi label="Khớp" value={String(snap.kpis.match)} hint="mã đúng tồn" tone="success" />
         <Kpi label="Dư / Thiếu" value={`${snap.kpis.surplus} / ${snap.kpis.shortage}`} hint={`SL ${qty(snap.kpis.surplusQty)} / ${qty(snap.kpis.shortageQty)}`} tone="danger" />
         <Kpi
-          label="Giá trị lệch"
-          value={
-            snap.kpis.surplusValue != null
-              ? `${money(snap.kpis.surplusValue)} / ${money(snap.kpis.shortageValue)}`
-              : 'Chưa có giá'
-          }
-          hint={snap.kpis.netValue != null ? `Net ${money(snap.kpis.netValue)}` : 'Nạp file giá để xem'}
+          label="Σ Dương / Âm tiền"
+          value={`${money(moneyTot.duongTien)} / ${money(moneyTot.amTien)}`}
+          hint={`Cấn trừ tối đa ${money(moneyTot.canTruToiDa)} · ${moneyTot.thieuGia} mã thiếu giá`}
         />
       </div>
 
@@ -310,8 +311,9 @@ function DiffTable({ snap }: { snap: AnalysisSnapshot }) {
               <th>Nhóm</th>
               <th className="text-end">HT</th>
               <th className="text-end">TT</th>
-              <th className="text-end">Lệch</th>
-              <th className="text-end">GT lệch</th>
+                <th className="text-end">Lệch</th>
+              <th className="text-end">Đơn giá</th>
+              <th className="text-end">Lệch tiền ±</th>
               <th>TT</th>
             </tr>
           </thead>
@@ -330,7 +332,14 @@ function DiffTable({ snap }: { snap: AnalysisSnapshot }) {
                 >
                   {qty(r.chenhLech)}
                 </td>
-                <td className="text-end small">{money(r.giaTriLech)}</td>
+                <td className="text-end small">{r.giaVon != null ? money(r.giaVon) : '—'}</td>
+                <td
+                  className={`text-end fw-bold small ${(r.giaTriLech || 0) < 0 || (r.chenhLech || 0) < 0 ? 'text-danger' : 'text-primary'}`}
+                >
+                  {r.giaTriLech == null
+                    ? '—'
+                    : money((r.chenhLech || 0) < 0 ? -Math.abs(r.giaTriLech) : r.giaTriLech)}
+                </td>
                 <td>
                   <span className="badge bg-secondary">{r.trangThai}</span>
                 </td>

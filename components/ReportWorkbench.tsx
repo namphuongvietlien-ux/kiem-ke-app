@@ -20,6 +20,9 @@ type Props = {
   subtitle: string;
   children: (ctx: {
     store: string;
+    pin: string;
+    userName: string;
+    sessionId: number | null;
     enriched: EnrichedReportRow[];
     raw: ExportReportRow[];
     counts: ExportCountRow[];
@@ -270,6 +273,9 @@ export default function ReportWorkbench({ title, subtitle, children }: Props) {
 
       {children({
         store,
+        pin,
+        userName,
+        sessionId,
         enriched,
         raw,
         counts,

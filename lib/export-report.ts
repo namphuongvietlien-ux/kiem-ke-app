@@ -35,6 +35,7 @@ export type ExportCountRow = {
 };
 
 export type ExportSessionInfo = {
+  id?: number;
   name: string;
   status: string;
   stockTakenAt: string | null;
