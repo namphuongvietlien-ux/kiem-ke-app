@@ -10,6 +10,7 @@ export type MoneyVarRow = {
   /** SL × đơn giá, dấu theo dư (+) / thiếu (−) */
   lechTien: number | null;
   trangThai: string;
+  ngoaiDanhMuc: boolean;
 };
 
 export type MoneyTotals = {
@@ -26,7 +27,8 @@ export type MoneyTotals = {
 export function buildMoneyVarRows(rows: EnrichedReportRow[]): MoneyVarRow[] {
   const out: MoneyVarRow[] = [];
   for (const r of rows) {
-    if (r.ngoaiDanhMuc || !r.daKiem) continue;
+    // Ngoài/trong DM do trang lọc trước; ở đây lấy mọi dòng đã kiểm đang lệch
+    if (!r.daKiem) continue;
     if (r.trangThai !== 'Dư hàng' && r.trangThai !== 'Thiếu hàng') continue;
     const sl = r.chenhLech ?? 0;
     if (Math.abs(sl) < 0.0005) continue;
@@ -40,6 +42,7 @@ export function buildMoneyVarRows(rows: EnrichedReportRow[]): MoneyVarRow[] {
       donGia,
       lechTien,
       trangThai: r.trangThai,
+      ngoaiDanhMuc: Boolean(r.ngoaiDanhMuc),
     });
   }
   out.sort((a, b) => Math.abs(b.lechTien ?? b.slLech) - Math.abs(a.lechTien ?? a.slLech));

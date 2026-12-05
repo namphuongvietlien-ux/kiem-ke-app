@@ -17,6 +17,7 @@ type HistoryRow = {
   diff: number | string;
   ma_vach: string;
   user_name: string;
+  is_outside: boolean | null;
   stores: { name: string } | { name: string }[] | null;
   sessions: { name: string; status: string } | { name: string; status: string }[] | null;
 };
@@ -47,7 +48,7 @@ export async function GET(request: Request) {
       let query = db()
         .from('counts')
         .select(
-          'id,counted_at,location,ma_hang,ten,sys_qty,count_qty,diff,ma_vach,user_name,stores(name),sessions(name,status)'
+          'id,counted_at,location,ma_hang,ten,sys_qty,count_qty,diff,ma_vach,user_name,is_outside,stores(name),sessions(name,status)'
         )
         .order('counted_at', { ascending: false })
         .order('id', { ascending: false })
@@ -87,6 +88,7 @@ export async function GET(request: Request) {
         maVach: row.ma_vach || '',
         dvt: '',
         userName: row.user_name || '',
+        ngoaiDanhMuc: Boolean(row.is_outside),
       };
     });
 

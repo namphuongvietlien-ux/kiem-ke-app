@@ -31,8 +31,9 @@ export function findOffsetPairs(
   const minAbsDiff = opts.minAbsDiff ?? 0.5;
   const maxPairs = opts.maxPairs ?? 200;
 
-  const surplus = rows.filter((r) => r.trangThai === 'Dư hàng' && absDiff(r) >= minAbsDiff && !r.ngoaiDanhMuc);
-  const shortage = rows.filter((r) => r.trangThai === 'Thiếu hàng' && absDiff(r) >= minAbsDiff && !r.ngoaiDanhMuc);
+  // Ngoài/trong DM do trang lọc trước khi gọi
+  const surplus = rows.filter((r) => r.trangThai === 'Dư hàng' && absDiff(r) >= minAbsDiff);
+  const shortage = rows.filter((r) => r.trangThai === 'Thiếu hàng' && absDiff(r) >= minAbsDiff);
 
   type Cand = OffsetPair;
   const cands: Cand[] = [];

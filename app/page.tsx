@@ -47,6 +47,7 @@ export default function Home() {
   const [historyList, setHistoryList] = useState<any[]>([]);
   const [historySearchTerm, setHistorySearchTerm] = useState<string>("");
   const [historyUserFilter, setHistoryUserFilter] = useState<string>("");
+  const [historyCatalogScope, setHistoryCatalogScope] = useState<'all' | 'in' | 'out'>('all');
   const [historyTotal, setHistoryTotal] = useState<number>(0);
   const [loadingHistory, setLoadingHistory] = useState<boolean>(false);
   const [historyEdit, setHistoryEdit] = useState<null | { id: number; mode: 'maHang' | 'location'; seed: string }>(null);
@@ -864,6 +865,8 @@ export default function Home() {
   const canEditHistory = isAdmin && !viewingClosed;
 
   const displayedHistory = historyList.filter((item) => {
+    if (historyCatalogScope === 'in' && item.ngoaiDanhMuc) return false;
+    if (historyCatalogScope === 'out' && !item.ngoaiDanhMuc) return false;
     const term = historySearchTerm.toLowerCase().trim();
     const userTerm = historyUserFilter.toLowerCase().trim();
     const user = String(item.userName || "").toLowerCase();
@@ -1530,12 +1533,34 @@ export default function Home() {
                     disabled={!isAdmin}
                   />
                 </div>
+                <div className="col-12">
+                  <label className="form-label fw-bold text-dark mb-1">Danh mục</label>
+                  <div className="btn-group">
+                    {(
+                      [
+                        ['all', 'Tất cả'],
+                        ['in', 'Trong DM'],
+                        ['out', 'Ngoài DM'],
+                      ] as const
+                    ).map(([k, label]) => (
+                      <button
+                        key={k}
+                        type="button"
+                        className={`btn btn-sm fw-bold ${historyCatalogScope === k ? 'btn-primary' : 'btn-outline-primary'}`}
+                        onClick={() => setHistoryCatalogScope(k)}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
               </div>
               <div className="mb-3 small">
                 {!loadingHistory && (
                   <span className="text-muted fw-bold">
                     Đã tải {historyTotal} dòng cả đợt
-                    {(historySearchTerm || historyUserFilter) && displayedHistory.length !== historyTotal
+                    {(historySearchTerm || historyUserFilter || historyCatalogScope !== 'all') &&
+                    displayedHistory.length !== historyTotal
                       ? ` · đang hiện ${displayedHistory.length} sau lọc`
                       : ''}
                     .
@@ -1560,7 +1585,7 @@ export default function Home() {
                 </div>
               ) : displayedHistory.length === 0 ? (
                 <div className="text-center py-5 text-muted fw-bold bg-light rounded-3 border">
-                  {historySearchTerm || historyUserFilter
+                  {historySearchTerm || historyUserFilter || historyCatalogScope !== 'all'
                     ? "Không tìm thấy dòng khớp bộ lọc."
                     : "Chưa có dữ liệu lịch sử nào."}
                 </div>
@@ -1574,6 +1599,7 @@ export default function Home() {
                         <th style={{ width: '10%' }}>Vị trí</th>
                         <th style={{ width: '9%' }}>Người nhập</th>
                         <th style={{ width: '11%' }}>Mã hàng</th>
+                        <th style={{ width: '8%' }}>DM</th>
                         <th>Tên sản phẩm</th>
                         <th className="text-center" style={{ width: '7%' }}>Hệ thống</th>
                         <th className="text-center" style={{ width: '7%' }}>Thực tế</th>
@@ -1616,6 +1642,11 @@ export default function Home() {
                             )}
                             <br/>
                             <small className="text-muted">{item.maVach}</small>
+                          </td>
+                          <td>
+                            <span className={`badge ${item.ngoaiDanhMuc ? 'bg-warning text-dark' : 'bg-success'}`}>
+                              {item.ngoaiDanhMuc ? 'Ngoài DM' : 'Trong DM'}
+                            </span>
                           </td>
                           <td><span className="fw-medium">{item.tenHang}</span></td>
                           <td className="text-center bg-light">{item.slHeThong}</td>

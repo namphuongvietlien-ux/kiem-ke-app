@@ -267,18 +267,27 @@ function aggToAdjustRows(byMa: Map<string, Agg>): AdjustRow[] {
 export function rowsFromExportData(
   report: ExportReportRow[],
   counts: ExportCountRow[],
-  opts?: { onlyDiff?: boolean }
+  opts?: { onlyDiff?: boolean; catalogScope?: 'all' | 'in' | 'out' }
 ): { rows: AdjustRow[]; warnings: string[] } {
   const warnings: string[] = [];
   const onlyDiff = opts?.onlyDiff !== false;
+  const catalogScope = opts?.catalogScope || 'all';
   const byMa = new Map<string, Agg>();
 
-  const reportByMa = new Map(report.map((r) => [r.maHang, r]));
+  const scopedReport =
+    catalogScope === 'in'
+      ? report.filter((r) => !r.ngoaiDanhMuc)
+      : catalogScope === 'out'
+        ? report.filter((r) => r.ngoaiDanhMuc)
+        : report;
+  const allowedMa = new Set(scopedReport.map((r) => r.maHang));
+  const reportByMa = new Map(scopedReport.map((r) => [r.maHang, r]));
 
   if (counts.length > 0) {
     for (const c of counts) {
       const ma = (c.maHang || '').trim();
       if (!ma) continue;
+      if (catalogScope !== 'all' && !allowedMa.has(ma)) continue;
       const prev = byMa.get(ma) || {
         maHang: ma,
         maVach: '',
@@ -308,7 +317,7 @@ export function rowsFromExportData(
     }
     warnings.push(`Đã nạp từ DB: ${counts.length} lượt đếm → ${byMa.size} mã.`);
   } else {
-    for (const r of report) {
+    for (const r of scopedReport) {
       if (!r.daKiem || r.slThucTe == null) continue;
       if (onlyDiff && r.trangThai === 'Khớp') continue;
       byMa.set(r.maHang, {

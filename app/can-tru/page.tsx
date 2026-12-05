@@ -9,6 +9,7 @@ import AuditTrailPanel from '@/components/AuditTrailPanel';
 import { findOffsetPairs, type OffsetPair } from '@/lib/offset-match';
 import { money, qty } from '@/lib/analysis-stats';
 import { buildMoneyVarRows, sumMoneyVariance } from '@/lib/money-variance';
+import { catalogBadge } from '@/lib/catalog-filter';
 import type { EnrichedReportRow } from '@/lib/report-enrich';
 import type { ExportSessionInfo } from '@/lib/export-report';
 
@@ -26,7 +27,7 @@ export default function CanTruPage() {
   return (
     <ReportWorkbench
       title="Cấn trừ / nghi bán nhầm mã"
-      subtitle="Tổng âm–dương tiền, ghép cặp, lưu DB để làm tiếp nhiều lần."
+      subtitle="OK = chọn cặp vào báo cáo cấn trừ (KT). Số kiểm kê thực tế upload MISA riêng. Sau OK xuất danh sách còn recheck."
     >
       {({ enriched, store, session, sessionId, pin, userName }) => (
         <>
@@ -145,6 +146,58 @@ function CanTruBody({
     [moneyRows, acceptedOffsetValue]
   );
 
+  /** Mã đã nằm trong cặp OK (phần SL đã “gán” cấn trừ) */
+  const acceptedPairs = useMemo(
+    () => pairs.filter((p) => (pairStatus[p.id] || 'suggested') === 'accepted'),
+    [pairs, pairStatus]
+  );
+
+  /**
+   * Còn recheck sau cấn trừ: mã lệch chưa nằm trong cặp OK,
+   * hoặc còn dư lệch sau khi trừ offsetQty của cặp OK.
+   */
+  const recheckAfterOffset = useMemo(() => {
+    const coveredQty = new Map<string, number>(); // maHang → SL đã cấn (tuyệt đối)
+    for (const p of acceptedPairs) {
+      coveredQty.set(p.surplus.maHang, (coveredQty.get(p.surplus.maHang) || 0) + p.offsetQty);
+      coveredQty.set(p.shortage.maHang, (coveredQty.get(p.shortage.maHang) || 0) + p.offsetQty);
+    }
+    const out: {
+      maHang: string;
+      tenHang: string;
+      nhom: string;
+      slLechGoc: number;
+      slDaCanTru: number;
+      slConLai: number;
+      donGia: number | null;
+      lechTienCon: number | null;
+      ngoaiDanhMuc: boolean;
+      trangThai: string;
+    }[] = [];
+    for (const r of moneyRows) {
+      const covered = coveredQty.get(r.maHang) || 0;
+      const absGoc = Math.abs(r.slLech);
+      const con = Math.max(0, absGoc - covered);
+      if (con < 0.0005) continue;
+      const sign = r.slLech >= 0 ? 1 : -1;
+      const slConLai = sign * con;
+      out.push({
+        maHang: r.maHang,
+        tenHang: r.tenHang,
+        nhom: r.nhom,
+        slLechGoc: r.slLech,
+        slDaCanTru: covered,
+        slConLai,
+        donGia: r.donGia,
+        lechTienCon: r.donGia != null ? slConLai * r.donGia : null,
+        ngoaiDanhMuc: r.ngoaiDanhMuc,
+        trangThai: r.trangThai,
+      });
+    }
+    out.sort((a, b) => Math.abs(b.slConLai) - Math.abs(a.slConLai));
+    return out;
+  }, [moneyRows, acceptedPairs]);
+
   const visiblePairs = useMemo(() => {
     const t = filter.trim().toLowerCase();
     return pairs.filter((p) => {
@@ -224,47 +277,41 @@ function CanTruBody({
     setSaving(false);
   };
 
+  /** Đẩy báo cáo cấn trừ (cặp OK) sang KT — không phải file tồn thực tế MISA */
   const pushToKeToan = async () => {
-    const accepted = pairs.filter((p) => (pairStatus[p.id] || 'suggested') === 'accepted');
-    if (!accepted.length) return alert('Chưa có cặp nào bấm OK. Chỉ đẩy cặp đã chấp nhận.');
+    if (!acceptedPairs.length) return alert('Chưa có cặp nào bấm OK. OK = đưa vào báo cáo cấn trừ cho KT.');
     if (!pin.trim() || !sessionId) return alert('Cần PIN + đợt.');
     setSaving(true);
     setSaveMsg('');
     try {
       const lines: Record<string, unknown>[] = [];
-      for (const p of accepted) {
-        const sysDu = Number(p.surplus.slHeThong ?? 0);
-        const countDu =
-          p.surplus.slThucTe != null ? Number(p.surplus.slThucTe) : sysDu + Number(p.surplus.chenhLech || 0);
-        const sysTh = Number(p.shortage.slHeThong ?? 0);
-        const countTh =
-          p.shortage.slThucTe != null ? Number(p.shortage.slThucTe) : sysTh + Number(p.shortage.chenhLech || 0);
-
+      for (const p of acceptedPairs) {
+        const noteBase = pairNotes[p.id] || p.reasons.join('; ');
         lines.push({
           maHang: p.surplus.maHang,
           ten: p.surplus.tenHang,
           dvt: p.surplus.dvt || '-',
           maVach: '',
-          qtyDeXuat: countDu - p.offsetQty,
-          qtyHeThong: sysDu,
+          qtyDeXuat: p.offsetQty,
+          qtyHeThong: Math.abs(Number(p.surplus.chenhLech) || 0),
           maHangLienQuan: p.shortage.maHang,
           loai: 'can_tru_du',
           status: 'cho_xac_nhan',
           source: 'can_tru',
-          note: pairNotes[p.id] || p.reasons.join('; '),
+          note: `BC cấn trừ (dư): SL cấn ${p.offsetQty} với ${p.shortage.maHang}. ${noteBase}`,
         });
         lines.push({
           maHang: p.shortage.maHang,
           ten: p.shortage.tenHang,
           dvt: p.shortage.dvt || '-',
           maVach: '',
-          qtyDeXuat: countTh + p.offsetQty,
-          qtyHeThong: sysTh,
+          qtyDeXuat: p.offsetQty,
+          qtyHeThong: Math.abs(Number(p.shortage.chenhLech) || 0),
           maHangLienQuan: p.surplus.maHang,
           loai: 'can_tru_thieu',
           status: 'cho_xac_nhan',
           source: 'can_tru',
-          note: pairNotes[p.id] || p.reasons.join('; '),
+          note: `BC cấn trừ (thiếu): SL cấn ${p.offsetQty} với ${p.surplus.maHang}. ${noteBase}`,
         });
       }
       const res = await fetch('/api/adjustments', {
@@ -280,11 +327,54 @@ function CanTruBody({
       });
       const json = await res.json();
       if (!json.success) throw new Error(json.error || 'Không đẩy được');
-      setSaveMsg(`✅ Đã đẩy ${(json.data || []).length} dòng sang kế toán (chờ xác nhận).`);
+      setSaveMsg(
+        `✅ Đã gửi ${(json.data || []).length} dòng báo cáo cấn trừ → KT (chờ xác nhận). Số kiểm kê thực tế vẫn upload ở trang MISA.`
+      );
     } catch (e: any) {
       setSaveMsg('❌ ' + (e?.message || 'Lỗi đẩy KT'));
     }
     setSaving(false);
+  };
+
+  const exportCanTruReport = () => {
+    if (!acceptedPairs.length) return alert('Chưa có cặp OK để xuất báo cáo cấn trừ.');
+    const wb = XLSX.utils.book_new();
+    const rows = acceptedPairs.map((p) => ({
+      'Mã dư': p.surplus.maHang,
+      'Tên dư': p.surplus.tenHang,
+      'SL lệch dư': p.surplus.chenhLech,
+      'Mã thiếu': p.shortage.maHang,
+      'Tên thiếu': p.shortage.tenHang,
+      'SL lệch thiếu': p.shortage.chenhLech,
+      'SL cấn trừ': p.offsetQty,
+      'GT cấn trừ': p.offsetValue ?? '',
+      'Đơn giá dư': p.surplus.giaVon ?? '',
+      'Đơn giá thiếu': p.shortage.giaVon ?? '',
+      'Ghi chú': pairNotes[p.id] || p.reasons.join('; '),
+    }));
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), 'BaoCaoCanTru');
+    XLSX.writeFile(wb, `BaoCaoCanTru_${store || 'kho'}_${session?.name || 'dot'}.xlsx`.replace(/\s+/g, '_'));
+  };
+
+  const exportRecheck = () => {
+    if (!recheckAfterOffset.length) {
+      return alert('Không còn mã lệch sau các cặp OK — hoặc chưa có dữ liệu lệch.');
+    }
+    const wb = XLSX.utils.book_new();
+    const rows = recheckAfterOffset.map((r) => ({
+      'Mã hàng': r.maHang,
+      'Tên hàng': r.tenHang,
+      Nhóm: r.nhom,
+      'Danh mục': r.ngoaiDanhMuc ? 'Ngoài DM' : 'Trong DM',
+      'Trạng thái': r.trangThai,
+      'SL lệch gốc': r.slLechGoc,
+      'SL đã cấn trừ (OK)': r.slDaCanTru,
+      'SL còn lại cần recheck': r.slConLai,
+      'Đơn giá': r.donGia ?? '',
+      'Tiền còn lại ±': r.lechTienCon ?? '',
+    }));
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), 'ConRecheck');
+    XLSX.writeFile(wb, `ConRecheck_${store || 'kho'}_${session?.name || 'dot'}.xlsx`.replace(/\s+/g, '_'));
   };
 
   const exportAll = () => {
@@ -293,6 +383,7 @@ function CanTruBody({
       'Mã hàng': r.maHang,
       'Tên hàng': r.tenHang,
       Nhóm: r.nhom,
+      'Danh mục': r.ngoaiDanhMuc ? 'Ngoài DM' : 'Trong DM',
       'SL lệch': r.slLech,
       'Đơn giá': r.donGia ?? '',
       'Lệch tiền (+/−)': r.lechTien ?? '',
@@ -304,7 +395,9 @@ function CanTruBody({
       ['Tổng dương tiền (dư)', moneyTotals.duongTien],
       ['Tổng âm tiền (thiếu)', moneyTotals.amTien],
       ['Trần cấn trừ (min dương/âm)', moneyTotals.canTruToiDa],
-      ['Cấn trừ theo cặp đang chọn/gợi ý', moneyTotals.canTruDaChon],
+      ['Cấn trừ theo cặp OK', moneyTotals.canTruDaChon],
+      ['Số cặp OK', acceptedPairs.length],
+      ['Số mã còn recheck', recheckAfterOffset.length],
       ['Số mã có giá', moneyTotals.coGia],
       ['Số mã thiếu giá', moneyTotals.thieuGia],
     ];
@@ -327,6 +420,18 @@ function CanTruBody({
       'Lý do': p.reasons.join('; '),
     }));
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(pairSheet), 'CanTru');
+    XLSX.utils.book_append_sheet(
+      wb,
+      XLSX.utils.json_to_sheet(
+        recheckAfterOffset.map((r) => ({
+          'Mã hàng': r.maHang,
+          'Tên': r.tenHang,
+          'SL còn lại': r.slConLai,
+          'Tiền còn lại': r.lechTienCon ?? '',
+        }))
+      ),
+      'ConRecheck'
+    );
     XLSX.writeFile(wb, `CanTru_${store || 'kho'}_${session?.name || 'dot'}.xlsx`.replace(/\s+/g, '_'));
   };
 
@@ -340,6 +445,23 @@ function CanTruBody({
 
   return (
     <>
+      <div className="alert alert-info border-0 shadow-sm rounded-4 small mb-3">
+        <div className="fw-bold mb-1">Luồng làm việc</div>
+        <ol className="mb-0 ps-3">
+          <li>
+            <strong>OK</strong> trên cặp dư↔thiếu = chọn vào <em>báo cáo cấn trừ</em> cho kế toán (không đổi số đếm
+            trong app, không tự upload MISA).
+          </li>
+          <li>
+            <strong>Upload tồn thực tế</strong> lên phần mềm bán hàng: trang <a href="/misa-adjust">MISA</a> — lấy số
+            kiểm kê thực tế từ DB đợt.
+          </li>
+          <li>
+            Sau khi chọn OK: xuất <em>còn recheck</em> (lệch còn lại) để KT cân đối / báo cáo thuế.
+          </li>
+        </ol>
+      </div>
+
       {/* SUMPRODUCT tiền */}
       <div className="row g-3 mb-3">
         <div className="col-md-3">
@@ -365,10 +487,12 @@ function CanTruBody({
         </div>
         <div className="col-md-3">
           <div className="card border-0 shadow-sm rounded-4 p-3 h-100">
-            <div className="small text-muted">Cấn trừ theo cặp</div>
-            <div className="fs-4 fw-bold">{money(moneyTotals.canTruDaChon)}</div>
+            <div className="small text-muted">Cặp OK / còn recheck</div>
+            <div className="fs-4 fw-bold">
+              {acceptedPairs.length} / {recheckAfterOffset.length}
+            </div>
             <div className="small text-muted">
-              {moneyTotals.coGia} mã có giá · {moneyTotals.thieuGia} thiếu giá
+              GT cặp OK {money(moneyTotals.canTruDaChon)} · {moneyTotals.coGia} mã có giá
             </div>
           </div>
         </div>
@@ -376,16 +500,25 @@ function CanTruBody({
 
       <div className="d-flex flex-wrap gap-2 mb-3 align-items-center">
         <button className="btn btn-primary fw-bold" disabled={saving} onClick={saveWorkspace}>
-          {saving ? 'Đang lưu…' : '💾 Lưu DB (làm tiếp sau)'}
+          {saving ? 'Đang lưu…' : '💾 Lưu DB'}
+        </button>
+        <button className="btn btn-success fw-bold" onClick={exportCanTruReport}>
+          Xuất BC cấn trừ (OK)
+        </button>
+        <button className="btn btn-outline-danger fw-bold" onClick={exportRecheck}>
+          Xuất còn recheck ({recheckAfterOffset.length})
         </button>
         <button className="btn btn-warning fw-bold text-dark" disabled={saving} onClick={pushToKeToan}>
-          Đẩy cặp OK → kế toán
+          Gửi BC cấn trừ → KT
         </button>
+        <a className="btn btn-outline-primary fw-bold" href="/misa-adjust">
+          Upload thực tế → MISA
+        </a>
         <a className="btn btn-outline-secondary fw-bold" href="/ke-toan">
-          Mở trang KT
+          Trang KT
         </a>
         <button className="btn btn-outline-success fw-bold" onClick={exportAll}>
-          Xuất Excel
+          Xuất Excel đủ sheet
         </button>
         {loadedAt && (
           <span className="small text-muted">Bản DB: {new Date(loadedAt).toLocaleString('vi-VN')}</span>
@@ -411,6 +544,7 @@ function CanTruBody({
               <tr>
                 <th>Mã</th>
                 <th>Tên</th>
+                <th>DM</th>
                 <th>Nhóm</th>
                 <th className="text-end">SL lệch</th>
                 <th className="text-end">Đơn giá</th>
@@ -418,12 +552,17 @@ function CanTruBody({
               </tr>
             </thead>
             <tbody>
-              {visibleMoney.map((r) => (
+              {visibleMoney.map((r) => {
+                const dm = catalogBadge(r.ngoaiDanhMuc);
+                return (
                 <tr key={r.maHang}>
                   <td>
                     <strong className="text-primary">{r.maHang}</strong>
                   </td>
                   <td className="small">{r.tenHang}</td>
+                  <td>
+                    <span className={`badge ${dm.className}`}>{dm.label}</span>
+                  </td>
                   <td className="small">{r.nhom}</td>
                   <td className={`text-end fw-bold ${r.slLech >= 0 ? 'text-primary' : 'text-danger'}`}>
                     {qty(r.slLech)}
@@ -437,11 +576,12 @@ function CanTruBody({
                     {r.lechTien == null ? '—' : money(r.lechTien)}
                   </td>
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
             <tfoot className="table-light fw-bold">
               <tr>
-                <td colSpan={4}>Tổng (các dòng có giá)</td>
+                <td colSpan={5}>Tổng (các dòng có giá)</td>
                 <td className="text-end text-muted">—</td>
                 <td className="text-end">
                   <span className="text-primary">+{money(moneyTotals.duongTien)}</span>
@@ -513,6 +653,50 @@ function CanTruBody({
         </table>
       </div>
 
+      {recheckAfterOffset.length > 0 && (
+        <div className="card border-0 shadow-sm rounded-4 p-3 mb-4">
+          <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+            <h5 className="fw-bold mb-0">Còn recheck sau các cặp OK ({recheckAfterOffset.length})</h5>
+            <button type="button" className="btn btn-sm btn-outline-danger fw-bold" onClick={exportRecheck}>
+              Xuất Excel
+            </button>
+          </div>
+          <p className="small text-muted mb-2">
+            Lệch còn lại sau khi trừ SL đã gán cấn trừ ở cặp OK — dùng để KT cân đối / nghĩ hướng báo cáo thuế.
+          </p>
+          <div className="table-responsive" style={{ maxHeight: 280 }}>
+            <table className="table table-sm table-hover mb-0">
+              <thead className="table-light sticky-top">
+                <tr>
+                  <th>Mã</th>
+                  <th>Tên</th>
+                  <th className="text-end">Lệch gốc</th>
+                  <th className="text-end">Đã cấn</th>
+                  <th className="text-end">Còn lại</th>
+                  <th className="text-end">Tiền còn</th>
+                </tr>
+              </thead>
+              <tbody>
+                {recheckAfterOffset.slice(0, 40).map((r) => (
+                  <tr key={r.maHang}>
+                    <td>
+                      <strong className="text-primary">{r.maHang}</strong>
+                    </td>
+                    <td className="small">{r.tenHang}</td>
+                    <td className="text-end">{qty(r.slLechGoc)}</td>
+                    <td className="text-end text-success">{qty(r.slDaCanTru)}</td>
+                    <td className={`text-end fw-bold ${r.slConLai >= 0 ? 'text-primary' : 'text-danger'}`}>
+                      {qty(r.slConLai)}
+                    </td>
+                    <td className="text-end small">{money(r.lechTienCon)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
       <AuditTrailPanel
         store={store}
         pin={pin}
@@ -578,6 +762,7 @@ function PairRow({
           <button
             type="button"
             className={`btn ${status === 'accepted' ? 'btn-success' : 'btn-outline-success'}`}
+            title="Đưa vào báo cáo cấn trừ (KT)"
             onClick={() => onStatus('accepted')}
           >
             OK
@@ -585,6 +770,7 @@ function PairRow({
           <button
             type="button"
             className={`btn ${status === 'suggested' ? 'btn-secondary' : 'btn-outline-secondary'}`}
+            title="Chưa quyết"
             onClick={() => onStatus('suggested')}
           >
             ?
@@ -592,6 +778,7 @@ function PairRow({
           <button
             type="button"
             className={`btn ${status === 'rejected' ? 'btn-danger' : 'btn-outline-danger'}`}
+            title="Loại khỏi BC cấn trừ"
             onClick={() => onStatus('rejected')}
           >
             ✕

@@ -20,6 +20,7 @@ import ReportWorkbench from '@/components/ReportWorkbench';
 import ToolNav from '@/components/ToolNav';
 import { buildAnalysis, listNhoms, money, qty, type AnalysisSnapshot } from '@/lib/analysis-stats';
 import { buildMoneyVarRows, sumMoneyVariance } from '@/lib/money-variance';
+import { catalogBadge } from '@/lib/catalog-filter';
 import type { EnrichedReportRow } from '@/lib/report-enrich';
 import type { ExportSessionInfo } from '@/lib/export-report';
 
@@ -110,6 +111,7 @@ function PhanTichBody({
       'Mã hàng': r.maHang,
       'Tên hàng': r.tenHang,
       Nhóm: r.nhom,
+      'Danh mục': r.ngoaiDanhMuc ? 'Ngoài DM' : 'Trong DM',
       'Hệ thống': r.slHeThong,
       'Thực tế': r.slThucTe,
       'Chênh lệch': r.chenhLech,
@@ -312,22 +314,28 @@ function DiffTable({ snap }: { snap: AnalysisSnapshot }) {
             <tr>
               <th>Mã</th>
               <th>Tên</th>
+              <th>DM</th>
               <th>Nhóm</th>
               <th className="text-end">HT</th>
               <th className="text-end">TT</th>
-                <th className="text-end">Lệch</th>
+              <th className="text-end">Lệch</th>
               <th className="text-end">Đơn giá</th>
               <th className="text-end">Lệch tiền ±</th>
               <th>TT</th>
             </tr>
           </thead>
           <tbody>
-            {rows.map((r) => (
+            {rows.map((r) => {
+              const dm = catalogBadge(Boolean(r.ngoaiDanhMuc));
+              return (
               <tr key={r.maHang}>
                 <td>
                   <strong className="text-primary">{r.maHang}</strong>
                 </td>
                 <td className="small">{r.tenHang}</td>
+                <td>
+                  <span className={`badge ${dm.className}`}>{dm.label}</span>
+                </td>
                 <td className="small">{r.nhom}</td>
                 <td className="text-end">{qty(r.slHeThong)}</td>
                 <td className="text-end">{qty(r.slThucTe)}</td>
@@ -348,7 +356,8 @@ function DiffTable({ snap }: { snap: AnalysisSnapshot }) {
                   <span className="badge bg-secondary">{r.trangThai}</span>
                 </td>
               </tr>
-            ))}
+            );
+            })}
           </tbody>
         </table>
       </div>

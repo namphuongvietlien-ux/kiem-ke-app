@@ -17,6 +17,8 @@ import {
 } from '@/lib/misa-kiem-ke';
 import { displayStoreName } from '@/lib/stores';
 import type { ExportCountRow, ExportReportRow, ExportSessionInfo } from '@/lib/export-report';
+import type { CatalogScope } from '@/lib/catalog-filter';
+import { CATALOG_SCOPE_LABEL } from '@/lib/catalog-filter';
 
 type SearchHit = {
   maHang: string;
@@ -32,7 +34,7 @@ export default function MisaAdjustPage() {
       title="Xử lý lệch kho → xuất MISA"
       subtitle={`Nạp từ database đợt kiểm kê (hoặc dòng KT đã xác nhận), sửa mã/SL rồi xuất ≤ ${MISA_MAX_SKU_PER_FILE} SKU/file. Excel chỉ còn tuỳ chọn.`}
     >
-      {({ store, pin, userName, sessionId, session, enriched, raw, counts }) => (
+      {({ store, pin, userName, sessionId, session, enriched, raw, counts, catalogScope }) => (
         <>
           <ToolNav current="/misa-adjust" />
           <MisaBody
@@ -43,6 +45,7 @@ export default function MisaAdjustPage() {
             session={session}
             report={raw}
             counts={counts}
+            catalogScope={catalogScope}
             hasDbData={enriched.length > 0 || counts.length > 0}
           />
         </>
@@ -59,6 +62,7 @@ function MisaBody({
   session,
   report,
   counts,
+  catalogScope,
   hasDbData,
 }: {
   store: string;
@@ -68,6 +72,7 @@ function MisaBody({
   session: ExportSessionInfo | null;
   report: ExportReportRow[];
   counts: ExportCountRow[];
+  catalogScope: CatalogScope;
   hasDbData: boolean;
 }) {
   const [storeLabel, setStoreLabel] = useState('');
@@ -116,8 +121,15 @@ function MisaBody({
     }
     setBusy(true);
     try {
-      const { rows: parsed, warnings: w } = rowsFromExportData(report, counts, { onlyDiff });
-      applyParsed(parsed, w, `Đã nạp ${parsed.length} mã từ database đợt «${session?.name || ''}».`);
+      const { rows: parsed, warnings: w } = rowsFromExportData(report, counts, {
+        onlyDiff,
+        catalogScope,
+      });
+      applyParsed(
+        parsed,
+        [...w, `Phạm vi DM: ${CATALOG_SCOPE_LABEL[catalogScope]}`],
+        `Đã nạp ${parsed.length} mã từ DB đợt «${session?.name || ''}» (${CATALOG_SCOPE_LABEL[catalogScope]}).`
+      );
     } catch (e) {
       console.error(e);
       alert('Không chuyển được dữ liệu DB sang bảng MISA.');

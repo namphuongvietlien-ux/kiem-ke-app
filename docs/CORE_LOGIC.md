@@ -187,8 +187,8 @@ Quy tắc kèm theo:
 - `/api/export` yêu cầu PIN quản trị (`checkAdminAccess`), giao diện hỏi PIN khi bấm xuất.
 
 ### 8.7 Phân tích & cấn trừ (trang phụ, Admin Phuong)
-- `/phan-tich`: dashboard KPI + biểu đồ theo trạng thái / nhóm / top mã lệch; có thể **bỏ nhóm** để xem “nếu không tính nhóm đó”. Xuất Excel sheet phân tích.
-- `/can-tru`: bảng **lệch tiền** (cột đơn giá + cột lệch tiền ±); trên cùng Σ dương / Σ âm / trần cấn trừ (= MIN dương,âm) / giá trị cặp; ghép **Dư ↔ Thiếu**; **Lưu DB** (`kiemke.offset_workspace`, 1 dòng/đợt, JSON payload) để làm tiếp nhiều lần. API `/api/offset-workspace` (PIN). Đẩy cặp OK → `adjust_lines` chờ KT.
+- `/phan-tich` (và các trang dùng `ReportWorkbench`): lọc **Tất cả / Trong DM / Ngoài DM**; badge trên bảng. Có thể **bỏ nhóm** để xem “nếu không tính nhóm đó”. Xuất Excel sheet phân tích.
+- `/can-tru`: chỉ làm việc trên **mã lệch**. **OK** = chọn cặp vào *báo cáo cấn trừ* (KT), không sửa `counts`, không thay file MISA. Upload **tồn thực tế** = trang `/misa-adjust` từ DB đợt. Sau OK: xuất *còn recheck* (lệch còn lại) để KT cân đối/thuế. Lưu workspace `offset_workspace`; gửi BC cấn trừ → `adjust_lines` chờ KT.
 - Nguồn số kiểm kê: `kiemke.report` qua `/api/export` (PIN). **Nhóm + giá** từ `public.products` (cùng project). Excel chỉ đè khi thiếu. Fallback `data/nhom-map.json`.
 - Giá trị tiền **không** ghi vào báo cáo chốt Excel chính; chỉ trên `/phan-tich` và `/can-tru`.
 

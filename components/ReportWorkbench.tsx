@@ -9,6 +9,12 @@ import {
   type EnrichedReportRow,
   type ProductMeta,
 } from '@/lib/report-enrich';
+import {
+  CATALOG_SCOPE_LABEL,
+  catalogScopeCounts,
+  filterByCatalogScope,
+  type CatalogScope,
+} from '@/lib/catalog-filter';
 import nhomMapDefault from '@/data/nhom-map.json';
 
 type MetaStats = { matched: number; withPrice: number; withNhom: number };
@@ -24,6 +30,8 @@ type Props = {
     userName: string;
     sessionId: number | null;
     enriched: EnrichedReportRow[];
+    enrichedAll: EnrichedReportRow[];
+    catalogScope: CatalogScope;
     raw: ExportReportRow[];
     counts: ExportCountRow[];
     summary: ExportSummary | null;
@@ -51,6 +59,7 @@ export default function ReportWorkbench({ title, subtitle, children }: Props) {
   const [metaStats, setMetaStats] = useState<MetaStats | null>(null);
   const [metaWarnings, setMetaWarnings] = useState<string[]>([]);
   const [loadMsg, setLoadMsg] = useState('');
+  const [catalogScope, setCatalogScope] = useState<CatalogScope>('all');
 
   /** Ưu tiên file Excel (nếu nạp) đè lên meta từ DB web */
   const meta = useMemo(() => {
@@ -104,10 +113,19 @@ export default function ReportWorkbench({ title, subtitle, children }: Props) {
     };
   }, [store]);
 
-  const enriched = enrichReportRows(raw, {
-    meta,
-    nhomMap: nhomMapDefault as Record<string, string>,
-  });
+  const enrichedAll = useMemo(
+    () =>
+      enrichReportRows(raw, {
+        meta,
+        nhomMap: nhomMapDefault as Record<string, string>,
+      }),
+    [raw, meta]
+  );
+  const scopeCounts = useMemo(() => catalogScopeCounts(enrichedAll), [enrichedAll]);
+  const enriched = useMemo(
+    () => filterByCatalogScope(enrichedAll, catalogScope),
+    [enrichedAll, catalogScope]
+  );
   const metaCount = enriched.filter((r) => r.nhom && r.nhom !== 'Chưa phân nhóm').length;
   const priceCount = enriched.filter((r) => r.giaVon != null).length;
 
@@ -269,6 +287,32 @@ export default function ReportWorkbench({ title, subtitle, children }: Props) {
             ⚠ {w}
           </div>
         ))}
+
+        {raw.length > 0 && (
+          <div className="mt-3 pt-3 border-top">
+            <div className="fw-bold small mb-2">Lọc danh mục đang xem</div>
+            <div className="btn-group flex-wrap" role="group">
+              {(['all', 'in', 'out'] as CatalogScope[]).map((s) => (
+                <button
+                  key={s}
+                  type="button"
+                  className={`btn btn-sm fw-bold ${catalogScope === s ? 'btn-primary' : 'btn-outline-primary'}`}
+                  onClick={() => setCatalogScope(s)}
+                >
+                  {CATALOG_SCOPE_LABEL[s]}
+                  <span className="badge bg-light text-dark ms-1">
+                    {s === 'all' ? scopeCounts.all : s === 'in' ? scopeCounts.in : scopeCounts.out}
+                  </span>
+                </button>
+              ))}
+            </div>
+            <div className="small text-muted mt-2">
+              Đang hiện <strong>{enriched.length}</strong> / {enrichedAll.length} dòng ·{' '}
+              <span className="badge bg-success">Trong DM</span> /{' '}
+              <span className="badge bg-warning text-dark">Ngoài DM</span>
+            </div>
+          </div>
+        )}
       </div>
 
       {children({
@@ -277,6 +321,8 @@ export default function ReportWorkbench({ title, subtitle, children }: Props) {
         userName,
         sessionId,
         enriched,
+        enrichedAll,
+        catalogScope,
         raw,
         counts,
         summary,
