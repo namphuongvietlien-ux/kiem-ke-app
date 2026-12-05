@@ -1266,6 +1266,9 @@ export default function Home() {
                         <a className="btn btn-outline-info w-100 fw-bold py-2 mb-2" href="/phan-tich">
                           📊 Phân tích báo cáo kiểm kê
                         </a>
+                        <a className="btn btn-outline-dark w-100 fw-bold py-2 mb-2" href="/ke-toan">
+                          ✅ Kế toán xác nhận điều chỉnh
+                        </a>
                       </>
                     )}
                   </>

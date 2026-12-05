@@ -17,6 +17,7 @@ import {
   YAxis,
 } from 'recharts';
 import ReportWorkbench from '@/components/ReportWorkbench';
+import ToolNav from '@/components/ToolNav';
 import { buildAnalysis, listNhoms, money, qty, type AnalysisSnapshot } from '@/lib/analysis-stats';
 import { buildMoneyVarRows, sumMoneyVariance } from '@/lib/money-variance';
 import type { EnrichedReportRow } from '@/lib/report-enrich';
@@ -37,7 +38,10 @@ export default function PhanTichPage() {
       subtitle="Hiệu suất kiểm, mã lệch, nhóm hàng — bỏ nhóm để xem ảnh hưởng tới tổng lệch."
     >
       {({ enriched, store, session }) => (
-        <PhanTichBody enriched={enriched} store={store} session={session} />
+        <>
+          <ToolNav current="/phan-tich" />
+          <PhanTichBody enriched={enriched} store={store} session={session} />
+        </>
       )}
     </ReportWorkbench>
   );

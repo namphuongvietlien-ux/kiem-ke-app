@@ -1,4 +1,5 @@
 import * as XLSX from 'xlsx';
+import type { ExportCountRow, ExportReportRow } from '@/lib/export-report';
 
 /** MISA: tối đa 200 SKU / file nhập khẩu kiểm kê 1 phần */
 export const MISA_MAX_SKU_PER_FILE = 200;
@@ -235,6 +236,149 @@ export function parseDiffWorkbook(buf: ArrayBuffer): { rows: AdjustRow[]; warnin
     }))
     .sort((x, y) => x.maHang.localeCompare(y.maHang, 'vi'));
 
+  return { rows, warnings };
+}
+
+function aggToAdjustRows(byMa: Map<string, Agg>): AdjustRow[] {
+  return [...byMa.values()]
+    .map((a) => ({
+      id: newId(),
+      originalMaHang: a.maHang,
+      maHang: a.maHang,
+      maVach: a.maVach,
+      tenHang: a.tenHang,
+      dvt: a.dvt || '-',
+      slHeThong: a.slHeThong,
+      slThucTe: a.slThucTe,
+      soLo: '',
+      hanSuDung: '',
+      userName: [...a.users].join(', '),
+      location: [...a.locations].join(', '),
+      nguon: a.nguon,
+      excluded: false,
+    }))
+    .sort((x, y) => x.maHang.localeCompare(y.maHang, 'vi'));
+}
+
+/**
+ * Nạp từ báo cáo đợt trên DB (`/api/export`): ưu tiên cộng ChiTietLuotDem (counts),
+ * fallback sheet tổng hợp (report đã kiểm). `onlyDiff` = chỉ mã lệch.
+ */
+export function rowsFromExportData(
+  report: ExportReportRow[],
+  counts: ExportCountRow[],
+  opts?: { onlyDiff?: boolean }
+): { rows: AdjustRow[]; warnings: string[] } {
+  const warnings: string[] = [];
+  const onlyDiff = opts?.onlyDiff !== false;
+  const byMa = new Map<string, Agg>();
+
+  const reportByMa = new Map(report.map((r) => [r.maHang, r]));
+
+  if (counts.length > 0) {
+    for (const c of counts) {
+      const ma = (c.maHang || '').trim();
+      if (!ma) continue;
+      const prev = byMa.get(ma) || {
+        maHang: ma,
+        maVach: '',
+        tenHang: '',
+        dvt: '-',
+        slHeThong: 0,
+        slThucTe: 0,
+        users: new Set<string>(),
+        locations: new Set<string>(),
+        nguon: 'DB:counts',
+      };
+      prev.slThucTe += Number(c.slThucTe) || 0;
+      if (c.maVach) prev.maVach = c.maVach;
+      if (c.tenHang) prev.tenHang = c.tenHang;
+      if (c.dvt) prev.dvt = c.dvt;
+      if (c.userName) prev.users.add(c.userName);
+      if (c.location) prev.locations.add(c.location);
+      const rep = reportByMa.get(ma);
+      if (rep) {
+        prev.slHeThong = Number(rep.slHeThong) || 0;
+        if (!prev.tenHang && rep.tenHang) prev.tenHang = rep.tenHang;
+        if ((!prev.dvt || prev.dvt === '-') && rep.dvt) prev.dvt = rep.dvt;
+      } else {
+        prev.slHeThong = Number(c.slHeThong) || prev.slHeThong;
+      }
+      byMa.set(ma, prev);
+    }
+    warnings.push(`Đã nạp từ DB: ${counts.length} lượt đếm → ${byMa.size} mã.`);
+  } else {
+    for (const r of report) {
+      if (!r.daKiem || r.slThucTe == null) continue;
+      if (onlyDiff && r.trangThai === 'Khớp') continue;
+      byMa.set(r.maHang, {
+        maHang: r.maHang,
+        maVach: '',
+        tenHang: r.tenHang,
+        dvt: r.dvt || '-',
+        slHeThong: Number(r.slHeThong) || 0,
+        slThucTe: Number(r.slThucTe) || 0,
+        users: new Set(),
+        locations: new Set(),
+        nguon: 'DB:report',
+      });
+    }
+    warnings.push(`Đã nạp từ DB báo cáo: ${byMa.size} mã (không có chi tiết lượt đếm).`);
+  }
+
+  if (onlyDiff && counts.length > 0) {
+    for (const [ma, agg] of [...byMa.entries()]) {
+      const rep = reportByMa.get(ma);
+      if (rep?.trangThai === 'Khớp') byMa.delete(ma);
+      else if (!rep && Math.abs(agg.slThucTe - agg.slHeThong) < 0.001) byMa.delete(ma);
+    }
+    warnings.push('Đã lọc chỉ mã lệch (bỏ khớp).');
+  }
+
+  if (byMa.size === 0) warnings.push('Không có mã nào để xuất — kiểm tra đợt / bộ lọc lệch.');
+  return { rows: aggToAdjustRows(byMa), warnings };
+}
+
+/** Nạp từ dòng kế toán đã xác nhận (`adjust_lines`). */
+export function rowsFromAdjustLines(
+  lines: {
+    id: number;
+    maHang: string;
+    ten: string;
+    dvt: string;
+    maVach: string;
+    qtyDeXuat: number;
+    qtyHeThong: number;
+    status: string;
+    note?: string;
+    createdBy?: string;
+  }[]
+): { rows: AdjustRow[]; warnings: string[] } {
+  const warnings: string[] = [];
+  const ok = lines.filter((l) => l.status === 'da_xac_nhan' || l.status === 'da_upload');
+  if (!ok.length) {
+    warnings.push('Không có dòng KT ở trạng thái đã xác nhận / đã upload.');
+    return { rows: [], warnings };
+  }
+  const rows: AdjustRow[] = ok
+    .map((l) => ({
+      id: `adj_${l.id}`,
+      originalMaHang: l.maHang,
+      maHang: l.maHang,
+      maVach: l.maVach || '',
+      tenHang: l.ten || '',
+      dvt: l.dvt || '-',
+      slHeThong: Number(l.qtyHeThong) || 0,
+      slThucTe: Number(l.qtyDeXuat) || 0,
+      soLo: '',
+      hanSuDung: '',
+      userName: l.createdBy || '',
+      location: '',
+      nguon: 'DB:adjust_lines',
+      excluded: false,
+    }))
+    .sort((a, b) => a.maHang.localeCompare(b.maHang, 'vi'));
+  warnings.push(`Đã nạp ${rows.length} dòng từ kế toán đã xác nhận.`);
   return { rows, warnings };
 }
 

@@ -4,6 +4,8 @@ import React, { useEffect, useMemo, useState } from 'react';
 import 'bootstrap/dist/css/bootstrap.min.css';
 import * as XLSX from 'xlsx';
 import ReportWorkbench from '@/components/ReportWorkbench';
+import ToolNav from '@/components/ToolNav';
+import AuditTrailPanel from '@/components/AuditTrailPanel';
 import { findOffsetPairs, type OffsetPair } from '@/lib/offset-match';
 import { money, qty } from '@/lib/analysis-stats';
 import { buildMoneyVarRows, sumMoneyVariance } from '@/lib/money-variance';
@@ -27,14 +29,17 @@ export default function CanTruPage() {
       subtitle="Tổng âm–dương tiền, ghép cặp, lưu DB để làm tiếp nhiều lần."
     >
       {({ enriched, store, session, sessionId, pin, userName }) => (
-        <CanTruBody
-          enriched={enriched}
-          store={store}
-          session={session}
-          sessionId={sessionId}
-          pin={pin}
-          userName={userName}
-        />
+        <>
+          <ToolNav current="/can-tru" />
+          <CanTruBody
+            enriched={enriched}
+            store={store}
+            session={session}
+            sessionId={sessionId}
+            pin={pin}
+            userName={userName}
+          />
+        </>
       )}
     </ReportWorkbench>
   );
@@ -219,6 +224,69 @@ function CanTruBody({
     setSaving(false);
   };
 
+  const pushToKeToan = async () => {
+    const accepted = pairs.filter((p) => (pairStatus[p.id] || 'suggested') === 'accepted');
+    if (!accepted.length) return alert('Chưa có cặp nào bấm OK. Chỉ đẩy cặp đã chấp nhận.');
+    if (!pin.trim() || !sessionId) return alert('Cần PIN + đợt.');
+    setSaving(true);
+    setSaveMsg('');
+    try {
+      const lines: Record<string, unknown>[] = [];
+      for (const p of accepted) {
+        const sysDu = Number(p.surplus.slHeThong ?? 0);
+        const countDu =
+          p.surplus.slThucTe != null ? Number(p.surplus.slThucTe) : sysDu + Number(p.surplus.chenhLech || 0);
+        const sysTh = Number(p.shortage.slHeThong ?? 0);
+        const countTh =
+          p.shortage.slThucTe != null ? Number(p.shortage.slThucTe) : sysTh + Number(p.shortage.chenhLech || 0);
+
+        lines.push({
+          maHang: p.surplus.maHang,
+          ten: p.surplus.tenHang,
+          dvt: p.surplus.dvt || '-',
+          maVach: '',
+          qtyDeXuat: countDu - p.offsetQty,
+          qtyHeThong: sysDu,
+          maHangLienQuan: p.shortage.maHang,
+          loai: 'can_tru_du',
+          status: 'cho_xac_nhan',
+          source: 'can_tru',
+          note: pairNotes[p.id] || p.reasons.join('; '),
+        });
+        lines.push({
+          maHang: p.shortage.maHang,
+          ten: p.shortage.tenHang,
+          dvt: p.shortage.dvt || '-',
+          maVach: '',
+          qtyDeXuat: countTh + p.offsetQty,
+          qtyHeThong: sysTh,
+          maHangLienQuan: p.surplus.maHang,
+          loai: 'can_tru_thieu',
+          status: 'cho_xac_nhan',
+          source: 'can_tru',
+          note: pairNotes[p.id] || p.reasons.join('; '),
+        });
+      }
+      const res = await fetch('/api/adjustments', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          store,
+          pin: pin.trim(),
+          currentUser: userName,
+          sessionId,
+          lines,
+        }),
+      });
+      const json = await res.json();
+      if (!json.success) throw new Error(json.error || 'Không đẩy được');
+      setSaveMsg(`✅ Đã đẩy ${(json.data || []).length} dòng sang kế toán (chờ xác nhận).`);
+    } catch (e: any) {
+      setSaveMsg('❌ ' + (e?.message || 'Lỗi đẩy KT'));
+    }
+    setSaving(false);
+  };
+
   const exportAll = () => {
     const wb = XLSX.utils.book_new();
     const moneySheet = moneyRows.map((r) => ({
@@ -310,6 +378,12 @@ function CanTruBody({
         <button className="btn btn-primary fw-bold" disabled={saving} onClick={saveWorkspace}>
           {saving ? 'Đang lưu…' : '💾 Lưu DB (làm tiếp sau)'}
         </button>
+        <button className="btn btn-warning fw-bold text-dark" disabled={saving} onClick={pushToKeToan}>
+          Đẩy cặp OK → kế toán
+        </button>
+        <a className="btn btn-outline-secondary fw-bold" href="/ke-toan">
+          Mở trang KT
+        </a>
         <button className="btn btn-outline-success fw-bold" onClick={exportAll}>
           Xuất Excel
         </button>
@@ -438,6 +512,13 @@ function CanTruBody({
           </tbody>
         </table>
       </div>
+
+      <AuditTrailPanel
+        store={store}
+        pin={pin}
+        sessionId={sessionId}
+        title="Nhật ký dấu vết (cấn trừ / sửa liên quan đợt)"
+      />
     </>
   );
 }

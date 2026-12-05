@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { db, fail } from '@/lib/supabase';
 import { checkAdminAccess } from '@/lib/admin-auth';
 import { parseSessionId, resolveSession, sessionPayload } from '@/lib/session';
+import { actorRoleFromName, writeAudit } from '@/lib/audit';
 
 export const dynamic = 'force-dynamic';
 
@@ -60,6 +61,12 @@ export async function PUT(request: Request) {
     const payload = body.payload && typeof body.payload === 'object' ? body.payload : {};
     const updatedBy = String(body.currentUser || '').trim() || null;
 
+    const { data: prev } = await db()
+      .from('offset_workspace')
+      .select('payload,updated_by,updated_at')
+      .eq('session_id', session.id)
+      .maybeSingle();
+
     const { data, error } = await db()
       .from('offset_workspace')
       .upsert(
@@ -74,6 +81,23 @@ export async function PUT(request: Request) {
       .select('session_id,updated_at,updated_by')
       .maybeSingle();
     if (error) throw error;
+
+    await writeAudit({
+      sessionId: session.id,
+      entityType: 'offset_workspace',
+      entityId: session.id,
+      action: 'save_workspace',
+      actor: updatedBy || 'unknown',
+      actorRole: actorRoleFromName(updatedBy || ''),
+      before: prev
+        ? { updatedBy: prev.updated_by, updatedAt: prev.updated_at, pairCount: Array.isArray((prev.payload as { pairs?: unknown[] })?.pairs) ? (prev.payload as { pairs: unknown[] }).pairs.length : 0 }
+        : null,
+      after: {
+        updatedBy: data?.updated_by,
+        updatedAt: data?.updated_at,
+        pairCount: Array.isArray((payload as { pairs?: unknown[] }).pairs) ? (payload as { pairs: unknown[] }).pairs.length : 0,
+      },
+    });
 
     return NextResponse.json({
       success: true,

@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { db, escapeLike, fail, isAdminName } from '@/lib/supabase';
 import { parseQty } from '@/lib/qty';
 import { parseSessionId, resolveSession } from '@/lib/session';
+import { actorRoleFromName, writeAudit } from '@/lib/audit';
 
 export const dynamic = 'force-dynamic';
 
@@ -180,11 +181,40 @@ export async function PUT(request: Request) {
       return NextResponse.json({ success: false, error: 'Không có trường nào để cập nhật' }, { status: 400 });
     }
 
-    const { data, error } = await db().from('counts').update(patch).eq('id', id).select('id');
+    const beforeSnap = {
+      maHang: existing.ma_hang,
+      ten: existing.ten,
+      maVach: existing.ma_vach,
+      dvt: existing.dvt,
+      sysQty: existing.sys_qty,
+      countQty: existing.count_qty,
+      location: existing.location,
+    };
+
+    const { data, error } = await db().from('counts').update(patch).eq('id', id).select('id,ma_hang,ten,ma_vach,dvt,sys_qty,count_qty,location');
     if (error) throw error;
     if (!data || data.length === 0) {
       return NextResponse.json({ success: false, error: 'Không cập nhật được (đợt đã chốt hoặc khu đã khóa?)' }, { status: 404 });
     }
+    const after = data[0];
+    await writeAudit({
+      sessionId: existing.session_id,
+      entityType: 'count',
+      entityId: id,
+      action: 'update',
+      actor: String(body.currentUser || ''),
+      actorRole: actorRoleFromName(String(body.currentUser || '')),
+      before: beforeSnap,
+      after: {
+        maHang: after.ma_hang,
+        ten: after.ten,
+        maVach: after.ma_vach,
+        dvt: after.dvt,
+        sysQty: after.sys_qty,
+        countQty: after.count_qty,
+        location: after.location,
+      },
+    });
     return NextResponse.json({ success: true });
   } catch (error) {
     return fail(error);
@@ -203,10 +233,27 @@ export async function DELETE(request: Request) {
       return NextResponse.json({ success: false, error: 'Chỉ Admin được xóa' }, { status: 403 });
     }
 
+    const { data: existing } = await db()
+      .from('counts')
+      .select('id,session_id,ma_hang,ten,count_qty,location,user_name')
+      .eq('id', id)
+      .maybeSingle();
+
     const { data, error } = await db().from('counts').delete().eq('id', id).select('id');
     if (error) throw error;
     if (!data || data.length === 0) {
       return NextResponse.json({ success: false, error: 'Không tìm thấy dòng cần xóa (có thể đã bị xóa)' }, { status: 404 });
+    }
+    if (existing?.session_id) {
+      await writeAudit({
+        sessionId: existing.session_id,
+        entityType: 'count',
+        entityId: id,
+        action: 'delete',
+        actor: String(params.get('currentUser') || ''),
+        actorRole: actorRoleFromName(String(params.get('currentUser') || '')),
+        before: existing,
+      });
     }
     return NextResponse.json({ success: true });
   } catch (error) {

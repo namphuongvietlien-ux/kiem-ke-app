@@ -188,9 +188,14 @@ Quy tắc kèm theo:
 
 ### 8.7 Phân tích & cấn trừ (trang phụ, Admin Phuong)
 - `/phan-tich`: dashboard KPI + biểu đồ theo trạng thái / nhóm / top mã lệch; có thể **bỏ nhóm** để xem “nếu không tính nhóm đó”. Xuất Excel sheet phân tích.
-- `/can-tru`: bảng **lệch tiền** (cột đơn giá + cột lệch tiền ±); trên cùng Σ dương / Σ âm / trần cấn trừ (= MIN dương,âm) / giá trị cặp; ghép **Dư ↔ Thiếu**; **Lưu DB** (`kiemke.offset_workspace`, 1 dòng/đợt, JSON payload) để làm tiếp nhiều lần. API `/api/offset-workspace` (PIN).
+- `/can-tru`: bảng **lệch tiền** (cột đơn giá + cột lệch tiền ±); trên cùng Σ dương / Σ âm / trần cấn trừ (= MIN dương,âm) / giá trị cặp; ghép **Dư ↔ Thiếu**; **Lưu DB** (`kiemke.offset_workspace`, 1 dòng/đợt, JSON payload) để làm tiếp nhiều lần. API `/api/offset-workspace` (PIN). Đẩy cặp OK → `adjust_lines` chờ KT.
 - Nguồn số kiểm kê: `kiemke.report` qua `/api/export` (PIN). **Nhóm + giá** từ `public.products` (cùng project). Excel chỉ đè khi thiếu. Fallback `data/nhom-map.json`.
 - Giá trị tiền **không** ghi vào báo cáo chốt Excel chính; chỉ trên `/phan-tich` và `/can-tru`.
+
+### 8.8 Kế toán xác nhận & dấu vết
+- `/ke-toan`: phân luồng `draft` → `cho_xac_nhan` → `da_xac_nhan` / `tu_choi` → `da_upload`. Bảng `kiemke.adjust_lines`. API `/api/adjustments` (PIN). UI: Phuong hoặc tên chứa `ketoan`.
+- `kiemke.audit_log`: mọi sửa lịch sử đếm (`counts`), lưu workspace cấn trừ, tạo/sửa/xác nhận/từ chối/upload dòng điều chỉnh — ghi `actor`, `actor_role`, before/after. API `/api/audit`. Hiển thị trên `/ke-toan` (và có thể gắn trang khác).
+- `/misa-adjust`: nạp lệch từ **DB đợt** (`/api/export` → counts/report) hoặc **dòng KT đã xác nhận**; Excel chỉ còn tuỳ chọn. Sửa mã/SL rồi xuất file MISA ≤ 200 SKU.
 
 ## 9. Việc phải làm mỗi khi thay đổi (quy trình)
 

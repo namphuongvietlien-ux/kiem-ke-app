@@ -1,0 +1,50 @@
+import { db } from '@/lib/supabase';
+
+export type AuditAction =
+  | 'create'
+  | 'update'
+  | 'delete'
+  | 'submit'
+  | 'confirm'
+  | 'reject'
+  | 'upload'
+  | 'save_workspace';
+
+export type AuditEntity = 'count' | 'offset_workspace' | 'adjust_line';
+
+export async function writeAudit(opts: {
+  sessionId: number;
+  entityType: AuditEntity;
+  entityId: string | number;
+  action: AuditAction;
+  actor: string;
+  actorRole?: string;
+  before?: unknown;
+  after?: unknown;
+  note?: string;
+}) {
+  const { error } = await db()
+    .from('audit_log')
+    .insert({
+      session_id: opts.sessionId,
+      entity_type: opts.entityType,
+      entity_id: String(opts.entityId),
+      action: opts.action,
+      actor: (opts.actor || '').trim() || 'unknown',
+      actor_role: opts.actorRole || 'admin',
+      before_data: opts.before ?? null,
+      after_data: opts.after ?? null,
+      note: opts.note || null,
+    });
+  if (error) {
+    // Không chặn nghiệp vụ chính nếu log lỗi — vẫn ghi console
+    console.error('audit_log insert failed:', error.message);
+  }
+}
+
+export function actorRoleFromName(name: string): string {
+  const n = name.trim().toLowerCase();
+  if (n === 'phuong' || n === 'admin') return 'admin';
+  if (n.includes('ketoan') || n.includes('kế toán') || n === 'kt') return 'ketoan';
+  return 'user';
+}
