@@ -8,9 +8,10 @@ export type AuditAction =
   | 'confirm'
   | 'reject'
   | 'upload'
-  | 'save_workspace';
+  | 'save_workspace'
+  | 'correct_stock';
 
-export type AuditEntity = 'count' | 'offset_workspace' | 'adjust_line';
+export type AuditEntity = 'count' | 'offset_workspace' | 'adjust_line' | 'stock';
 
 export async function writeAudit(opts: {
   sessionId: number;

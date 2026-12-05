@@ -25,12 +25,14 @@ const ACTION_LABEL: Record<string, string> = {
   reject: 'Từ chối',
   upload: 'Đã upload',
   save_workspace: 'Lưu workspace',
+  correct_stock: 'Sửa tồn PM',
 };
 
 const ENTITY_LABEL: Record<string, string> = {
   count: 'Lịch sử đếm',
   adjust_line: 'Điều chỉnh',
   offset_workspace: 'Cấn trừ',
+  stock: 'Tồn phần mềm',
 };
 
 type Props = {

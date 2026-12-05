@@ -8,6 +8,7 @@ const LINKS = [
   { href: '/can-tru', label: 'Cấn trừ' },
   { href: '/ke-toan', label: 'Kế toán xác nhận' },
   { href: '/misa-adjust', label: 'MISA' },
+  { href: '/sua-ton', label: 'Sửa tồn PM' },
 ];
 
 export default function ToolNav({ current }: { current?: string }) {

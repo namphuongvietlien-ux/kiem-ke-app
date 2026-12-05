@@ -47,7 +47,7 @@ Tồn ngoài DM lấy từ Google Sheet LichSu (+ map mã trong DM nếu khớp)
 
 ## 3. Bất biến, KHÔNG ĐƯỢC phá vỡ
 
-1. **Đợt đã chốt là bất biến.** Trigger `sessions_guard`, `counts_guard`, `stock_guard` chặn thêm, sửa, xóa ở tầng database (lỗi `55000` → HTTP 409). Không viết code hay migration nào vô hiệu hóa các trigger này. Ngoại lệ duy nhất: `import_legacy` bật cờ `kiemke.importing` để nhập dữ liệu cũ.
+1. **Đợt đã chốt là bất biến.** Trigger `sessions_guard`, `counts_guard`, `stock_guard` chặn thêm, sửa, xóa ở tầng database (lỗi `55000` → HTTP 409). Không viết code hay migration nào vô hiệu hóa các trigger này. Ngoại lệ: `import_legacy` bật cờ `kiemke.importing` (INSERT dữ liệu cũ); `correct_stock_qty` bật `kiemke.correct_stock` (UPDATE tồn 1 mã — mục 4.7).
 2. **Mỗi kho tối đa 1 đợt đang mở.** Các kho độc lập nhau. Kho A mở/chốt không ảnh hưởng kho B.
 3. **Mọi số liệu gắn với một đợt.** Tồn kho là ảnh chụp theo đợt (`stock.session_id`). Báo cáo, tiến độ, tra cứu "đã kiểm" đều tính trên đợt, không tính trên tồn kho hiện tại hay danh mục hiện tại. Đổi danh mục sau này **không** làm đổi báo cáo đã chốt.
 4. **`count_qty` luôn là số lượng theo đơn vị cơ sở của mặt hàng** (đơn vị trong cột `dvt` của `stock`). Xem mục 6.
@@ -101,6 +101,15 @@ Dùng khi kiểm cuốn chiếu theo khu (Q7) trong lúc vẫn bán hàng.
 - `action: 'refresh'`: nạp lại tồn của đợt **đang mở** (thay thế ảnh chụp). Dòng đếm cũ giữ nguyên `sys_qty` đã lưu.
 - `action: 'catalog'`: cập nhật danh mục hàng hóa, không đụng đến đợt nào.
 - `action: 'closeStock'`: nạp tồn lúc chốt (không đổi `stock.qty`).
+
+### 4.7 Sửa tồn phần mềm 1 mã (cửa admin — sai ĐVT / tồn ảo)
+Khi kiểm kê phát hiện trước đó **chuyển nhầm đơn vị tính** (hoặc lỗi nhập) làm `stock.qty` tăng đột biến: sửa **một lần** ảnh chụp tồn của đợt để **mọi báo cáo** cùng đúng.
+
+- UI: `/sua-ton` (Phuong + PIN). API: `POST /api/session` `lookupStock` | `correctStock`.
+- RPC: `kiemke.correct_stock_qty` cập nhật `stock.qty` của `(session_id, ma_hang)`, đồng bộ `counts.sys_qty` (trong DM) để lịch sử/`diff` khớp, ghi `audit_log` (`entity_type=stock`, `action=correct_stock`). Bắt buộc ghi chú ≥ 5 ký tự.
+- **Không** đổi `count_qty` (số thực tế đã đếm). Chênh lệch báo cáo = thực tế − tồn phần mềm mới.
+- Nguồn chung: `kiemke.report` đọc `stock.qty` → xuất Excel, `/phan-tich`, `/can-tru`, `/misa-adjust` (từ DB) đều thấy số mới sau khi tải lại. Dòng `adjust_lines` đã tạo trước đó **không** tự đổi — cần gửi lại nếu cần.
+- **Ngoại lệ mục 3.1:** đợt đã chốt vẫn sửa được qua RPC (cờ giao dịch `kiemke.correct_stock`); không tắt trigger toàn cục. Chỉ dùng khi đã chốt mà còn phải chỉnh tồn phần mềm cho báo cáo.
 
 ## 5. Báo cáo chênh lệch (phiên bản 2 — đã triển khai)
 
@@ -194,8 +203,9 @@ Quy tắc kèm theo:
 
 ### 8.8 Kế toán xác nhận & dấu vết
 - `/ke-toan`: phân luồng `draft` → `cho_xac_nhan` → `da_xac_nhan` / `tu_choi` → `da_upload`. Bảng `kiemke.adjust_lines`. API `/api/adjustments` (PIN). UI: Phuong hoặc tên chứa `ketoan`.
-- `kiemke.audit_log`: mọi sửa lịch sử đếm (`counts`), lưu workspace cấn trừ, tạo/sửa/xác nhận/từ chối/upload dòng điều chỉnh — ghi `actor`, `actor_role`, before/after. API `/api/audit`. Hiển thị trên `/ke-toan` (và có thể gắn trang khác).
+- `kiemke.audit_log`: mọi sửa lịch sử đếm (`counts`), lưu workspace cấn trừ, tạo/sửa/xác nhận/từ chối/upload dòng điều chỉnh, **sửa tồn phần mềm 1 mã** (`stock` / `correct_stock`) — ghi `actor`, `actor_role`, before/after. API `/api/audit`. Hiển thị trên `/ke-toan` (và có thể gắn trang khác).
 - `/misa-adjust`: nạp lệch từ **DB đợt** (`/api/export` → counts/report) hoặc **dòng KT đã xác nhận**; Excel chỉ còn tuỳ chọn. Sửa mã/SL rồi xuất file MISA ≤ 200 SKU.
+- `/sua-ton`: cửa admin sửa `stock.qty` 1 mã (mục 4.7) khi sai ĐVT làm tồn phần mềm ảo — một lần cho mọi báo cáo.
 
 ## 9. Việc phải làm mỗi khi thay đổi (quy trình)
 

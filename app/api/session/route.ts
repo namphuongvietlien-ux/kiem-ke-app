@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { db, fail, getStoreId } from '@/lib/supabase';
 import { checkAdminAccess } from '@/lib/admin-auth';
-import { resolveSession, sessionPayload } from '@/lib/session';
+import { parseSessionId, resolveSession, sessionPayload } from '@/lib/session';
 import { applyCatalog, applyCloseStock, applyStock } from '@/lib/stock-import';
 import { mergeOutsideStockIntoSession } from '@/lib/outside-stock-sheet';
 import { sanitizeCatalog, sanitizeStockRows } from '@/lib/import-excel';
@@ -76,14 +76,16 @@ function readImport(body: Record<string, unknown>) {
   return { stock, catalog, note };
 }
 
-// POST { action: 'open' | 'refresh' | 'catalog' | 'closeStock' | 'close' | 'cancel' | 'preflight', store, pin, user, name?, stock?, catalog?, confirmStore? }
-//  open       : mở đợt mới + lưu tồn kho (+ danh mục tùy chọn)
-//  refresh    : nạp lại tồn kho từ file (chỉ khi đợt chưa có dòng kiểm)
-//  catalog    : chỉ cập nhật danh mục
-//  closeStock : nạp tồn kho tại thời điểm chốt (không đổi tồn lúc mở đợt)
-//  close      : chốt số, khoá đợt vĩnh viễn
-//  cancel     : hủy đợt đang mở (xóa số liệu). Cần confirmStore = tên đầy đủ của kho
-//  preflight  : tóm tắt trước khi chốt/hủy (cũng cần PIN)
+// POST { action: 'open' | 'refresh' | 'catalog' | 'closeStock' | 'close' | 'cancel' | 'preflight' | 'lookupStock' | 'correctStock', store, pin, user, name?, stock?, catalog?, confirmStore?, sessionId?, maHang?, qty?, note? }
+//  open         : mở đợt mới + lưu tồn kho (+ danh mục tùy chọn)
+//  refresh      : nạp lại tồn kho từ file (chỉ khi đợt chưa có dòng kiểm)
+//  catalog      : chỉ cập nhật danh mục
+//  closeStock   : nạp tồn kho tại thời điểm chốt (không đổi tồn lúc mở đợt)
+//  close        : chốt số, khoá đợt vĩnh viễn
+//  cancel       : hủy đợt đang mở (xóa số liệu). Cần confirmStore = tên đầy đủ của kho
+//  preflight    : tóm tắt trước khi chốt/hủy (cũng cần PIN)
+//  lookupStock  : xem tồn phần mềm 1 mã trong đợt (trước khi sửa)
+//  correctStock : sửa stock.qty 1 mã (+ sync counts.sys_qty) — mọi báo cáo dùng số mới
 export async function POST(request: Request) {
   try {
     const body = (await request.json()) as Record<string, unknown>;
@@ -224,6 +226,75 @@ export async function POST(request: Request) {
       const { data, error } = await db().rpc('cancel_session', { p_store: store, p_by: by });
       if (error) throw error;
       return NextResponse.json({ success: true, cancelled: data });
+    }
+
+    if (action === 'lookupStock' || action === 'correctStock') {
+      const sessionId = parseSessionId(body.sessionId);
+      const session = await resolveSession(store, sessionId);
+      if (!session) {
+        return NextResponse.json(
+          { success: false, error: sessionId ? 'Không tìm thấy đợt của kho này' : 'Kho chưa có đợt đang mở' },
+          { status: 409 }
+        );
+      }
+
+      const maHang = String(body.maHang || '').trim();
+      if (!maHang) return bad('Thiếu mã hàng');
+
+      const { data: looked, error: lookErr } = await db().rpc('lookup_session_stock', {
+        p_session_id: session.id,
+        p_ma_hang: maHang,
+      });
+      if (lookErr) throw lookErr;
+      if (!looked) {
+        return NextResponse.json(
+          { success: false, error: `Mã ${maHang} không có trong tồn đợt này` },
+          { status: 404 }
+        );
+      }
+
+      const row = looked as {
+        maHang: string;
+        ten: string;
+        dvt: string;
+        maVach: string;
+        qtyHeThong: number;
+        slThucTe: number | null;
+        chenhLech: number | null;
+        soLanDem: number;
+        sessionStatus: string;
+      };
+      const preview = { ...row, session: sessionPayload(session) };
+
+      if (action === 'lookupStock') {
+        return NextResponse.json({ success: true, stock: preview });
+      }
+
+      const qtyRaw = body.qty;
+      const qty = typeof qtyRaw === 'number' ? qtyRaw : Number(String(qtyRaw ?? '').replace(',', '.'));
+      if (!Number.isFinite(qty) || qty < 0) return bad('Số tồn mới không hợp lệ (>= 0)');
+      const note = String(body.note || '').trim();
+      if (note.length < 5) return bad('Ghi chú lý do tối thiểu 5 ký tự (vd: sai ĐVT thùng→cái)');
+
+      const { data, error } = await db().rpc('correct_stock_qty', {
+        p_session_id: session.id,
+        p_ma_hang: row.maHang,
+        p_qty: qty,
+        p_by: by,
+        p_note: note,
+      });
+      if (error) throw error;
+
+      const counted = row.soLanDem > 0;
+      return NextResponse.json({
+        success: true,
+        correction: data,
+        stock: {
+          ...preview,
+          qtyHeThong: qty,
+          chenhLech: counted && row.slThucTe != null ? Number(row.slThucTe) - qty : null,
+        },
+      });
     }
 
     return NextResponse.json({ success: false, error: 'Hành động không hợp lệ' }, { status: 400 });
