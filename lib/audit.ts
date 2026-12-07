@@ -45,7 +45,8 @@ export async function writeAudit(opts: {
 
 export function actorRoleFromName(name: string): string {
   const n = name.trim().toLowerCase();
-  if (n === 'phuong' || n === 'admin') return 'admin';
+  if (n === 'phuong') return 'admin';
+  if (n === 'admin') return 'viewer';
   if (n.includes('ketoan') || n.includes('kế toán') || n === 'kt') return 'ketoan';
   return 'user';
 }

@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { db, fail } from '@/lib/supabase';
+import { isViewerName } from '@/lib/adjust-auth';
 
 export const dynamic = 'force-dynamic';
 
@@ -11,6 +12,9 @@ export async function POST(request: Request) {
     const body = await request.json();
     const { clientId, store, location, barcode, name, countQty, unit, userName } = body;
 
+    if (isViewerName(String(userName || ''))) {
+      return NextResponse.json({ success: false, error: 'Tên admin chỉ được xem, không ghi kiểm kê' }, { status: 403 });
+    }
     const qty = Number(countQty);
     if (!Number.isFinite(qty)) {
       return NextResponse.json({ success: false, error: 'Số lượng không hợp lệ' }, { status: 400 });

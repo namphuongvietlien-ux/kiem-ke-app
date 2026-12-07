@@ -44,6 +44,7 @@ export async function getStoreId(name: string): Promise<number | null> {
   return storeCache.get(key) ?? null;
 }
 
+/** Xem hết lịch sử đợt (Phuong hoặc tên admin chỉ-xem). Không dùng để cho phép sửa. */
 export function isAdminName(name: unknown): boolean {
   const n = String(name || '').trim().toLowerCase();
   return n === 'phuong' || n === 'admin';

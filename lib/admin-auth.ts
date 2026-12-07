@@ -1,4 +1,5 @@
 import { timingSafeEqual } from 'node:crypto';
+import { isKetoanName, isViewerName } from '@/lib/adjust-auth';
 
 function safeEqual(expected: string, got: string): boolean {
   const a = Buffer.from(expected);
@@ -27,4 +28,13 @@ export function checkAdminAccess(request: Request, pin?: unknown): AdminCheck {
   if (pinOk && givenPin && safeEqual(adminPin, givenPin)) return { ok: true };
 
   return { ok: false, status: 401, error: 'Sai mã PIN quản trị' };
+}
+
+/** Đọc báo cáo: PIN quản trị, tên `admin` (chỉ xem), hoặc tên kế toán. */
+export function allowReadAccess(request: Request, pin: unknown, userName: unknown): AdminCheck {
+  const auth = checkAdminAccess(request, pin);
+  if (auth.ok) return auth;
+  const name = String(userName || '');
+  if (isViewerName(name) || isKetoanName(name)) return { ok: true };
+  return auth;
 }

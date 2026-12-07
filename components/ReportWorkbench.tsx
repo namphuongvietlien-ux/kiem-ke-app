@@ -16,6 +16,7 @@ import {
   type CatalogScope,
 } from '@/lib/catalog-filter';
 import nhomMapDefault from '@/data/nhom-map.json';
+import { canViewAllName, isKetoanName, isViewerName } from '@/lib/adjust-auth';
 
 type MetaStats = { matched: number; withPrice: number; withNhom: number };
 
@@ -28,6 +29,11 @@ type Props = {
     store: string;
     pin: string;
     userName: string;
+    readOnly: boolean;
+    /** Tên Ketoan: sửa kế toán, không sửa cấn trừ / số kiểm kê. */
+    accountingEditor: boolean;
+    /** admin (xem) và Ketoan tải số liệu không cần PIN Phuong. */
+    pinOptional: boolean;
     sessionId: number | null;
     enriched: EnrichedReportRow[];
     enrichedAll: EnrichedReportRow[];
@@ -74,7 +80,10 @@ export default function ReportWorkbench({ title, subtitle, children }: Props) {
     return out;
   }, [dbMeta, fileMeta]);
 
-  const isAdmin = userName.trim().toLowerCase() === 'phuong';
+  const accountingEditor = isKetoanName(userName);
+  const readOnly = isViewerName(userName);
+  const pinOptional = readOnly || accountingEditor;
+  const isAdmin = canViewAllName(userName) || accountingEditor;
 
   useEffect(() => {
     setUserName(localStorage.getItem('kiemke_username') || '');
@@ -131,12 +140,12 @@ export default function ReportWorkbench({ title, subtitle, children }: Props) {
 
   const loadReport = async () => {
     if (!store) return alert('Chọn kho');
-    if (!pin.trim()) return alert('Nhập PIN quản trị');
+    if (!pinOptional && !pin.trim()) return alert('Nhập PIN quản trị');
     setBusy(true);
     setErr('');
     setLoadMsg('');
     try {
-      const qs = new URLSearchParams({ store, pin: pin.trim() });
+      const qs = new URLSearchParams({ store, pin: pin.trim(), user: userName });
       if (sessionId) qs.set('sessionId', String(sessionId));
       const res = await fetch(`/api/export?${qs}`);
       const json = await res.json();
@@ -182,7 +191,7 @@ export default function ReportWorkbench({ title, subtitle, children }: Props) {
     return (
       <div className="container py-5">
         <div className="alert alert-warning fw-bold">
-          Trang chỉ dành cho Admin (đăng nhập tên <strong>Phuong</strong> trên app kiểm kê).
+          Trang dành cho Phuong, tên <strong>admin</strong> (chỉ xem) hoặc <strong>Ketoan</strong> (sửa phần kế toán).
         </div>
         <a href="/" className="btn btn-outline-primary">
           ← Về trang chính
@@ -196,7 +205,11 @@ export default function ReportWorkbench({ title, subtitle, children }: Props) {
       <div className="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
         <div>
           <h3 className="fw-bold text-primary mb-1">{title}</h3>
-          <p className="text-muted mb-0 small">{subtitle}</p>
+          <p className="text-muted mb-0 small">
+            {subtitle}
+            {readOnly ? ' · Chế độ chỉ xem (admin): không lưu, không gửi, không sửa số.' : ''}
+            {accountingEditor ? ' · Kế toán: xác nhận, sửa SL đề xuất và xuất MISA. Không sửa số đã kiểm.' : ''}
+          </p>
         </div>
         <a href="/" className="btn btn-outline-secondary btn-sm fw-bold">
           ← App kiểm kê
@@ -319,6 +332,9 @@ export default function ReportWorkbench({ title, subtitle, children }: Props) {
         store,
         pin,
         userName,
+        readOnly,
+        accountingEditor,
+        pinOptional,
         sessionId,
         enriched,
         enrichedAll,

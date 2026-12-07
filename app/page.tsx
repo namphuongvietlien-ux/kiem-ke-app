@@ -8,6 +8,7 @@ import BarcodeScanner from '@/components/BarcodeScanner';
 import SessionImportForm, { type ImportMode, type ImportPayload } from '@/components/SessionImportForm';
 import ZonePanel from '@/components/ZonePanel';
 import { buildReportWorkbook } from '@/lib/export-report';
+import { canViewAllName, isFullAdminName, isKetoanName, isViewerName } from '@/lib/adjust-auth';
 
 // Giá trị `store` trong app luôn là TÊN GỐC (khóa trong DB/Sheets); chỉ khi hiển thị mới đổi sang tên ngắn.
 const STORES: string[] = STORE_LIST.map((s) => s.name);
@@ -116,7 +117,10 @@ export default function Home() {
   };
 
   // Chỉ tên Phuong thấy chức năng quản trị (mở đợt, báo cáo, khóa khu…). PIN vẫn bắt buộc khi thao tác.
-  const isAdmin = userName.trim().toLowerCase() === 'phuong';
+  const isAdmin = isFullAdminName(userName);
+  const isViewer = isViewerName(userName);
+  const isKetoan = isKetoanName(userName);
+  const canViewAll = canViewAllName(userName);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -567,6 +571,7 @@ export default function Home() {
   };
 
   const handleSave = async () => {
+    if (isViewer) return alert('Tài khoản admin chỉ được xem, không ghi số kiểm kê.');
     if (!selectedProduct) return;
     if (selectedProduct.isOutside) {
       if (!String(selectedProduct.name || '').trim()) return alert('Vui lòng nhập tên sản phẩm!');
@@ -832,12 +837,12 @@ export default function Home() {
   };
 
   const handleExportReport = async (sessionId: number | null = null) => {
-    const pin = prompt("Nhập mã PIN quản trị để xuất báo cáo:");
-    if (!pin) return;
+    const pin = isViewer ? '' : prompt("Nhập mã PIN quản trị để xuất báo cáo:") || '';
+    if (!isViewer && !pin) return;
     setIsExporting(true);
     try {
       const sessionQs = sessionId ? `&sessionId=${sessionId}` : "";
-      const res = await fetch(`/api/export?store=${encodeURIComponent(store)}${sessionQs}&pin=${encodeURIComponent(pin)}`);
+      const res = await fetch(`/api/export?store=${encodeURIComponent(store)}${sessionQs}&pin=${encodeURIComponent(pin)}&user=${encodeURIComponent(userName)}`);
       const result = await res.json().catch(() => ({ success: false, error: `Máy chủ trả lỗi ${res.status}` }));
       if (!result.success) {
         alert("Lỗi xuất dữ liệu: " + (result.error || res.statusText));
@@ -920,8 +925,19 @@ export default function Home() {
             </div>
             <div className="d-flex align-items-center gap-2 flex-shrink-0">
               {isAdmin && <span className="badge bg-danger d-none d-sm-inline">Admin</span>}
+              {isViewer && <span className="badge bg-secondary d-none d-sm-inline">Chỉ xem</span>}
+              {isKetoan && <span className="badge bg-info text-dark d-none d-sm-inline">Kế toán</span>}
               <button className="btn btn-outline-danger btn-sm fw-bold" onClick={handleLogout}>Thoát</button>
             </div>
+          </div>
+        )}
+
+        {isKetoan && step > 0 && (
+          <div className="d-flex flex-wrap gap-2 mb-3">
+            <a className="btn btn-info fw-bold text-dark" href="/ke-toan">Kế toán xác nhận</a>
+            <a className="btn btn-outline-primary fw-bold" href="/misa-adjust">Xuất MISA</a>
+            <a className="btn btn-outline-secondary fw-bold" href="/can-tru">Xem cấn trừ</a>
+            <a className="btn btn-outline-secondary fw-bold" href="/phan-tich">Phân tích</a>
           </div>
         )}
 
@@ -1015,7 +1031,7 @@ export default function Home() {
                 {!loadingSession && !sessionCurrent && (
                   <div className="alert alert-warning fw-bold mb-3">
                     ⚠️ Kho này chưa có đợt kiểm kê đang mở (hoặc đã chốt số), nên chưa thể nhập số liệu.
-                    {isAdmin ? " Bấm “Mở đợt kiểm kê” ở khung bên phải." : " Hãy nhờ Admin mở đợt kiểm kê (lấy tồn kho) trước."}
+                    {isAdmin ? " Bấm “Mở đợt kiểm kê” ở khung bên phải." : isViewer ? " Bạn đang ở chế độ chỉ xem." : " Hãy nhờ Admin mở đợt kiểm kê (lấy tồn kho) trước."}
                   </div>
                 )}
 
@@ -1117,7 +1133,7 @@ export default function Home() {
 
             <div className="col-lg-5">
               {/* ĐỢT KIỂM KÊ: chỉ Phuong thấy khối quản trị đợt */}
-              <div className={`card p-3 p-md-4 shadow border-0 rounded-4 bg-white mb-3 mb-md-4 ${isAdmin ? '' : 'd-none'}`}>
+              <div className={`card p-3 p-md-4 shadow border-0 rounded-4 bg-white mb-3 mb-md-4 ${canViewAll ? '' : 'd-none'}`}>
                 <h5 className="text-primary fw-bold mb-3">📅 Đợt kiểm kê của kho này</h5>
                 {isAdmin && importMode && (
                   <SessionImportForm
@@ -1173,7 +1189,7 @@ export default function Home() {
                         ➕ Mở đợt kiểm kê (nhập file tồn kho)
                       </button>
                     ) : (
-                      <div className="text-muted small fw-bold">Chỉ Admin mới mở được đợt kiểm kê.</div>
+                      <div className="text-muted small fw-bold">Chế độ chỉ xem: không mở đợt.</div>
                     )}
                   </>
                 )}
@@ -1203,7 +1219,7 @@ export default function Home() {
                               <div className="text-muted">Đã kiểm {s.countedItems} mã · {s.countRows} dòng</div>
                             </div>
                             <div className="d-flex flex-column gap-1">
-                              {isAdmin && (
+                              {canViewAll && (
                                 <button className="btn btn-outline-primary btn-sm fw-bold" onClick={() => handleExportReport(s.id)} disabled={isExporting}>📥 Báo cáo</button>
                               )}
                               <button className="btn btn-outline-info btn-sm fw-bold" onClick={() => { setViewSessionId(s.id); setHistorySearchTerm(""); setHistoryUserFilter(""); setStep(5); fetchHistory(s.id); }}>📋 Xem</button>
@@ -1216,12 +1232,13 @@ export default function Home() {
                 )}
               </div>
 
-              {isAdmin && sessionCurrent && (
+              {canViewAll && sessionCurrent && (
                 <ZonePanel
                   store={store}
                   storeLabel={displayStoreName(store)}
                   sessionId={sessionCurrent.id}
-                  isAdmin={isAdmin}
+                  isAdmin={canViewAll}
+                  canEdit={isAdmin}
                   userName={userName}
                   suggestedLocations={locationOptions}
                 />
@@ -1251,7 +1268,7 @@ export default function Home() {
                       <span>Khớp: <strong className="text-success">{progress.matchCount}</strong> | Lệch: <strong className="text-danger">{progress.diffCount}</strong></span>
                     </div>
                     
-                    {isAdmin && (
+                    {canViewAll && (
                       <>
                         <button 
                           className="btn btn-outline-primary w-100 fw-bold py-2 mb-2" 
@@ -1460,7 +1477,7 @@ export default function Home() {
                   <button
                     className={`btn btn-lg flex-grow-1 fw-bold shadow-sm ${selectedProduct.isOutside ? 'btn-warning text-dark' : 'btn-success'}`}
                     onClick={handleSave}
-                    disabled={isSaving}
+                    disabled={isSaving || isViewer}
                   >
                     {isSaving ? '⏳ ĐANG LƯU...' : selectedProduct.isOutside ? '💾 Lưu ngoài DM' : '💾 Lưu (Enter)'}
                   </button>
@@ -1530,7 +1547,7 @@ export default function Home() {
                     placeholder="Lọc riêng theo tên người nhập…"
                     value={historyUserFilter}
                     onChange={(e) => setHistoryUserFilter(e.target.value)}
-                    disabled={!isAdmin}
+                    disabled={!canViewAll}
                   />
                 </div>
                 <div className="col-12">
@@ -1566,7 +1583,7 @@ export default function Home() {
                     .
                   </span>
                 )}
-                {!isAdmin && (
+                {!canViewAll && (
                   <div className="form-text text-info fw-bold mt-1">
                     📌 Nhân viên: chỉ thấy dòng do bạn ({userName}) nhập tại kho {displayStoreName(store)}.
                   </div>
@@ -1574,6 +1591,11 @@ export default function Home() {
                 {isAdmin && (
                   <div className="form-text text-danger fw-bold mt-1">
                     👑 Admin: toàn bộ dòng đợt này tại kho {displayStoreName(store)} (không cắt theo thời gian).
+                  </div>
+                )}
+                {isViewer && (
+                  <div className="form-text text-secondary fw-bold mt-1">
+                    👁 Chỉ xem: toàn bộ dòng đợt này, không sửa / xóa / ghi số mới.
                   </div>
                 )}
               </div>

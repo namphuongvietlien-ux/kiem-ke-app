@@ -1,10 +1,10 @@
 import { NextResponse } from 'next/server';
 import { db, fail } from '@/lib/supabase';
-import { checkAdminAccess } from '@/lib/admin-auth';
+import { allowReadAccess, checkAdminAccess } from '@/lib/admin-auth';
+import { isAdminActor, isKetoanName, isViewerName } from '@/lib/adjust-auth';
 import { parseSessionId, resolveSession, sessionPayload } from '@/lib/session';
 import { actorRoleFromName, writeAudit } from '@/lib/audit';
 import { parseQty } from '@/lib/qty';
-import { isAdminActor, isKetoanName } from '@/lib/adjust-auth';
 
 export const dynamic = 'force-dynamic';
 
@@ -61,7 +61,7 @@ export async function GET(request: Request) {
     const params = new URL(request.url).searchParams;
     const store = (params.get('store') || '').trim();
     if (!store) return NextResponse.json({ success: false, error: 'Thiếu kho' }, { status: 400 });
-    const auth = checkAdminAccess(request, params.get('pin'));
+    const auth = allowReadAccess(request, params.get('pin'), params.get('user'));
     if (!auth.ok) return NextResponse.json({ success: false, error: auth.error }, { status: auth.status });
 
     const session = await resolveSession(store, parseSessionId(params.get('sessionId')));
@@ -97,6 +97,9 @@ export async function POST(request: Request) {
     const store = String(body.store || '').trim();
     const actor = String(body.currentUser || '').trim();
     if (!store) return NextResponse.json({ success: false, error: 'Thiếu kho' }, { status: 400 });
+    if (isViewerName(actor)) {
+      return NextResponse.json({ success: false, error: 'Tên admin chỉ được xem, không tạo điều chỉnh' }, { status: 403 });
+    }
     const auth = checkAdminAccess(request, body.pin);
     if (!auth.ok) return NextResponse.json({ success: false, error: auth.error }, { status: auth.status });
     if (!isAdminActor(actor) && !isKetoanName(actor)) {
@@ -169,8 +172,13 @@ export async function PUT(request: Request) {
     const store = String(body.store || '').trim();
     const actor = String(body.currentUser || '').trim();
     if (!store) return NextResponse.json({ success: false, error: 'Thiếu kho' }, { status: 400 });
-    const auth = checkAdminAccess(request, body.pin);
-    if (!auth.ok) return NextResponse.json({ success: false, error: auth.error }, { status: auth.status });
+    if (isViewerName(actor)) {
+      return NextResponse.json({ success: false, error: 'Tên admin chỉ được xem, không sửa điều chỉnh' }, { status: 403 });
+    }
+    if (!isKetoanName(actor)) {
+      const auth = checkAdminAccess(request, body.pin);
+      if (!auth.ok) return NextResponse.json({ success: false, error: auth.error }, { status: auth.status });
+    }
 
     const session = await resolveSession(store, parseSessionId(body.sessionId));
     if (!session) return NextResponse.json({ success: false, error: 'Không tìm thấy đợt' }, { status: 404 });
@@ -205,10 +213,13 @@ export async function PUT(request: Request) {
         return NextResponse.json({ success: false, error: 'Action không hợp lệ' }, { status: 400 });
       }
       if ((action === 'confirm' || action === 'reject') && !isKetoanName(actor) && !isAdminActor(actor)) {
-        return NextResponse.json({ success: false, error: 'Chỉ kế toán/Admin được xác nhận hoặc từ chối' }, { status: 403 });
+        return NextResponse.json({ success: false, error: 'Chỉ kế toán/Phuong được xác nhận hoặc từ chối' }, { status: 403 });
       }
-      if ((action === 'submit' || action === 'upload') && !isAdminActor(actor) && !isKetoanName(actor)) {
-        return NextResponse.json({ success: false, error: 'Không có quyền' }, { status: 403 });
+      if (action === 'submit' && !isAdminActor(actor)) {
+        return NextResponse.json({ success: false, error: 'Chỉ Phuong gửi sang kế toán' }, { status: 403 });
+      }
+      if (action === 'upload' && !isAdminActor(actor) && !isKetoanName(actor)) {
+        return NextResponse.json({ success: false, error: 'Chỉ kế toán/Phuong đánh dấu đã upload' }, { status: 403 });
       }
 
       const patch: Record<string, unknown> = {
@@ -255,10 +266,8 @@ export async function PUT(request: Request) {
       return NextResponse.json({ success: false, error: 'Không có quyền sửa' }, { status: 403 });
     }
     const row = list[0];
-    if (row.status === 'da_xac_nhan' || row.status === 'da_upload') {
-      if (!isAdminActor(actor)) {
-        return NextResponse.json({ success: false, error: 'Dòng đã xác nhận — chỉ Admin được sửa lại' }, { status: 403 });
-      }
+    if (row.status === 'da_upload' && !isAdminActor(actor)) {
+      return NextResponse.json({ success: false, error: 'Dòng đã upload — chỉ Phuong được sửa lại' }, { status: 403 });
     }
 
     const patch: Record<string, unknown> = {

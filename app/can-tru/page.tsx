@@ -29,7 +29,7 @@ export default function CanTruPage() {
       title="Cấn trừ / nghi bán nhầm mã"
       subtitle="OK = chọn cặp vào báo cáo cấn trừ (KT). Số kiểm kê thực tế upload MISA riêng. Sau OK xuất danh sách còn recheck."
     >
-      {({ enriched, store, session, sessionId, pin, userName }) => (
+      {({ enriched, store, session, sessionId, pin, userName, readOnly, accountingEditor, pinOptional }) => (
         <>
           <ToolNav current="/can-tru" />
           <CanTruBody
@@ -39,6 +39,8 @@ export default function CanTruPage() {
             sessionId={sessionId}
             pin={pin}
             userName={userName}
+            readOnly={readOnly || accountingEditor}
+            pinOptional={pinOptional}
           />
         </>
       )}
@@ -53,6 +55,8 @@ function CanTruBody({
   sessionId,
   pin,
   userName,
+  readOnly,
+  pinOptional,
 }: {
   enriched: EnrichedReportRow[];
   store: string;
@@ -60,6 +64,8 @@ function CanTruBody({
   sessionId: number | null;
   pin: string;
   userName: string;
+  readOnly: boolean;
+  pinOptional: boolean;
 }) {
   const [minScore, setMinScore] = useState(0.35);
   const [filter, setFilter] = useState('');
@@ -91,11 +97,12 @@ function CanTruBody({
 
   // Tải workspace đã lưu khi có báo cáo + PIN + session
   useEffect(() => {
-    if (!enriched.length || !store || !pin.trim() || !sessionId) return;
+    if (!enriched.length || !store || !sessionId) return;
+    if (!pinOptional && !pin.trim()) return;
     let cancelled = false;
     (async () => {
       try {
-        const qs = new URLSearchParams({ store, pin: pin.trim(), sessionId: String(sessionId) });
+        const qs = new URLSearchParams({ store, pin: pin.trim(), sessionId: String(sessionId), user: userName });
         const res = await fetch(`/api/offset-workspace?${qs}`);
         const json = await res.json();
         if (cancelled || !json.success || !json.exists) return;
@@ -120,7 +127,7 @@ function CanTruBody({
     return () => {
       cancelled = true;
     };
-  }, [enriched.length, store, pin, sessionId]);
+  }, [enriched.length, store, pin, sessionId, pinOptional, userName]);
 
   const acceptedOffsetValue = useMemo(() => {
     let v = 0;
@@ -499,7 +506,7 @@ function CanTruBody({
       </div>
 
       <div className="d-flex flex-wrap gap-2 mb-3 align-items-center">
-        <button className="btn btn-primary fw-bold" disabled={saving} onClick={saveWorkspace}>
+        <button className="btn btn-primary fw-bold" disabled={saving || readOnly} onClick={saveWorkspace}>
           {saving ? 'Đang lưu…' : '💾 Lưu DB'}
         </button>
         <button className="btn btn-success fw-bold" onClick={exportCanTruReport}>
@@ -508,7 +515,7 @@ function CanTruBody({
         <button className="btn btn-outline-danger fw-bold" onClick={exportRecheck}>
           Xuất còn recheck ({recheckAfterOffset.length})
         </button>
-        <button className="btn btn-warning fw-bold text-dark" disabled={saving} onClick={pushToKeToan}>
+        <button className="btn btn-warning fw-bold text-dark" disabled={saving || readOnly} onClick={pushToKeToan}>
           Gửi BC cấn trừ → KT
         </button>
         <a className="btn btn-outline-primary fw-bold" href="/misa-adjust">
@@ -646,6 +653,7 @@ function CanTruBody({
                   note={pairNotes[p.id] || ''}
                   onStatus={(s) => setStatus(p.id, s)}
                   onNote={(n) => setPairNotes((prev) => ({ ...prev, [p.id]: n }))}
+                  readOnly={readOnly}
                 />
               ))
             )}
@@ -700,6 +708,7 @@ function CanTruBody({
       <AuditTrailPanel
         store={store}
         pin={pin}
+        userName={userName}
         sessionId={sessionId}
         title="Nhật ký dấu vết (cấn trừ / sửa liên quan đợt)"
       />
@@ -713,12 +722,14 @@ function PairRow({
   note,
   onStatus,
   onNote,
+  readOnly = false,
 }: {
   pair: OffsetPair;
   status: PairStatus;
   note: string;
   onStatus: (s: PairStatus) => void;
   onNote: (n: string) => void;
+  readOnly?: boolean;
 }) {
   return (
     <tr className={status === 'accepted' ? 'table-success' : status === 'rejected' ? 'table-secondary' : ''}>
@@ -763,6 +774,7 @@ function PairRow({
             type="button"
             className={`btn ${status === 'accepted' ? 'btn-success' : 'btn-outline-success'}`}
             title="Đưa vào báo cáo cấn trừ (KT)"
+            disabled={readOnly}
             onClick={() => onStatus('accepted')}
           >
             OK
@@ -771,6 +783,7 @@ function PairRow({
             type="button"
             className={`btn ${status === 'suggested' ? 'btn-secondary' : 'btn-outline-secondary'}`}
             title="Chưa quyết"
+            disabled={readOnly}
             onClick={() => onStatus('suggested')}
           >
             ?
@@ -779,6 +792,7 @@ function PairRow({
             type="button"
             className={`btn ${status === 'rejected' ? 'btn-danger' : 'btn-outline-danger'}`}
             title="Loại khỏi BC cấn trừ"
+            disabled={readOnly}
             onClick={() => onStatus('rejected')}
           >
             ✕
@@ -788,6 +802,7 @@ function PairRow({
           className="form-control form-control-sm"
           placeholder="Ghi chú…"
           value={note}
+          disabled={readOnly}
           onChange={(e) => onNote(e.target.value)}
         />
       </td>

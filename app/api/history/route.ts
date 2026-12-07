@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { db, escapeLike, fail, isAdminName } from '@/lib/supabase';
+import { isFullAdminName } from '@/lib/adjust-auth';
 import { parseQty } from '@/lib/qty';
 import { parseSessionId, resolveSession } from '@/lib/session';
 import { actorRoleFromName, writeAudit } from '@/lib/audit';
@@ -112,8 +113,8 @@ export async function PUT(request: Request) {
     if (!Number.isInteger(id) || id < 1) {
       return NextResponse.json({ success: false, error: 'Dòng không hợp lệ' }, { status: 400 });
     }
-    if (!isAdminName(body.currentUser)) {
-      return NextResponse.json({ success: false, error: 'Chỉ Admin được sửa' }, { status: 403 });
+    if (!isFullAdminName(String(body.currentUser || ''))) {
+      return NextResponse.json({ success: false, error: 'Chỉ Phuong được sửa. Tên admin chỉ được xem.' }, { status: 403 });
     }
 
     const { data: existing, error: findErr } = await db()
@@ -231,8 +232,8 @@ export async function DELETE(request: Request) {
     if (!Number.isInteger(id) || id < 1) {
       return NextResponse.json({ success: false, error: 'Dòng không hợp lệ' }, { status: 400 });
     }
-    if (!isAdminName(params.get('currentUser'))) {
-      return NextResponse.json({ success: false, error: 'Chỉ Admin được xóa' }, { status: 403 });
+    if (!isFullAdminName(String(params.get('currentUser') || ''))) {
+      return NextResponse.json({ success: false, error: 'Chỉ Phuong được xóa. Tên admin chỉ được xem.' }, { status: 403 });
     }
 
     const { data: existing } = await db()

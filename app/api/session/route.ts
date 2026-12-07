@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { db, fail, getStoreId } from '@/lib/supabase';
 import { checkAdminAccess } from '@/lib/admin-auth';
+import { isViewerName } from '@/lib/adjust-auth';
 import { parseSessionId, resolveSession, sessionPayload } from '@/lib/session';
 import { applyCatalog, applyCloseStock, applyStock } from '@/lib/stock-import';
 import { mergeOutsideStockIntoSession } from '@/lib/outside-stock-sheet';
@@ -91,10 +92,18 @@ export async function POST(request: Request) {
     const body = (await request.json()) as Record<string, unknown>;
     const { action, store, pin, user, name, confirmStore } = body as Record<string, string | undefined>;
 
-    const auth = checkAdminAccess(request, pin);
-    if (!auth.ok) return NextResponse.json({ success: false, error: auth.error }, { status: auth.status });
-
     const by = String(user || '').trim() || 'admin';
+    const viewer = isViewerName(by);
+    if (viewer && action !== 'lookupStock') {
+      return NextResponse.json(
+        { success: false, error: 'Tên admin chỉ được xem, không mở đợt / sửa tồn / chốt số' },
+        { status: 403 }
+      );
+    }
+    if (!viewer) {
+      const auth = checkAdminAccess(request, pin);
+      if (!auth.ok) return NextResponse.json({ success: false, error: auth.error }, { status: auth.status });
+    }
 
     if (action === 'catalog') {
       const { catalog } = readImport(body);

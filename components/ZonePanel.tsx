@@ -20,6 +20,8 @@ type Props = {
   storeLabel: string;
   sessionId: number | null;
   isAdmin: boolean;
+  /** false = xem khu / in phiếu, không khóa. Mặc định theo isAdmin. */
+  canEdit?: boolean;
   userName: string;
   /** gợi ý vị trí từ localStorage / đang chọn */
   suggestedLocations?: string[];
@@ -28,7 +30,7 @@ type Props = {
 const fmt = (iso: string | null | undefined) =>
   iso ? new Date(iso).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour12: false }) : '—';
 
-export default function ZonePanel({ store, storeLabel, sessionId, isAdmin, userName, suggestedLocations = [] }: Props) {
+export default function ZonePanel({ store, storeLabel, sessionId, isAdmin, canEdit = isAdmin, userName, suggestedLocations = [] }: Props) {
   const [zones, setZones] = useState<Zone[]>([]);
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -58,7 +60,7 @@ export default function ZonePanel({ store, storeLabel, sessionId, isAdmin, userN
   };
 
   const runLock = async (location: string, action: 'lock' | 'unlock') => {
-    if (!isAdmin || busy) return;
+    if (!canEdit || busy) return;
     const pin = askPin();
     if (!pin) return;
     const label = location.trim() ? location : '(Không có vị trí)';
@@ -84,14 +86,15 @@ export default function ZonePanel({ store, storeLabel, sessionId, isAdmin, userN
 
   const exportSlip = async (location: string, mode: 'print' | 'excel') => {
     if (!isAdmin || busy) return;
-    const pin = askPin();
-    if (!pin) return;
+    const pin = canEdit ? askPin() : '';
+    if (canEdit && !pin) return;
     setBusy(true);
     try {
       const qs = new URLSearchParams({
         store,
         location,
-        pin,
+        pin: pin || '',
+        user: userName,
         ...(sessionId ? { sessionId: String(sessionId) } : {}),
       });
       const res = await fetch(`/api/zones/slip?${qs.toString()}`);
@@ -171,7 +174,7 @@ export default function ZonePanel({ store, storeLabel, sessionId, isAdmin, userN
                         📥 Excel
                       </button>
                     </div>
-                    {z.locked ? (
+                    {canEdit && (z.locked ? (
                       <button className="btn btn-warning btn-sm fw-bold" disabled={busy} onClick={() => runLock(z.location, 'unlock')}>
                         🔓 Mở khóa khu
                       </button>
@@ -179,7 +182,7 @@ export default function ZonePanel({ store, storeLabel, sessionId, isAdmin, userN
                       <button className="btn btn-danger btn-sm fw-bold" disabled={busy || z.countRows === 0} onClick={() => runLock(z.location, 'lock')}>
                         🔒 Khóa khu
                       </button>
-                    )}
+                    ))}
                   </div>
                 )}
               </div>
@@ -188,7 +191,7 @@ export default function ZonePanel({ store, storeLabel, sessionId, isAdmin, userN
         </div>
       )}
 
-      {isAdmin && (
+      {canEdit && (
         <div className="mt-3 pt-3 border-top">
           <div className="fw-bold small mb-2">Khóa thêm khu (theo tên vị trí đang dùng)</div>
           <div className="d-flex gap-2">

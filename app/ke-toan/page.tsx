@@ -53,7 +53,7 @@ export default function KeToanPage() {
       title="Kế toán xác nhận điều chỉnh"
       subtitle="Phân luồng: nháp → chờ KT → xác nhận → upload. Mọi thao tác ghi dấu vết."
     >
-      {({ store, pin, userName, sessionId, session, enriched }) => (
+      {({ store, pin, userName, sessionId, session, enriched, readOnly, pinOptional }) => (
         <>
           <ToolNav current="/ke-toan" />
           <KeToanBody
@@ -63,6 +63,8 @@ export default function KeToanPage() {
             sessionId={sessionId}
             session={session}
             hasReport={enriched.length > 0}
+            readOnly={readOnly}
+            pinOptional={pinOptional}
           />
         </>
       )}
@@ -77,6 +79,8 @@ function KeToanBody({
   sessionId,
   session,
   hasReport,
+  readOnly,
+  pinOptional,
 }: {
   store: string;
   pin: string;
@@ -84,6 +88,8 @@ function KeToanBody({
   sessionId: number | null;
   session: ExportSessionInfo | null;
   hasReport: boolean;
+  readOnly: boolean;
+  pinOptional: boolean;
 }) {
   const [rows, setRows] = useState<AdjustLine[]>([]);
   const [byStatus, setByStatus] = useState<Record<string, number>>({});
@@ -100,11 +106,12 @@ function KeToanBody({
   const ketoan = isKetoanName(userName) || admin;
 
   const load = useCallback(async () => {
-    if (!store || !pin.trim() || !sessionId) return;
+    if (!store || !sessionId) return;
+    if (!pinOptional && !pin.trim()) return;
     setBusy(true);
     setMsg('');
     try {
-      const qs = new URLSearchParams({ store, pin: pin.trim(), sessionId: String(sessionId) });
+      const qs = new URLSearchParams({ store, pin: pin.trim(), sessionId: String(sessionId), user: userName });
       if (statusFilter) qs.set('status', statusFilter);
       const res = await fetch(`/api/adjustments?${qs}`);
       const json = await res.json();
@@ -118,7 +125,7 @@ function KeToanBody({
       setRows([]);
     }
     setBusy(false);
-  }, [store, pin, sessionId, statusFilter]);
+  }, [store, pin, sessionId, statusFilter, pinOptional, userName]);
 
   useEffect(() => {
     if (hasReport || (store && pin && sessionId)) load();
@@ -154,7 +161,7 @@ function KeToanBody({
   const runAction = async (action: 'submit' | 'confirm' | 'reject' | 'upload') => {
     const ids = [...selected];
     if (!ids.length) return alert('Chọn ít nhất 1 dòng.');
-    if (!pin.trim()) return alert('Nhập PIN phía trên.');
+    if (!pinOptional && !pin.trim()) return alert('Nhập PIN phía trên.');
     if (action === 'reject' && !rejectNote.trim()) {
       return alert('Nhập lý do từ chối.');
     }
@@ -237,7 +244,7 @@ function KeToanBody({
   if (!allowed) {
     return (
       <div className="alert alert-warning fw-bold">
-        Trang dành cho Admin (Phuong) hoặc kế toán (tên đăng nhập chứa <code>ketoan</code>).
+        Trang dành cho Phuong, tên admin (chỉ xem) hoặc tài khoản <code>Ketoan</code>.
       </div>
     );
   }
@@ -270,16 +277,16 @@ function KeToanBody({
         )}
         {ketoan && (
           <>
-            <button className="btn btn-success fw-bold" disabled={busy} onClick={() => runAction('confirm')}>
+            <button className="btn btn-success fw-bold" disabled={busy || readOnly} onClick={() => runAction('confirm')}>
               Xác nhận
             </button>
-            <button className="btn btn-danger fw-bold" disabled={busy} onClick={() => runAction('reject')}>
+            <button className="btn btn-danger fw-bold" disabled={busy || readOnly} onClick={() => runAction('reject')}>
               Từ chối
             </button>
           </>
         )}
-        {admin && (
-          <button className="btn btn-info fw-bold" disabled={busy} onClick={() => runAction('upload')}>
+        {ketoan && (
+          <button className="btn btn-info fw-bold" disabled={busy || readOnly} onClick={() => runAction('upload')}>
             Đánh dấu đã upload
           </button>
         )}
@@ -377,7 +384,7 @@ function KeToanBody({
                     {r.note && <div className="text-danger">{r.note}</div>}
                   </td>
                   <td>
-                    {(admin || ketoan) && r.status !== 'da_upload' && (
+                    {!readOnly && (admin || ketoan) && r.status !== 'da_upload' && (
                       <button type="button" className="btn btn-sm btn-outline-primary" onClick={() => editQty(r)}>
                         Sửa SL
                       </button>
@@ -393,6 +400,7 @@ function KeToanBody({
       <AuditTrailPanel
         store={store}
         pin={pin}
+        userName={userName}
         sessionId={sessionId}
         refreshKey={auditKey}
         title="Nhật ký: ai sửa / ai xác nhận (toàn đợt)"

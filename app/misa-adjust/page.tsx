@@ -34,7 +34,7 @@ export default function MisaAdjustPage() {
       title="Xử lý lệch kho → xuất MISA"
       subtitle={`Nạp từ database đợt kiểm kê (hoặc dòng KT đã xác nhận), sửa mã/SL rồi xuất ≤ ${MISA_MAX_SKU_PER_FILE} SKU/file. Excel chỉ còn tuỳ chọn.`}
     >
-      {({ store, pin, userName, sessionId, session, enriched, raw, counts, catalogScope }) => (
+      {({ store, pin, userName, sessionId, session, enriched, raw, counts, catalogScope, readOnly, pinOptional }) => (
         <>
           <ToolNav current="/misa-adjust" />
           <MisaBody
@@ -47,6 +47,8 @@ export default function MisaAdjustPage() {
             counts={counts}
             catalogScope={catalogScope}
             hasDbData={enriched.length > 0 || counts.length > 0}
+            readOnly={readOnly}
+            pinOptional={pinOptional}
           />
         </>
       )}
@@ -64,6 +66,8 @@ function MisaBody({
   counts,
   catalogScope,
   hasDbData,
+  readOnly,
+  pinOptional,
 }: {
   store: string;
   pin: string;
@@ -74,6 +78,8 @@ function MisaBody({
   counts: ExportCountRow[];
   catalogScope: CatalogScope;
   hasDbData: boolean;
+  readOnly: boolean;
+  pinOptional: boolean;
 }) {
   const [storeLabel, setStoreLabel] = useState('');
   const [rows, setRows] = useState<AdjustRow[]>([]);
@@ -138,14 +144,14 @@ function MisaBody({
   };
 
   const loadFromKeToan = async () => {
-    if (!store || !pin.trim() || !sessionId) {
-      alert('Cần kho + PIN + đợt (tải báo cáo phía trên).');
+    if (!store || !sessionId || (!pinOptional && !pin.trim())) {
+      alert(pinOptional ? 'Cần kho + đợt (tải báo cáo phía trên).' : 'Cần kho + PIN + đợt (tải báo cáo phía trên).');
       return;
     }
     setBusy(true);
     setMsg('');
     try {
-      const qs = new URLSearchParams({ store, pin: pin.trim(), sessionId: String(sessionId) });
+      const qs = new URLSearchParams({ store, pin: pin.trim(), sessionId: String(sessionId), user: userName });
       const res = await fetch(`/api/adjustments?${qs}`);
       const json = await res.json();
       if (!json.success) throw new Error(json.error || 'Không tải adjust_lines');
@@ -324,7 +330,7 @@ function MisaBody({
             <span className="text-success">{parts.length}</span> file MISA
             <span className="text-muted fw-normal small"> · {userName}</span>
           </div>
-          <button className="btn btn-success fw-bold" disabled={busy || !included.length} onClick={exportMisa}>
+          <button className="btn btn-success fw-bold" disabled={busy || !included.length || readOnly} onClick={exportMisa}>
             {busy ? '⏳ Đang xuất…' : `📥 Xuất file MISA (${parts.length} file)`}
           </button>
         </div>
@@ -380,7 +386,7 @@ function MisaBody({
                           type="number"
                           className="form-control form-control-sm text-end fw-bold"
                           value={Number.isFinite(r.slThucTe) ? r.slThucTe : ''}
-                          disabled={r.excluded}
+                          disabled={r.excluded || readOnly}
                           onChange={(e) => {
                             const v = parseFloat(e.target.value);
                             updateRow(r.id, { slThucTe: Number.isFinite(v) ? v : 0 });
@@ -397,7 +403,7 @@ function MisaBody({
                           <button
                             type="button"
                             className="btn btn-outline-primary btn-sm fw-bold"
-                            disabled={r.excluded}
+                            disabled={r.excluded || readOnly}
                             onClick={() => openReplace(r)}
                           >
                             Đổi mã
@@ -405,6 +411,7 @@ function MisaBody({
                           <button
                             type="button"
                             className={`btn btn-sm fw-bold ${r.excluded ? 'btn-outline-success' : 'btn-outline-secondary'}`}
+                            disabled={readOnly}
                             onClick={() => updateRow(r.id, { excluded: !r.excluded })}
                           >
                             {r.excluded ? 'Khôi phục' : 'Bỏ khỏi xuất'}

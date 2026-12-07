@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { db, fail } from '@/lib/supabase';
 import { checkAdminAccess } from '@/lib/admin-auth';
+import { isViewerName } from '@/lib/adjust-auth';
 import { parseSessionId, resolveSession, sessionPayload } from '@/lib/session';
 
 export const dynamic = 'force-dynamic';
@@ -63,6 +64,9 @@ export async function POST(request: Request) {
     const location = typeof body.location === 'string' ? body.location : '';
     const user = String(body.user || '').trim() || 'admin';
 
+    if (isViewerName(user)) {
+      return NextResponse.json({ success: false, error: 'Tên admin chỉ được xem, không khóa/mở khu' }, { status: 403 });
+    }
     const auth = checkAdminAccess(request, body.pin);
     if (!auth.ok) return NextResponse.json({ success: false, error: auth.error }, { status: auth.status });
     if (!store) return NextResponse.json({ success: false, error: 'Thiếu tên kho' }, { status: 400 });

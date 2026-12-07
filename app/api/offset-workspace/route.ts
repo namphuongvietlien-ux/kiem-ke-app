@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { db, fail } from '@/lib/supabase';
-import { checkAdminAccess } from '@/lib/admin-auth';
+import { allowReadAccess, checkAdminAccess } from '@/lib/admin-auth';
+import { isViewerName } from '@/lib/adjust-auth';
 import { parseSessionId, resolveSession, sessionPayload } from '@/lib/session';
 import { actorRoleFromName, writeAudit } from '@/lib/audit';
 
@@ -15,7 +16,7 @@ export async function GET(request: Request) {
     const store = (params.get('store') || '').trim();
     if (!store) return NextResponse.json({ success: false, error: 'Thiếu kho' }, { status: 400 });
 
-    const auth = checkAdminAccess(request, params.get('pin'));
+    const auth = allowReadAccess(request, params.get('pin'), params.get('user'));
     if (!auth.ok) return NextResponse.json({ success: false, error: auth.error }, { status: auth.status });
 
     const session = await resolveSession(store, parseSessionId(params.get('sessionId')));
@@ -50,6 +51,9 @@ export async function PUT(request: Request) {
     const store = String(body.store || '').trim();
     if (!store) return NextResponse.json({ success: false, error: 'Thiếu kho' }, { status: 400 });
 
+    if (isViewerName(String(body.currentUser || ''))) {
+      return NextResponse.json({ success: false, error: 'Tên admin chỉ được xem, không lưu cấn trừ' }, { status: 403 });
+    }
     const auth = checkAdminAccess(request, body.pin);
     if (!auth.ok) return NextResponse.json({ success: false, error: auth.error }, { status: auth.status });
 

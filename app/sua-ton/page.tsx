@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import 'bootstrap/dist/css/bootstrap.min.css';
 import ToolNav from '@/components/ToolNav';
-import { isAdminActor } from '@/lib/adjust-auth';
+import { canViewAllName, isFullAdminName, isViewerName } from '@/lib/adjust-auth';
 import { STORE_LIST, canonicalStoreName, displayStoreName } from '@/lib/stores';
 
 type SessionOpt = { id: number; name: string; status: string; closedAt?: string | null };
@@ -37,7 +37,9 @@ export default function SuaTonPage() {
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
 
-  const admin = isAdminActor(userName);
+  const admin = isFullAdminName(userName);
+  const viewer = isViewerName(userName);
+  const canOpen = canViewAllName(userName);
 
   useEffect(() => {
     setUserName(localStorage.getItem('kiemke_username') || '');
@@ -79,15 +81,19 @@ export default function SuaTonPage() {
   const call = async (action: 'lookupStock' | 'correctStock') => {
     setErr('');
     setMsg('');
-    if (!admin) {
-      setErr('Chỉ Admin (Phuong) dùng được cửa này.');
+    if (!canOpen) {
+      setErr('Chỉ Phuong hoặc tên admin (chỉ xem) dùng được cửa này.');
+      return;
+    }
+    if (action === 'correctStock' && !admin) {
+      setErr('Tên admin chỉ được xem tồn, không cập nhật.');
       return;
     }
     if (!store || !sessionId) {
       setErr('Chọn kho và đợt kiểm kê.');
       return;
     }
-    if (!pin.trim()) {
+    if (!viewer && !pin.trim()) {
       setErr('Nhập PIN quản trị.');
       return;
     }
@@ -167,10 +173,13 @@ export default function SuaTonPage() {
         Không thay số đã đếm thực tế.
       </p>
 
-      {!admin && (
+      {!canOpen && (
         <div className="alert alert-warning">
-          Đăng nhập tên <strong>Phuong</strong> trên trang Kiểm kê, rồi mở lại trang này. API vẫn cần PIN.
+          Đăng nhập tên <strong>Phuong</strong> (sửa) hoặc <strong>admin</strong> (chỉ xem) trên trang Kiểm kê.
         </div>
+      )}
+      {viewer && (
+        <div className="alert alert-secondary">Tên admin: xem tồn từng mã, không ghi số mới.</div>
       )}
 
       <div className="card border-0 shadow-sm p-3 p-md-4 mb-3">
@@ -239,7 +248,7 @@ export default function SuaTonPage() {
         </div>
 
         <div className="mt-3 d-flex flex-wrap gap-2">
-          <button type="button" className="btn btn-outline-primary fw-bold" disabled={busy || !admin} onClick={() => call('lookupStock')}>
+          <button type="button" className="btn btn-outline-primary fw-bold" disabled={busy || !canOpen} onClick={() => call('lookupStock')}>
             Tra tồn hiện tại
           </button>
         </div>

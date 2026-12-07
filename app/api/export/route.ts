@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { db, fail } from '@/lib/supabase';
-import { checkAdminAccess } from '@/lib/admin-auth';
+import { allowReadAccess } from '@/lib/admin-auth';
 import { parseSessionId, resolveSession, sessionPayload } from '@/lib/session';
 import { summarizeRows, type ExportCountRow, type ExportReportRow } from '@/lib/export-report';
 import { loadWebProductMeta } from '@/lib/web-product-meta';
@@ -51,7 +51,7 @@ export async function GET(request: Request) {
     const store = params.get('store');
     if (!store) return NextResponse.json({ success: false, error: 'Thiếu tên cửa hàng' }, { status: 400 });
 
-    const auth = checkAdminAccess(request, params.get('pin'));
+    const auth = allowReadAccess(request, params.get('pin'), params.get('user'));
     if (!auth.ok) return NextResponse.json({ success: false, error: auth.error }, { status: auth.status });
 
     const session = await resolveSession(store, parseSessionId(params.get('sessionId')));

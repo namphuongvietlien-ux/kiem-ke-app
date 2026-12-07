@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
+import { isKetoanName, isViewerName } from '@/lib/adjust-auth';
 
 export type AuditItem = {
   id: number;
@@ -38,6 +39,7 @@ const ENTITY_LABEL: Record<string, string> = {
 type Props = {
   store: string;
   pin: string;
+  userName?: string;
   sessionId: number | null;
   entityType?: string;
   entityId?: string;
@@ -48,6 +50,7 @@ type Props = {
 export default function AuditTrailPanel({
   store,
   pin,
+  userName = '',
   sessionId,
   entityType,
   entityId,
@@ -59,11 +62,19 @@ export default function AuditTrailPanel({
   const [err, setErr] = useState('');
 
   const load = useCallback(async () => {
-    if (!store || !pin.trim() || !sessionId) return;
+    const pinOptional = isViewerName(userName) || isKetoanName(userName);
+    if (!store || !sessionId) return;
+    if (!pinOptional && !pin.trim()) return;
     setBusy(true);
     setErr('');
     try {
-      const qs = new URLSearchParams({ store, pin: pin.trim(), sessionId: String(sessionId), limit: '150' });
+      const qs = new URLSearchParams({
+        store,
+        pin: pin.trim(),
+        sessionId: String(sessionId),
+        limit: '150',
+        user: userName,
+      });
       if (entityType) qs.set('entityType', entityType);
       if (entityId) qs.set('entityId', entityId);
       const res = await fetch(`/api/audit?${qs}`);
@@ -75,7 +86,7 @@ export default function AuditTrailPanel({
       setRows([]);
     }
     setBusy(false);
-  }, [store, pin, sessionId, entityType, entityId]);
+  }, [store, pin, sessionId, entityType, entityId, userName]);
 
   useEffect(() => {
     load();

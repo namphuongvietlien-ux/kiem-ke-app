@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { db, fail } from '@/lib/supabase';
-import { checkAdminAccess } from '@/lib/admin-auth';
+import { allowReadAccess } from '@/lib/admin-auth';
 import { parseSessionId, resolveSession, sessionPayload } from '@/lib/session';
 
 export const dynamic = 'force-dynamic';
@@ -25,7 +25,7 @@ export async function GET(request: Request) {
     const params = new URL(request.url).searchParams;
     const store = (params.get('store') || '').trim();
     if (!store) return NextResponse.json({ success: false, error: 'Thiếu kho' }, { status: 400 });
-    const auth = checkAdminAccess(request, params.get('pin'));
+    const auth = allowReadAccess(request, params.get('pin'), params.get('user'));
     if (!auth.ok) return NextResponse.json({ success: false, error: auth.error }, { status: auth.status });
 
     const session = await resolveSession(store, parseSessionId(params.get('sessionId')));
