@@ -291,7 +291,7 @@ function MisaBody({
         </div>
         {!hasDbData && (
           <div className="small text-muted mb-2">
-            Chọn kho + PIN phía trên rồi <strong>Tải báo cáo</strong>, sau đó bấm «Tải lệch từ DB đợt».
+            Chọn kho và đợt. Báo cáo tự tải với tài khoản admin / Ketoan, rồi bấm «Tải lệch từ DB đợt».
           </div>
         )}
         <div className="row g-2">

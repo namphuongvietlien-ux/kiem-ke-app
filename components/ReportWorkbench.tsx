@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { STORE_LIST, canonicalStoreName, displayStoreName } from '@/lib/stores';
 import type { ExportCountRow, ExportReportRow, ExportSessionInfo, ExportSummary } from '@/lib/export-report';
 import {
@@ -138,7 +138,7 @@ export default function ReportWorkbench({ title, subtitle, children }: Props) {
   const metaCount = enriched.filter((r) => r.nhom && r.nhom !== 'Chưa phân nhóm').length;
   const priceCount = enriched.filter((r) => r.giaVon != null).length;
 
-  const loadReport = async () => {
+  const loadReport = useCallback(async () => {
     if (!store) return alert('Chọn kho');
     if (!pinOptional && !pin.trim()) return alert('Nhập PIN quản trị');
     setBusy(true);
@@ -173,7 +173,12 @@ export default function ReportWorkbench({ title, subtitle, children }: Props) {
       setMetaStats(null);
     }
     setBusy(false);
-  };
+  }, [store, pin, pinOptional, userName, sessionId]);
+
+  useEffect(() => {
+    if (!pinOptional || !store || !sessionId || !userName) return;
+    void loadReport();
+  }, [pinOptional, store, sessionId, userName, loadReport]);
 
   const onMetaFile = async (file: File | null) => {
     if (!file) return;
@@ -249,6 +254,7 @@ export default function ReportWorkbench({ title, subtitle, children }: Props) {
               ))}
             </select>
           </div>
+          {!pinOptional && (
           <div className="col-md-2">
             <label className="form-label fw-bold small mb-1">PIN</label>
             <input
@@ -259,6 +265,7 @@ export default function ReportWorkbench({ title, subtitle, children }: Props) {
               placeholder="PIN admin"
             />
           </div>
+          )}
           <div className="col-md-2">
             <button className="btn btn-primary w-100 fw-bold" disabled={busy} onClick={loadReport}>
               {busy ? 'Đang tải…' : 'Tải báo cáo'}

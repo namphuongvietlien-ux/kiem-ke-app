@@ -932,12 +932,27 @@ export default function Home() {
           </div>
         )}
 
-        {isKetoan && step > 0 && (
+        {(canViewAll || isKetoan) && step > 0 && (
           <div className="d-flex flex-wrap gap-2 mb-3">
-            <a className="btn btn-info fw-bold text-dark" href="/ke-toan">Kế toán xác nhận</a>
-            <a className="btn btn-outline-primary fw-bold" href="/misa-adjust">Xuất MISA</a>
-            <a className="btn btn-outline-secondary fw-bold" href="/can-tru">Xem cấn trừ</a>
-            <a className="btn btn-outline-secondary fw-bold" href="/phan-tich">Phân tích</a>
+            {canViewAll && (
+              <button
+                type="button"
+                className="btn btn-outline-primary fw-bold"
+                disabled={isExporting || !store}
+                onClick={() => {
+                  if (viewSessionId) handleExportReport(viewSessionId);
+                  else if (sessionCurrent) handleExportReport(null);
+                  else if (sessionPast[0]) handleExportReport(sessionPast[0].id);
+                  else alert('Chưa có đợt kiểm kê để xuất báo cáo.');
+                }}
+              >
+                {isExporting ? 'Đang xuất…' : 'Excel chênh lệch'}
+              </button>
+            )}
+            <a className="btn btn-outline-info fw-bold" href="/phan-tich">Phân tích</a>
+            <a className="btn btn-outline-warning fw-bold text-dark" href="/can-tru">Cấn trừ</a>
+            <a className="btn btn-info fw-bold text-dark" href="/ke-toan">Kế toán</a>
+            <a className="btn btn-outline-success fw-bold" href="/misa-adjust">MISA</a>
           </div>
         )}
 
