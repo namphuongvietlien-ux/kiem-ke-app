@@ -120,7 +120,7 @@ Cách tính:
 - `sl_thuc_te` / `chenh_lech` chỉ có khi **đã kiểm**; hàng chưa kiểm → trạng thái `Chưa kiểm`, không tính vào tổng chênh lệch.
 - Trạng thái: `Khớp` | `Dư hàng` | `Thiếu hàng` | `Chưa kiểm` | `Ngoài danh mục`.
 - Cột thêm: `da_kiem`, `ngoai_danh_muc`, `so_lan_dem`, `so_nguoi_dem`, `ghi_chu`, `ton_luc_chot`, `chenh_lech_so_voi_chot`, `can_dem_lai` (ngưỡng ≥10 hoặc ≥20% tồn).
-- Sheet Excel: TongHop, ChenhLech, ChuaKiem, NgoaiDanhMuc, CanDemLai, ChiTietLuotDem, ThongTinDot.
+- Sheet Excel: TongHop, DaKiem, ChenhLech, ChuaKiem, NgoaiDanhMuc, CanDemLai, ChiTietLuotDem, ThongTinDot.
 
 ## 6. Đơn vị tính
 
@@ -167,12 +167,13 @@ Quy tắc kèm theo:
 
 ### 8.2 File Excel nhiều sheet
 1. **TongHop**: số mã, số mã đã kiểm và %, số Khớp / Dư / Thiếu / Chưa kiểm / Ngoài danh mục, tổng dư, tổng thiếu.
-2. **ChenhLech**: chỉ hàng đã kiểm mà lệch.
-3. **ChuaKiem**.
-4. **NgoaiDanhMuc**.
-5. **ChiTietLuotDem**: thời gian, vị trí, người đếm, số lượng, hàng ngoài danh mục (đọc từ `counts`, phân trang).
-6. **ThongTinDot**: giữ như hiện tại.
-7. **CanDemLai**: hàng lệch vượt ngưỡng (xem 8.5).
+2. **DaKiem**: mọi mã đã kiểm trong danh mục (gồm **Khớp**, Dư, Thiếu) — kết quả kiểm kê đầy đủ theo SKU.
+3. **ChenhLech**: chỉ hàng đã kiểm mà lệch (không gồm Khớp) — dùng cho xử lý lệch.
+4. **ChuaKiem**.
+5. **NgoaiDanhMuc**.
+6. **ChiTietLuotDem**: thời gian, vị trí, người đếm, số lượng, hàng ngoài danh mục (đọc từ `counts`, phân trang).
+7. **ThongTinDot**: giữ như hiện tại.
+8. **CanDemLai**: hàng lệch vượt ngưỡng (xem 8.5).
 
 ### 8.3 Đơn vị tính
 - `scan_lookup` luôn trả `altUnits` (Hộp/Thùng…) từ `product_barcodes` nếu mã hàng có ĐVT phụ — kể cả khi vừa quét mã đơn vị nhỏ.
