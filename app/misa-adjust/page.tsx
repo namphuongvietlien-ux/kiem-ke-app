@@ -8,13 +8,17 @@ import ToolNav from '@/components/ToolNav';
 import {
   AdjustRow,
   MISA_MAX_SKU_PER_FILE,
+  applyCurrentStockToRows,
+  buildCurrentStockMap,
   buildMisaWorkbook,
   chunkRows,
+  lockInventoryVariance,
   misaFileName,
   parseDiffWorkbook,
   rowsFromAdjustLines,
   rowsFromExportData,
 } from '@/lib/misa-kiem-ke';
+import { parseStockFile } from '@/lib/import-excel';
 import { displayStoreName } from '@/lib/stores';
 import type { ExportCountRow, ExportReportRow, ExportSessionInfo } from '@/lib/export-report';
 import type { CatalogScope } from '@/lib/catalog-filter';
@@ -32,7 +36,7 @@ export default function MisaAdjustPage() {
   return (
     <ReportWorkbench
       title="Xử lý lệch kho → xuất MISA"
-      subtitle={`Nạp từ database đợt kiểm kê (hoặc dòng KT đã xác nhận), sửa mã/SL rồi xuất ≤ ${MISA_MAX_SKU_PER_FILE} SKU/file. Excel chỉ còn tuỳ chọn.`}
+      subtitle={`Nạp lệch kiểm kê → upload tồn hiện tại đúng kho → xuất ≤ ${MISA_MAX_SKU_PER_FILE} SKU/file (SL = tồn hiện tại + chênh lệch KK).`}
     >
       {({ store, pin, userName, sessionId, session, enriched, raw, counts, catalogScope, readOnly, pinOptional }) => (
         <>
@@ -89,12 +93,18 @@ function MisaBody({
   const [msg, setMsg] = useState('');
   const [onlyDiff, setOnlyDiff] = useState(true);
 
+  const [stockFileName, setStockFileName] = useState('');
+  const [stockMeta, setStockMeta] = useState<{ sku: number; totalQty: number; period: string } | null>(null);
+  const [stockApplied, setStockApplied] = useState(false);
+  const [stockError, setStockError] = useState('');
+
   const [editId, setEditId] = useState<string | null>(null);
   const [searchQ, setSearchQ] = useState('');
   const [searchHits, setSearchHits] = useState<SearchHit[]>([]);
   const [searching, setSearching] = useState(false);
   const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const searchSeq = useRef(0);
+  const stockInputRef = useRef<HTMLInputElement>(null);
 
   const label = storeLabel || displayStoreName(store) || session?.name || 'KiemKe';
 
@@ -113,10 +123,19 @@ function MisaBody({
   const included = useMemo(() => rows.filter((r) => !r.excluded), [rows]);
   const parts = useMemo(() => chunkRows(included, MISA_MAX_SKU_PER_FILE), [included]);
 
+  const clearCurrentStock = () => {
+    setStockFileName('');
+    setStockMeta(null);
+    setStockApplied(false);
+    setStockError('');
+    if (stockInputRef.current) stockInputRef.current.value = '';
+  };
+
   const applyParsed = (parsed: AdjustRow[], w: string[], sourceMsg: string) => {
-    setRows(parsed);
+    setRows(lockInventoryVariance(parsed));
     setWarnings(w);
     setMsg(sourceMsg);
+    clearCurrentStock();
     if (!storeLabel && store) setStoreLabel(displayStoreName(store));
   };
 
@@ -134,7 +153,7 @@ function MisaBody({
       applyParsed(
         parsed,
         [...w, `Phạm vi DM: ${CATALOG_SCOPE_LABEL[catalogScope]}`],
-        `Đã nạp ${parsed.length} mã từ DB đợt «${session?.name || ''}» (${CATALOG_SCOPE_LABEL[catalogScope]}).`
+        `Đã nạp ${parsed.length} mã từ DB đợt «${session?.name || ''}» (${CATALOG_SCOPE_LABEL[catalogScope]}). Tiếp theo: upload tồn hiện tại.`
       );
     } catch (e) {
       console.error(e);
@@ -156,26 +175,71 @@ function MisaBody({
       const json = await res.json();
       if (!json.success) throw new Error(json.error || 'Không tải adjust_lines');
       const { rows: parsed, warnings: w } = rowsFromAdjustLines(json.data || []);
-      applyParsed(parsed, w, `Đã nạp ${parsed.length} mã từ dòng kế toán đã xác nhận.`);
+      applyParsed(parsed, w, `Đã nạp ${parsed.length} mã từ dòng kế toán đã xác nhận. Tiếp theo: upload tồn hiện tại.`);
     } catch (e: any) {
       alert(e?.message || 'Lỗi tải KT');
     }
     setBusy(false);
   };
 
-  const onPickFile = async (file: File | null) => {
+  const onPickDiffFile = async (file: File | null) => {
     if (!file) return;
     setBusy(true);
     setMsg('');
     try {
       const buf = await file.arrayBuffer();
       const { rows: parsed, warnings: w } = parseDiffWorkbook(buf);
-      applyParsed(parsed, w, `Đã nạp ${parsed.length} mã từ file ${file.name} (Excel).`);
+      applyParsed(parsed, w, `Đã nạp ${parsed.length} mã từ file ${file.name} (Excel lệch). Tiếp theo: upload tồn hiện tại.`);
       const base = file.name.replace(/\.xlsx?$/i, '');
       if (base) setStoreLabel(base.slice(0, 40));
     } catch (e) {
       console.error(e);
       alert('Không đọc được file Excel.');
+    }
+    setBusy(false);
+  };
+
+  const onPickCurrentStock = async (file: File | null) => {
+    if (!file) return;
+    if (!store) {
+      alert('Chọn kho phía trên trước khi nạp tồn hiện tại.');
+      return;
+    }
+    if (!rows.length) {
+      alert('Hãy nạp lệch kiểm kê (DB / KT / Excel) trước, rồi mới upload tồn hiện tại.');
+      return;
+    }
+    setBusy(true);
+    setStockError('');
+    setMsg('');
+    try {
+      const buf = await file.arrayBuffer();
+      const parsed = await parseStockFile(buf, store);
+      if (!parsed.rows.length) {
+        throw new Error(`File không có dòng tồn của kho ${displayStoreName(store)}. Kiểm tra đúng chi nhánh.`);
+      }
+      const map = buildCurrentStockMap(parsed.rows);
+      const { rows: next, matched, missing } = applyCurrentStockToRows(rows, map);
+      setRows(next);
+      setStockFileName(file.name);
+      setStockMeta({
+        sku: parsed.rows.length,
+        totalQty: parsed.totalQty,
+        period: parsed.period || '',
+      });
+      setStockApplied(true);
+      setWarnings((prev) => [
+        ...prev.filter((w) => !w.startsWith('Tồn hiện tại:')),
+        `Tồn hiện tại: ${parsed.rows.length} mã kho ${displayStoreName(store)} · khớp ${matched} / thiếu trong file ${missing} (thiếu = coi tồn HT = 0).`,
+      ]);
+      setMsg(
+        `Đã gắn tồn hiện tại từ «${file.name}». SL xuất MISA = tồn HT + chênh lệch kiểm kê. Có thể xuất ≤ ${MISA_MAX_SKU_PER_FILE} SKU/file.`
+      );
+    } catch (e: any) {
+      console.error(e);
+      clearCurrentStock();
+      setStockError(e?.message || 'Không đọc được file tồn kho.');
+      alert(e?.message || 'Không đọc được file tồn kho.');
     }
     setBusy(false);
   };
@@ -231,6 +295,13 @@ function MisaBody({
       alert('Không có dòng nào để xuất.');
       return;
     }
+    if (!stockApplied) {
+      alert(
+        'Bắt buộc upload file tồn kho hiện tại (TỔNG HỢP TỒN KHO) đúng chi nhánh trước khi xuất MISA.\n\n' +
+          'SL xuất = tồn hiện tại + chênh lệch kiểm kê — tránh lệch vì bán hàng trong lúc đợt còn mở.'
+      );
+      return;
+    }
     const invalid = included.filter((r) => !r.maHang.trim() || !r.dvt.trim() || !Number.isFinite(r.slThucTe));
     if (invalid.length) {
       alert(`Có ${invalid.length} dòng thiếu Mã hàng / ĐVT / Số lượng.`);
@@ -247,7 +318,7 @@ function MisaBody({
         XLSX.writeFile(wb, misaFileName(label, i + 1, chunks.length));
         if (i < chunks.length - 1) await new Promise((r) => setTimeout(r, 400));
       }
-      setMsg(`Đã xuất ${chunks.length} file MISA, tổng ${included.length} mã.`);
+      setMsg(`Đã xuất ${chunks.length} file MISA, tổng ${included.length} mã (đã gắn tồn hiện tại).`);
     } catch (e) {
       console.error(e);
       alert('Lỗi khi xuất file MISA.');
@@ -255,10 +326,13 @@ function MisaBody({
     setBusy(false);
   };
 
+  const fmt = (n: number | null | undefined) =>
+    n == null || !Number.isFinite(n) ? '—' : Number(n).toLocaleString('vi-VN', { maximumFractionDigits: 3 });
+
   return (
     <>
       <div className="card p-3 p-md-4 shadow border-0 rounded-4 mb-3">
-        <div className="fw-bold mb-2">Nguồn dữ liệu</div>
+        <div className="fw-bold mb-2">1) Nguồn lệch kiểm kê</div>
         <div className="d-flex flex-wrap gap-2 mb-3">
           <button className="btn btn-primary fw-bold" disabled={busy || !hasDbData} onClick={loadFromDbReport}>
             Tải lệch từ DB đợt
@@ -267,13 +341,13 @@ function MisaBody({
             Tải dòng KT đã xác nhận
           </button>
           <label className="btn btn-outline-secondary fw-bold mb-0">
-            Excel (tuỳ chọn)
+            Excel lệch (tuỳ chọn)
             <input
               type="file"
               accept=".xlsx,.xls"
               className="d-none"
               disabled={busy}
-              onChange={(e) => onPickFile(e.target.files?.[0] || null)}
+              onChange={(e) => onPickDiffFile(e.target.files?.[0] || null)}
             />
           </label>
           <div className="form-check align-self-center ms-1">
@@ -294,7 +368,47 @@ function MisaBody({
             Chọn kho và đợt. Báo cáo tự tải với tài khoản admin / Ketoan, rồi bấm «Tải lệch từ DB đợt».
           </div>
         )}
-        <div className="row g-2">
+
+        <hr className="my-3" />
+
+        <div className="fw-bold mb-2">2) Tồn kho hiện tại (bắt buộc trước khi xuất)</div>
+        <p className="small text-muted mb-2">
+          Upload file <strong>TỔNG HỢP TỒN KHO</strong> đúng kho đang chọn. Hệ thống tính{' '}
+          <code>SL xuất MISA = tồn hiện tại + (thực tế kiểm − tồn lúc mở đợt)</code> để bù bán hàng trong lúc đợt còn mở.
+        </p>
+        <div className="d-flex flex-wrap gap-2 align-items-center mb-2">
+          <label className={`btn fw-bold mb-0 ${stockApplied ? 'btn-success' : 'btn-danger'}`}>
+            {stockApplied ? 'Đã gắn tồn hiện tại — chọn lại' : 'Upload tồn hiện tại *'}
+            <input
+              ref={stockInputRef}
+              type="file"
+              accept=".xlsx,.xls"
+              className="d-none"
+              disabled={busy || readOnly || !rows.length}
+              onChange={(e) => onPickCurrentStock(e.target.files?.[0] || null)}
+            />
+          </label>
+          {stockApplied && (
+            <button type="button" className="btn btn-outline-secondary btn-sm fw-bold" disabled={busy} onClick={clearCurrentStock}>
+              Bỏ tồn hiện tại
+            </button>
+          )}
+          {!rows.length && <span className="small text-muted">Nạp lệch ở bước 1 trước.</span>}
+        </div>
+        {stockMeta && (
+          <div className="small text-success fw-bold">
+            ✅ {stockFileName} · {stockMeta.sku} mã · tổng SL {fmt(stockMeta.totalQty)}
+            {stockMeta.period ? ` · ${stockMeta.period}` : ''} · kho {displayStoreName(store)}
+          </div>
+        )}
+        {stockError && <div className="small text-danger fw-bold mt-1">❌ {stockError}</div>}
+        {!stockApplied && rows.length > 0 && (
+          <div className="alert alert-warning py-2 mt-2 mb-0 small fw-bold">
+            Chưa gắn tồn hiện tại — nút xuất MISA sẽ bị chặn.
+          </div>
+        )}
+
+        <div className="row g-2 mt-3">
           <div className="col-md-4">
             <label className="form-label fw-bold small mb-1">Nhãn file xuất</label>
             <input className="form-control" value={label} onChange={(e) => setStoreLabel(e.target.value)} />
@@ -329,8 +443,17 @@ function MisaBody({
             {' · '}
             <span className="text-success">{parts.length}</span> file MISA
             <span className="text-muted fw-normal small"> · {userName}</span>
+            {stockApplied ? (
+              <span className="badge bg-success ms-2">Đã gắn tồn HT</span>
+            ) : (
+              <span className="badge bg-warning text-dark ms-2">Chưa tồn HT</span>
+            )}
           </div>
-          <button className="btn btn-success fw-bold" disabled={busy || !included.length || readOnly} onClick={exportMisa}>
+          <button
+            className="btn btn-success fw-bold"
+            disabled={busy || !included.length || readOnly || !stockApplied}
+            onClick={exportMisa}
+          >
             {busy ? '⏳ Đang xuất…' : `📥 Xuất file MISA (${parts.length} file)`}
           </button>
         </div>
@@ -343,9 +466,9 @@ function MisaBody({
                 <th>Mã hàng</th>
                 <th>Tên</th>
                 <th>ĐVT</th>
-                <th className="text-end">Hệ thống</th>
-                <th className="text-end">Thực tế</th>
-                <th className="text-end">Chênh</th>
+                <th className="text-end">Chênh KK</th>
+                <th className="text-end">Tồn HT</th>
+                <th className="text-end">SL xuất MISA</th>
                 <th>Người đếm</th>
                 <th>Vị trí</th>
                 <th style={{ width: 160 }}></th>
@@ -355,12 +478,15 @@ function MisaBody({
               {visible.length === 0 ? (
                 <tr>
                   <td colSpan={10} className="text-center text-muted py-5">
-                    Chưa có dữ liệu — tải từ DB đợt / KT đã xác nhận (hoặc Excel).
+                    Chưa có dữ liệu — tải lệch từ DB đợt / KT đã xác nhận (hoặc Excel), rồi upload tồn hiện tại.
                   </td>
                 </tr>
               ) : (
                 visible.map((r, idx) => {
-                  const chenh = r.slThucTe - r.slHeThong;
+                  const chenh =
+                    r.chenhLechKiemKe != null && Number.isFinite(r.chenhLechKiemKe)
+                      ? Number(r.chenhLechKiemKe)
+                      : r.slThucTe - r.slHeThong;
                   const replaced = r.maHang !== r.originalMaHang;
                   return (
                     <tr key={r.id} className={r.excluded ? 'table-secondary opacity-50' : ''}>
@@ -380,7 +506,10 @@ function MisaBody({
                         </div>
                       </td>
                       <td>{r.dvt}</td>
-                      <td className="text-end">{r.slHeThong}</td>
+                      <td className={`text-end fw-bold ${chenh > 0 ? 'text-success' : chenh < 0 ? 'text-danger' : ''}`}>
+                        {fmt(chenh)}
+                      </td>
+                      <td className="text-end">{stockApplied ? fmt(r.tonHienTai) : '—'}</td>
                       <td className="text-end" style={{ minWidth: 100 }}>
                         <input
                           type="number"
@@ -392,9 +521,6 @@ function MisaBody({
                             updateRow(r.id, { slThucTe: Number.isFinite(v) ? v : 0 });
                           }}
                         />
-                      </td>
-                      <td className={`text-end fw-bold ${chenh > 0 ? 'text-success' : chenh < 0 ? 'text-danger' : ''}`}>
-                        {Number.isFinite(chenh) ? chenh : '—'}
                       </td>
                       <td className="small">{r.userName || '—'}</td>
                       <td className="small">{r.location || '—'}</td>
@@ -429,7 +555,7 @@ function MisaBody({
 
       <div className="small text-muted mb-4">
         Mẫu xuất theo <code>nhap_khau_phieu_kiem_ke_kho</code>. Có mã hàng thì để trống mã vạch. Tối đa{' '}
-        {MISA_MAX_SKU_PER_FILE} SKU/file.
+        {MISA_MAX_SKU_PER_FILE} SKU/file. Cột «Số lượng tồn thực tế» = tồn HT + chênh lệch kiểm kê.
       </div>
 
       {editId && (
@@ -445,7 +571,7 @@ function MisaBody({
           >
             <h5 className="fw-bold text-primary mb-2">Chọn mã thay thế</h5>
             <p className="small text-muted mb-3">
-              Số lượng thực tế, người đếm, vị trí giữ nguyên. Chỉ đổi mã / tên / ĐVT theo danh mục.
+              Số lượng xuất, người đếm, vị trí giữ nguyên. Chỉ đổi mã / tên / ĐVT theo danh mục.
             </p>
             <input
               className="form-control form-control-lg mb-2"
