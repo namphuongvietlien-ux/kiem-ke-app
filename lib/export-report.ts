@@ -139,6 +139,13 @@ export function buildReportWorkbook(opts: {
 
   const mapRow = (r: ExportReportRow) => ({ ...r });
 
+  // Tất cả mã đã kiểm trong danh mục (gồm Khớp / Dư / Thiếu) — kết quả kiểm kê đầy đủ.
+  XLSX.utils.book_append_sheet(
+    workbook,
+    sheetFromObjects(rows.filter((r) => r.daKiem && !r.ngoaiDanhMuc).map(mapRow), REPORT_COLS),
+    'DaKiem'
+  );
+  // Chỉ mã lệch (không gồm Khớp) — giữ cho xử lý lệch / MISA / cấn trừ.
   XLSX.utils.book_append_sheet(
     workbook,
     sheetFromObjects(rows.filter((r) => r.daKiem && !r.ngoaiDanhMuc && r.trangThai !== 'Khớp').map(mapRow), REPORT_COLS),
