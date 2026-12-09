@@ -105,8 +105,9 @@ Dùng khi kiểm cuốn chiếu theo khu (Q7) trong lúc vẫn bán hàng.
 ### 4.7 Sửa tồn phần mềm 1 mã (cửa admin — sai ĐVT / tồn ảo)
 Khi kiểm kê phát hiện trước đó **chuyển nhầm đơn vị tính** (hoặc lỗi nhập) làm `stock.qty` tăng đột biến: sửa **một lần** ảnh chụp tồn của đợt để **mọi báo cáo** cùng đúng.
 
-- UI: `/sua-ton` (Phuong + PIN). API: `POST /api/session` `lookupStock` | `correctStock`.
+- UI: `/sua-ton` (Phuong + PIN). API: `POST /api/session` `lookupStock` | `correctStock` | `undoCorrectStock`.
 - RPC: `kiemke.correct_stock_qty` cập nhật `stock.qty` của `(session_id, ma_hang)`, đồng bộ `counts.sys_qty` (trong DM) để lịch sử/`diff` khớp, ghi `audit_log` (`entity_type=stock`, `action=correct_stock`). Bắt buộc ghi chú ≥ 5 ký tự.
+- **Lịch sử / sửa lại / hoàn tác:** bảng nhật ký trên `/sua-ton` (lọc `entity_type=stock`). **Sửa lại** = nạp mã + số hiện tại vào form rồi gọi `correctStock` mới. **Hoàn tác** = `kiemke.undo_correct_stock(audit_id)` khôi phục `stock.qty` (+ `counts.sys_qty`) về `before_data.qty` của lần `correct_stock`, ghi `undo_correct_stock` (có `revertsAuditId`). Chỉ hoàn tác lần sửa **mới nhất** của mỗi mã; từ chối nếu tồn hiện tại ≠ số sau lần sửa, hoặc đã có undo. **Không** đổi `count_qty`.
 - **Không** đổi `count_qty` (số thực tế đã đếm). Chênh lệch báo cáo = thực tế − tồn phần mềm mới.
 - Nguồn chung: `kiemke.report` đọc `stock.qty` → xuất Excel, `/phan-tich`, `/can-tru`, `/misa-adjust` (từ DB) đều thấy số mới sau khi tải lại. Dòng `adjust_lines` đã tạo trước đó **không** tự đổi — cần gửi lại nếu cần.
 - **Ngoại lệ mục 3.1:** đợt đã chốt vẫn sửa được qua RPC (cờ giao dịch `kiemke.correct_stock`); không tắt trigger toàn cục. Chỉ dùng khi đã chốt mà còn phải chỉnh tồn phần mềm cho báo cáo.
@@ -207,7 +208,7 @@ Quy tắc kèm theo:
 - `kiemke.audit_log`: mọi sửa lịch sử đếm (`counts`), lưu workspace cấn trừ, tạo/sửa/xác nhận/từ chối/upload dòng điều chỉnh, **sửa tồn phần mềm 1 mã** (`stock` / `correct_stock`) — ghi `actor`, `actor_role`, before/after. API `/api/audit`. Hiển thị trên `/ke-toan` (và có thể gắn trang khác).
 - `/misa-adjust`: nạp lệch từ **DB đợt** / **KT đã xác nhận** (Excel lệch tuỳ chọn) → **bắt buộc** upload file **TỔNG HỢP TỒN KHO hiện tại** đúng kho đang chọn → `SL xuất MISA = tồn hiện tại + chênh lệch kiểm kê` (chênh = thực tế đếm − tồn lúc mở đợt), để bù bán hàng trong lúc đợt còn mở. Xuất ≤ 200 SKU/file. Không gắn tồn HT thì chặn xuất.
 - `/misa-transfer` (**đường riêng**, không thay MISA): cùng nguồn lệch → upload **TỔNG HỢP TỒN KHO** lấy tồn **CN + Q7** → tính lệnh điều chuyển tạm với hub `KHODDKD0007` (Q7). Chênh dương (thực tế > sổ) → Q7→CN (cap tồn Q7); chênh âm → CN→Q7 (cap tồn CN). Cột «Kết quả / còn lại» = phần |chênh| chưa chuyển được. Xuất mẫu `nhap_khau_phieu_lenh_dieu_chuyen` (≤ 200 SKU/file, tách xuất = `Kho (*)`), 2 nút xuất theo chiều. Không chọn đợt Q7 làm CN.
-- `/sua-ton`: cửa admin sửa `stock.qty` 1 mã (mục 4.7) khi sai ĐVT làm tồn phần mềm ảo — một lần cho mọi báo cáo.
+- `/sua-ton`: cửa admin sửa `stock.qty` 1 mã (mục 4.7) khi sai ĐVT làm tồn phần mềm ảo — một lần cho mọi báo cáo. Hiển thị lịch sử `correct_stock` / `undo_correct_stock`; Phuong sửa lại hoặc hoàn tác (khôi phục tồn). `/ke-toan`: Phuong xóa dòng `adjust_lines` (không đụng tồn).
 
 ## 9. Việc phải làm mỗi khi thay đổi (quy trình)
 

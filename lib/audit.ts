@@ -9,7 +9,8 @@ export type AuditAction =
   | 'reject'
   | 'upload'
   | 'save_workspace'
-  | 'correct_stock';
+  | 'correct_stock'
+  | 'undo_correct_stock';
 
 export type AuditEntity = 'count' | 'offset_workspace' | 'adjust_line' | 'stock';
 

@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import 'bootstrap/dist/css/bootstrap.min.css';
 import ToolNav from '@/components/ToolNav';
+import AuditTrailPanel, { type AuditItem } from '@/components/AuditTrailPanel';
 import { canViewAllName, isFullAdminName, isViewerName } from '@/lib/adjust-auth';
 import { STORE_LIST, canonicalStoreName, displayStoreName } from '@/lib/stores';
 
@@ -36,6 +37,7 @@ export default function SuaTonPage() {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
+  const [auditKey, setAuditKey] = useState(0);
 
   const admin = isFullAdminName(userName);
   const viewer = isViewerName(userName);
@@ -154,6 +156,7 @@ export default function SuaTonPage() {
             `(đồng bộ ${c.countsSynced ?? 0} dòng đếm). Tải lại báo cáo trên Phân tích / Cấn trừ / MISA.`
         );
         setNote('');
+        setAuditKey((k) => k + 1);
       }
     } catch (e) {
       console.error(e);
@@ -163,14 +166,86 @@ export default function SuaTonPage() {
     }
   };
 
+  const onEditStock = (item: AuditItem) => {
+    const after = item.after as Record<string, unknown> | null;
+    const before = item.before as Record<string, unknown> | null;
+    const ma = String(after?.maHang || before?.maHang || item.entityId || '');
+    const currentQty = after?.qty != null ? String(after.qty) : '';
+    setMaHang(ma);
+    setQty(currentQty);
+    setNote(`Sửa lại sau lần #${item.id}`);
+    setMsg(`Đã nạp mã ${ma} từ nhật ký #${item.id}. Đổi số tồn + ghi chú rồi bấm «Cập nhật tồn phần mềm».`);
+    setErr('');
+    setPreview(null);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const onUndoStock = async (item: AuditItem) => {
+    if (!admin || !store || !sessionId) return;
+    const before = item.before as Record<string, unknown> | null;
+    const after = item.after as Record<string, unknown> | null;
+    const reason = prompt(
+      `Hoàn tác sửa tồn #${item.id} (${item.entityId})\n` +
+        `${fmt(Number(after?.qty))} → ${fmt(Number(before?.qty))} (về số trước khi sửa)\n\n` +
+        `Nhập lý do hoàn tác (≥ 5 ký tự):`,
+      `Hoàn tác lần sửa #${item.id}`
+    );
+    if (reason === null) return;
+    if (reason.trim().length < 5) {
+      alert('Lý do tối thiểu 5 ký tự.');
+      return;
+    }
+    const ok = confirm(
+      `Xác nhận hoàn tác?\n` +
+        `Mã ${item.entityId}: ${fmt(Number(after?.qty))} → ${fmt(Number(before?.qty))}\n` +
+        `Đồng bộ counts.sys_qty. Không đổi số đã đếm thực tế.\n` +
+        `Nếu tồn hiện tại đã khác số sau lần sửa, hệ thống sẽ từ chối.`
+    );
+    if (!ok) return;
+
+    setBusy(true);
+    setErr('');
+    setMsg('');
+    try {
+      const res = await fetch('/api/session', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'undoCorrectStock',
+          store,
+          sessionId,
+          pin: pin.trim(),
+          user: userName,
+          auditId: item.id,
+          note: reason.trim(),
+        }),
+      });
+      const json = await res.json();
+      if (!json.success) throw new Error(json.error || 'Không hoàn tác được');
+      const u = json.undo || {};
+      setMsg(
+        `Đã hoàn tác #${u.revertsAuditId || item.id}: ${u.maHang || item.entityId} ` +
+          `${fmt(Number(u.qtyBefore))} → ${fmt(Number(u.qtyAfter))} (đồng bộ ${u.countsSynced ?? 0} dòng đếm).`
+      );
+      if (json.stock) setPreview(json.stock as StockPreview);
+      setMaHang(String(u.maHang || item.entityId));
+      setAuditKey((k) => k + 1);
+    } catch (e: any) {
+      setErr(e?.message || 'Lỗi hoàn tác');
+      alert(e?.message || 'Lỗi hoàn tác');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
-    <main className="container py-4" style={{ maxWidth: 720 }}>
+    <main className="container py-4" style={{ maxWidth: 900 }}>
       <ToolNav current="/sua-ton" />
       <h1 className="h3 fw-bold text-primary mb-1">Sửa tồn phần mềm (1 mã)</h1>
       <p className="text-muted mb-3">
         Dùng khi phát hiện trước đó chuyển nhầm ĐVT làm tồn phần mềm tăng đột biến. Sửa{' '}
         <strong>một lần</strong> trên ảnh chụp tồn của đợt → mọi báo cáo (Excel, phân tích, cấn trừ, MISA từ DB) dùng số mới.
-        Không thay số đã đếm thực tế.
+        Không thay số đã đếm thực tế. Lịch sử bên dưới cho phép <strong>sửa lại</strong> hoặc <strong>hoàn tác</strong>.
       </p>
 
       {!canOpen && (
@@ -212,6 +287,7 @@ export default function SuaTonPage() {
               onChange={(e) => {
                 setSessionId(e.target.value ? Number(e.target.value) : null);
                 setPreview(null);
+                setAuditKey((k) => k + 1);
               }}
               disabled={!sessions.length}
             >
@@ -317,10 +393,18 @@ export default function SuaTonPage() {
         {msg && <div className="alert alert-success mt-3 mb-0 py-2">{msg}</div>}
       </div>
 
-      <div className="small text-muted">
-        Ghi dấu vết trên <a href="/ke-toan">Kế toán</a> (audit). Nếu đã đẩy dòng KT/cấn trừ trước đó, cần tải lại báo cáo
-        và gửi lại nếu muốn số mới.
-      </div>
+      <AuditTrailPanel
+        store={store}
+        pin={pin}
+        userName={userName}
+        sessionId={sessionId}
+        entityType="stock"
+        refreshKey={auditKey}
+        title="Lịch sử điều chỉnh tồn phần mềm (sau kiểm kê)"
+        stockControls
+        onEditStock={onEditStock}
+        onUndoStock={onUndoStock}
+      />
     </main>
   );
 }
