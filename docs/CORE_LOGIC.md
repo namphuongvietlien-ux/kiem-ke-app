@@ -205,6 +205,7 @@ Quy tắc kèm theo:
 - `/ke-toan`: phân luồng `draft` → `cho_xac_nhan` → `da_xac_nhan` / `tu_choi` → `da_upload`. Bảng `kiemke.adjust_lines`. API `/api/adjustments` (PIN). UI: Phuong hoặc tên chứa `ketoan`.
 - `kiemke.audit_log`: mọi sửa lịch sử đếm (`counts`), lưu workspace cấn trừ, tạo/sửa/xác nhận/từ chối/upload dòng điều chỉnh, **sửa tồn phần mềm 1 mã** (`stock` / `correct_stock`) — ghi `actor`, `actor_role`, before/after. API `/api/audit`. Hiển thị trên `/ke-toan` (và có thể gắn trang khác).
 - `/misa-adjust`: nạp lệch từ **DB đợt** / **KT đã xác nhận** (Excel lệch tuỳ chọn) → **bắt buộc** upload file **TỔNG HỢP TỒN KHO hiện tại** đúng kho đang chọn → `SL xuất MISA = tồn hiện tại + chênh lệch kiểm kê` (chênh = thực tế đếm − tồn lúc mở đợt), để bù bán hàng trong lúc đợt còn mở. Xuất ≤ 200 SKU/file. Không gắn tồn HT thì chặn xuất.
+- `/misa-transfer` (**đường riêng**, không thay MISA): cùng nguồn lệch → upload **TỔNG HỢP TỒN KHO** lấy tồn **CN + Q7** → tính lệnh điều chuyển tạm với hub `KHODDKD0007` (Q7). Chênh dương (thực tế > sổ) → Q7→CN (cap tồn Q7); chênh âm → CN→Q7 (cap tồn CN). Cột «Kết quả / còn lại» = phần |chênh| chưa chuyển được. Xuất mẫu `nhap_khau_phieu_lenh_dieu_chuyen` (≤ 200 SKU/file, tách xuất = `Kho (*)`), 2 nút xuất theo chiều. Không chọn đợt Q7 làm CN.
 - `/sua-ton`: cửa admin sửa `stock.qty` 1 mã (mục 4.7) khi sai ĐVT làm tồn phần mềm ảo — một lần cho mọi báo cáo.
 
 ## 9. Việc phải làm mỗi khi thay đổi (quy trình)
