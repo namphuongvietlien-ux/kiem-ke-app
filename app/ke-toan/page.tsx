@@ -218,6 +218,34 @@ function KeToanBody({
     setBusy(false);
   };
 
+  const deleteLine = async (row: AdjustLine) => {
+    if (!admin) return;
+    const ok = confirm(
+      `Xóa dòng điều chỉnh #${row.id} (${row.maHang})?\n` +
+        `Chỉ xóa hàng đợi KT — không đụng tồn phần mềm / số đã đếm.\nTiếp tục?`
+    );
+    if (!ok) return;
+    if (!pinOptional && !pin.trim()) return alert('Nhập PIN phía trên.');
+    setBusy(true);
+    try {
+      const qs = new URLSearchParams({
+        store,
+        pin: pin.trim(),
+        currentUser: userName,
+        sessionId: String(sessionId),
+        id: String(row.id),
+      });
+      const res = await fetch(`/api/adjustments?${qs}`, { method: 'DELETE' });
+      const json = await res.json();
+      if (!json.success) throw new Error(json.error || 'Không xóa được');
+      setMsg(`✅ Đã xóa dòng #${row.id}`);
+      await load();
+    } catch (e: any) {
+      alert(e?.message || 'Lỗi xóa');
+    }
+    setBusy(false);
+  };
+
   const exportConfirmed = () => {
     const conf = rows.filter((r) => r.status === 'da_xac_nhan' || r.status === 'da_upload');
     if (!conf.length) return alert('Chưa có dòng đã xác nhận.');
@@ -384,11 +412,22 @@ function KeToanBody({
                     {r.note && <div className="text-danger">{r.note}</div>}
                   </td>
                   <td>
-                    {!readOnly && (admin || ketoan) && r.status !== 'da_upload' && (
-                      <button type="button" className="btn btn-sm btn-outline-primary" onClick={() => editQty(r)}>
-                        Sửa SL
-                      </button>
-                    )}
+                    <div className="d-flex flex-column gap-1">
+                      {!readOnly && (admin || ketoan) && r.status !== 'da_upload' && (
+                        <button type="button" className="btn btn-sm btn-outline-primary" onClick={() => editQty(r)}>
+                          Sửa SL
+                        </button>
+                      )}
+                      {!readOnly && admin && (
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-outline-danger"
+                          onClick={() => deleteLine(r)}
+                        >
+                          Xóa
+                        </button>
+                      )}
+                    </div>
                   </td>
                 </tr>
               ))
@@ -404,6 +443,11 @@ function KeToanBody({
         sessionId={sessionId}
         refreshKey={auditKey}
         title="Nhật ký: ai sửa / ai xác nhận (toàn đợt)"
+        allowDeleteAdjust={!readOnly && admin}
+        onDeletedAdjust={() => {
+          setAuditKey((k) => k + 1);
+          load();
+        }}
       />
     </>
   );

@@ -77,7 +77,7 @@ function readImport(body: Record<string, unknown>) {
   return { stock, catalog, note };
 }
 
-// POST { action: 'open' | 'refresh' | 'catalog' | 'closeStock' | 'close' | 'cancel' | 'preflight' | 'lookupStock' | 'correctStock', store, pin, user, name?, stock?, catalog?, confirmStore?, sessionId?, maHang?, qty?, note? }
+// POST { action: 'open' | 'refresh' | 'catalog' | 'closeStock' | 'close' | 'cancel' | 'preflight' | 'lookupStock' | 'correctStock' | 'undoCorrectStock', store, pin, user, name?, stock?, catalog?, confirmStore?, sessionId?, maHang?, qty?, note?, auditId? }
 //  open         : mở đợt mới + lưu tồn kho (+ danh mục tùy chọn)
 //  refresh      : nạp lại tồn kho từ file (chỉ khi đợt chưa có dòng kiểm)
 //  catalog      : chỉ cập nhật danh mục
@@ -87,6 +87,7 @@ function readImport(body: Record<string, unknown>) {
 //  preflight    : tóm tắt trước khi chốt/hủy (cũng cần PIN)
 //  lookupStock  : xem tồn phần mềm 1 mã trong đợt (trước khi sửa)
 //  correctStock : sửa stock.qty 1 mã (+ sync counts.sys_qty) — mọi báo cáo dùng số mới
+//  undoCorrectStock : hoàn tác 1 lần correct_stock theo audit_log id (khôi phục tồn về before)
 export async function POST(request: Request) {
   try {
     const body = (await request.json()) as Record<string, unknown>;
@@ -304,6 +305,68 @@ export async function POST(request: Request) {
           chenhLech: counted && row.slThucTe != null ? Number(row.slThucTe) - qty : null,
         },
       });
+    }
+
+    if (action === 'undoCorrectStock') {
+      const sessionId = parseSessionId(body.sessionId);
+      const session = await resolveSession(store, sessionId);
+      if (!session) {
+        return NextResponse.json(
+          { success: false, error: sessionId ? 'Không tìm thấy đợt của kho này' : 'Kho chưa có đợt đang mở' },
+          { status: 409 }
+        );
+      }
+      const auditId = Number(body.auditId);
+      if (!Number.isInteger(auditId) || auditId < 1) return bad('Thiếu mã nhật ký (auditId)');
+      const note = String(body.note || '').trim();
+      if (note.length < 5) return bad('Ghi chú lý do hoàn tác tối thiểu 5 ký tự');
+
+      const { data: auditRow, error: auditErr } = await db()
+        .from('audit_log')
+        .select('id,session_id,entity_type,action')
+        .eq('id', auditId)
+        .maybeSingle();
+      if (auditErr) throw auditErr;
+      if (!auditRow || Number(auditRow.session_id) !== session.id) {
+        return NextResponse.json({ success: false, error: 'Nhật ký không thuộc đợt đang chọn' }, { status: 404 });
+      }
+      if (auditRow.entity_type !== 'stock' || auditRow.action !== 'correct_stock') {
+        return bad('Chỉ hoàn tác được nhật ký sửa tồn (correct_stock)');
+      }
+
+      const { data, error } = await db().rpc('undo_correct_stock', {
+        p_audit_id: auditId,
+        p_by: by,
+        p_note: note,
+      });
+      if (error) throw error;
+
+      const result = data as {
+        maHang: string;
+        ten: string;
+        dvt: string;
+        qtyBefore: number;
+        qtyAfter: number;
+        countsSynced: number;
+        sessionStatus: string;
+        revertsAuditId: number;
+      };
+
+      // Đảm bảo nhật ký thuộc đúng đợt đang chọn
+      if (result?.maHang) {
+        const { data: looked } = await db().rpc('lookup_session_stock', {
+          p_session_id: session.id,
+          p_ma_hang: result.maHang,
+        });
+        return NextResponse.json({
+          success: true,
+          undo: result,
+          stock: looked
+            ? { ...(looked as object), session: sessionPayload(session) }
+            : { maHang: result.maHang, qtyHeThong: result.qtyAfter, session: sessionPayload(session) },
+        });
+      }
+      return NextResponse.json({ success: true, undo: data });
     }
 
     return NextResponse.json({ success: false, error: 'Hành động không hợp lệ' }, { status: 400 });
