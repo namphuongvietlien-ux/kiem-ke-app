@@ -12,9 +12,14 @@ export type AdjustRow = {
   maVach: string;
   tenHang: string;
   dvt: string;
+  /** Tồn phần mềm lúc mở đợt / nguồn nạp (trước khi gắn tồn hiện tại) */
   slHeThong: number;
   /** Số lượng tồn thực tế dùng xuất MISA */
   slThucTe: number;
+  /** Chênh lệch kiểm kê gốc = thực tế đếm − tồn đợt (khóa lúc nạp) */
+  chenhLechKiemKe?: number;
+  /** Tồn phần mềm hiện tại (file vừa upload), null = chưa gắn */
+  tonHienTai?: number | null;
   soLo: string;
   hanSuDung: string;
   userName: string;
@@ -22,6 +27,66 @@ export type AdjustRow = {
   nguon: string;
   excluded: boolean;
 };
+
+/** Map mã hàng → tồn hiện tại (file TỔNG HỢP TỒN KHO của đúng kho). */
+export type CurrentStockMap = Map<string, number>;
+
+/**
+ * Gắn tồn hiện tại vào dòng lệch kiểm kê trước khi xuất MISA.
+ * SL xuất = tồn hiện tại + chênh lệch kiểm kê (không dùng tồn lúc mở đợt làm mốc MISA).
+ */
+export function applyCurrentStockToRows(
+  rows: AdjustRow[],
+  currentStock: CurrentStockMap
+): { rows: AdjustRow[]; matched: number; missing: number } {
+  let matched = 0;
+  let missing = 0;
+  const next = rows.map((r) => {
+    const ma = r.maHang.trim();
+    const chenh =
+      r.chenhLechKiemKe != null && Number.isFinite(r.chenhLechKiemKe)
+        ? Number(r.chenhLechKiemKe)
+        : (Number(r.slThucTe) || 0) - (Number(r.slHeThong) || 0);
+    const has = ma !== '' && currentStock.has(ma);
+    const tonNow = has ? Number(currentStock.get(ma)) || 0 : 0;
+    if (has) matched++;
+    else missing++;
+    return {
+      ...r,
+      chenhLechKiemKe: chenh,
+      tonHienTai: tonNow,
+      slHeThong: tonNow,
+      slThucTe: tonNow + chenh,
+    };
+  });
+  return { rows: next, matched, missing };
+}
+
+/** Khóa chênh lệch kiểm kê ngay khi nạp nguồn (DB / KT / Excel lệch). */
+export function lockInventoryVariance(rows: AdjustRow[]): AdjustRow[] {
+  return rows.map((r) => ({
+    ...r,
+    chenhLechKiemKe:
+      r.chenhLechKiemKe != null && Number.isFinite(r.chenhLechKiemKe)
+        ? Number(r.chenhLechKiemKe)
+        : (Number(r.slThucTe) || 0) - (Number(r.slHeThong) || 0),
+    tonHienTai: null,
+  }));
+}
+
+export function buildCurrentStockMap(
+  stockRows: { ma_hang: string; qty: number }[]
+): CurrentStockMap {
+  const map: CurrentStockMap = new Map();
+  for (const r of stockRows) {
+    const ma = String(r.ma_hang || '').trim();
+    if (!ma) continue;
+    const qty = Number(r.qty);
+    if (!Number.isFinite(qty)) continue;
+    map.set(ma, (map.get(ma) || 0) + qty);
+  }
+  return map;
+}
 
 const foldHeader = (s: string) =>
   String(s || '')

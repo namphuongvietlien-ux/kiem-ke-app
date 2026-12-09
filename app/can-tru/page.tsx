@@ -445,7 +445,7 @@ function CanTruBody({
   if (!enriched.length) {
     return (
       <div className="alert alert-light border fw-bold text-muted">
-        Chọn kho + PIN rồi <strong>Tải báo cáo</strong>. Sau đó chỉnh cặp và bấm <strong>Lưu DB</strong> để làm tiếp lần sau.
+        Chọn kho và đợt — báo cáo tự tải với tài khoản admin / Ketoan. Phuong nhập PIN rồi bấm Tải báo cáo.
       </div>
     );
   }

@@ -126,7 +126,7 @@ function PhanTichBody({
   if (!enriched.length) {
     return (
       <div className="alert alert-light border fw-bold text-muted">
-        Chọn kho + PIN rồi <strong>Tải báo cáo</strong>. Nhóm/giá lấy từ database web tự động.
+        Chọn kho và đợt. Báo cáo tự tải với tài khoản admin / Ketoan. Nhóm/giá lấy từ database web.
       </div>
     );
   }

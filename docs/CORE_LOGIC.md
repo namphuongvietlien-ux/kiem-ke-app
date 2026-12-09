@@ -204,7 +204,7 @@ Quy tắc kèm theo:
 ### 8.8 Kế toán xác nhận & dấu vết
 - `/ke-toan`: phân luồng `draft` → `cho_xac_nhan` → `da_xac_nhan` / `tu_choi` → `da_upload`. Bảng `kiemke.adjust_lines`. API `/api/adjustments` (PIN). UI: Phuong hoặc tên chứa `ketoan`.
 - `kiemke.audit_log`: mọi sửa lịch sử đếm (`counts`), lưu workspace cấn trừ, tạo/sửa/xác nhận/từ chối/upload dòng điều chỉnh, **sửa tồn phần mềm 1 mã** (`stock` / `correct_stock`) — ghi `actor`, `actor_role`, before/after. API `/api/audit`. Hiển thị trên `/ke-toan` (và có thể gắn trang khác).
-- `/misa-adjust`: nạp lệch từ **DB đợt** (`/api/export` → counts/report) hoặc **dòng KT đã xác nhận**; Excel chỉ còn tuỳ chọn. Sửa mã/SL rồi xuất file MISA ≤ 200 SKU.
+- `/misa-adjust`: nạp lệch từ **DB đợt** / **KT đã xác nhận** (Excel lệch tuỳ chọn) → **bắt buộc** upload file **TỔNG HỢP TỒN KHO hiện tại** đúng kho đang chọn → `SL xuất MISA = tồn hiện tại + chênh lệch kiểm kê` (chênh = thực tế đếm − tồn lúc mở đợt), để bù bán hàng trong lúc đợt còn mở. Xuất ≤ 200 SKU/file. Không gắn tồn HT thì chặn xuất.
 - `/sua-ton`: cửa admin sửa `stock.qty` 1 mã (mục 4.7) khi sai ĐVT làm tồn phần mềm ảo — một lần cho mọi báo cáo.
 
 ## 9. Việc phải làm mỗi khi thay đổi (quy trình)
