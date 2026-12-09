@@ -8,6 +8,7 @@ const LINKS = [
   { href: '/can-tru', label: 'Cấn trừ' },
   { href: '/ke-toan', label: 'Kế toán xác nhận' },
   { href: '/misa-adjust', label: 'MISA' },
+  { href: '/misa-transfer', label: 'Điều chuyển Q7' },
   { href: '/sua-ton', label: 'Sửa tồn PM' },
 ];
 
