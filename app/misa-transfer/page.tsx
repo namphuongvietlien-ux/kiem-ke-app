@@ -5,6 +5,7 @@ import 'bootstrap/dist/css/bootstrap.min.css';
 import * as XLSX from 'xlsx';
 import ReportWorkbench from '@/components/ReportWorkbench';
 import ToolNav from '@/components/ToolNav';
+import MisaCatalogGate from '@/components/MisaCatalogGate';
 import {
   AdjustRow,
   buildCurrentStockMap,
@@ -27,6 +28,7 @@ import {
   type TransferDirection,
   type TransferRow,
 } from '@/lib/misa-dieu-chuyen';
+import { partitionAdjustByMisaCatalog, type MisaCatalogParse } from '@/lib/misa-catalog-gate';
 import { parseStockFile } from '@/lib/import-excel';
 import { displayStoreName, findStore } from '@/lib/stores';
 import type { ExportCountRow, ExportReportRow, ExportSessionInfo } from '@/lib/export-report';
@@ -45,7 +47,7 @@ export default function MisaTransferPage() {
   return (
     <ReportWorkbench
       title="Điều chuyển Q7 ↔ CN (xử lý lệch)"
-      subtitle={`Khác MISA kiểm kê 1 phần: dùng lệnh điều chuyển với kho hub Q7 để đưa sổ CN về khớp thực tế. ≤ ${DIEU_CHUYEN_MAX_SKU_PER_FILE} SKU/file · 2 chiều xuất riêng.`}
+      subtitle={`Lệnh điều chuyển Q7↔CN · chỉ mã có trong danh mục MISA · ≤ ${DIEU_CHUYEN_MAX_SKU_PER_FILE} SKU/file · 2 chiều xuất riêng.`}
     >
       {({ store, pin, userName, sessionId, session, enriched, raw, counts, catalogScope, readOnly, pinOptional }) => (
         <>
@@ -113,6 +115,8 @@ function TransferBody({
   const [branchStock, setBranchStock] = useState<CurrentStockMap | null>(null);
   const [q7Stock, setQ7Stock] = useState<CurrentStockMap | null>(null);
   const [stockError, setStockError] = useState('');
+  const [misaCatalog, setMisaCatalog] = useState<MisaCatalogParse | null>(null);
+  const [misaCatalogError, setMisaCatalogError] = useState('');
 
   const [editId, setEditId] = useState<string | null>(null);
   const [searchQ, setSearchQ] = useState('');
@@ -145,9 +149,15 @@ function TransferBody({
   }, [rows, filter]);
 
   const included = useMemo(() => rows.filter((r) => !r.excluded), [rows]);
+  const catalogSplit = useMemo(
+    () => partitionAdjustByMisaCatalog(included, misaCatalog?.allowSet ?? null),
+    [included, misaCatalog]
+  );
+  const catalogReadyRows = catalogSplit.unknown ? [] : (catalogSplit.inCatalog as TransferRow[]);
+  const missingCatalogRows = catalogSplit.unknown ? [] : (catalogSplit.missing as TransferRow[]);
   const summary = useMemo(() => transferSummary(rows), [rows]);
-  const q7ToCnRows = useMemo(() => rowsForDirection(included, 'q7_to_cn'), [included]);
-  const cnToQ7Rows = useMemo(() => rowsForDirection(included, 'cn_to_q7'), [included]);
+  const q7ToCnRows = useMemo(() => rowsForDirection(catalogReadyRows, 'q7_to_cn'), [catalogReadyRows]);
+  const cnToQ7Rows = useMemo(() => rowsForDirection(catalogReadyRows, 'cn_to_q7'), [catalogReadyRows]);
   const q7Parts = useMemo(
     () => chunkTransferRows(q7ToCnRows, DIEU_CHUYEN_MAX_SKU_PER_FILE),
     [q7ToCnRows]
@@ -171,6 +181,8 @@ function TransferBody({
     setWarnings(w);
     setMsg(sourceMsg);
     clearStock();
+    setMisaCatalog(null);
+    setMisaCatalogError('');
     if (!storeLabel && store) setStoreLabel(displayStoreName(store));
   };
 
@@ -359,19 +371,33 @@ function TransferBody({
       );
       return;
     }
+    if (!misaCatalog) {
+      alert(
+        'Bắt buộc upload danh mục MISA («Nhập khẩu cập nhật thông tin hàng hóa») trước khi xuất.\n' +
+          'Chỉ mã có trong danh mục mới được xuất lệnh điều chuyển.'
+      );
+      return;
+    }
     if (!branchInfo) {
       alert('Không nhận ra mã kho chi nhánh — chọn lại kho trên form.');
       return;
     }
 
-    const dirRows = rowsForDirection(included, direction);
+    const dirRows = rowsForDirection(catalogReadyRows, direction);
     if (!dirRows.length) {
       alert(
         direction === 'q7_to_cn'
-          ? 'Không có mã nào cần Q7 chuyển đi CN (hoặc tồn Q7 = 0 hết).'
-          : 'Không có mã nào cần CN chuyển về Q7 (hoặc tồn CN = 0 hết).'
+          ? 'Không có mã trong DM MISA cần Q7→CN (hoặc tồn Q7 = 0 / mã thiếu DM).'
+          : 'Không có mã trong DM MISA cần CN→Q7 (hoặc tồn CN = 0 / mã thiếu DM).'
       );
       return;
+    }
+    if (missingCatalogRows.length > 0) {
+      const ok = confirm(
+        `Xuất ${dirRows.length} mã trong danh mục MISA.\n` +
+          `Bỏ qua ${missingCatalogRows.length} mã chưa có trên MISA.\n\nTiếp tục?`
+      );
+      if (!ok) return;
     }
 
     const invalid = dirRows.filter((r) => !r.maHang.trim() || !r.dvt.trim());
@@ -497,6 +523,27 @@ function TransferBody({
           </div>
         )}
 
+        <MisaCatalogGate
+          rows={baseRows}
+          missing={missingCatalogRows}
+          inCatalogCount={catalogReadyRows.length}
+          catalog={misaCatalog}
+          catalogError={misaCatalogError}
+          busy={busy}
+          readOnly={readOnly}
+          storeLabel={label}
+          stepLabel="3) Danh mục MISA (bắt buộc trước khi xuất)"
+          onCatalog={(parsed, _fileName, error) => {
+            setMisaCatalog(parsed);
+            setMisaCatalogError(error);
+            if (parsed) {
+              setMsg(
+                `Đã gắn danh mục MISA (${parsed.allowSet.size} mã). Lệnh điều chuyển chỉ gồm mã có trong danh mục.`
+              );
+            }
+          }}
+        />
+
         <div className="row g-2 mt-3">
           <div className="col-md-4">
             <label className="form-label fw-bold small mb-1">Nhãn file xuất</label>
@@ -536,6 +583,14 @@ function TransferBody({
             ) : (
               <span className="badge bg-warning text-dark ms-2">Chưa tồn HT</span>
             )}
+            {misaCatalog ? (
+              <span className="badge bg-success ms-1">Đã DM MISA</span>
+            ) : (
+              <span className="badge bg-warning text-dark ms-1">Chưa DM MISA</span>
+            )}
+            {missingCatalogRows.length > 0 && (
+              <span className="badge bg-danger ms-1">Thiếu DM {missingCatalogRows.length}</span>
+            )}
           </div>
         </div>
 
@@ -555,9 +610,11 @@ function TransferBody({
                   <button
                     type="button"
                     className="btn btn-sm btn-outline-primary fw-bold mt-1"
-                    disabled={busy || readOnly || !stockApplied || storeIsQ7 || !q7ToCnRows.length}
+                    disabled={
+                      busy || readOnly || !stockApplied || !misaCatalog || storeIsQ7 || !q7ToCnRows.length
+                    }
                     onClick={() => exportDirection('q7_to_cn')}
-                    title="Xuất lệnh điều chuyển kho xuất = Q7"
+                    title="Xuất lệnh điều chuyển kho xuất = Q7 (chỉ mã trong DM MISA)"
                   >
                     📥 Xuất ({q7Parts[0]?.length ? q7Parts.length : 0} file)
                   </button>
@@ -567,9 +624,11 @@ function TransferBody({
                   <button
                     type="button"
                     className="btn btn-sm btn-outline-danger fw-bold mt-1"
-                    disabled={busy || readOnly || !stockApplied || storeIsQ7 || !cnToQ7Rows.length}
+                    disabled={
+                      busy || readOnly || !stockApplied || !misaCatalog || storeIsQ7 || !cnToQ7Rows.length
+                    }
                     onClick={() => exportDirection('cn_to_q7')}
-                    title="Xuất lệnh điều chuyển kho xuất = chi nhánh"
+                    title="Xuất lệnh điều chuyển kho xuất = chi nhánh (chỉ mã trong DM MISA)"
                   >
                     📥 Xuất ({cnParts[0]?.length ? cnParts.length : 0} file)
                   </button>
@@ -593,16 +652,25 @@ function TransferBody({
                       : 0;
                   const replaced = r.maHang !== r.originalMaHang;
                   const unresolved = Math.abs(r.conLai) > 0.0001;
+                  const notInMisa =
+                    !!misaCatalog && !r.excluded && r.maHang.trim() !== '' && !misaCatalog.allowSet.has(r.maHang.trim());
                   return (
                     <tr
                       key={r.id}
                       className={
-                        r.excluded ? 'table-secondary opacity-50' : unresolved && stockApplied ? 'table-warning' : ''
+                        r.excluded
+                          ? 'table-secondary opacity-50'
+                          : notInMisa
+                            ? 'table-danger'
+                            : unresolved && stockApplied
+                              ? 'table-warning'
+                              : ''
                       }
                     >
                       <td className="text-muted small">{idx + 1}</td>
                       <td>
                         <div className="fw-bold text-primary">{r.maHang || '—'}</div>
+                        {notInMisa && <div className="badge bg-danger">Ngoài DM MISA</div>}
                         {replaced && (
                           <div className="small text-muted">
                             gốc: <code>{r.originalMaHang}</code>

@@ -5,6 +5,7 @@ import 'bootstrap/dist/css/bootstrap.min.css';
 import * as XLSX from 'xlsx';
 import ReportWorkbench from '@/components/ReportWorkbench';
 import ToolNav from '@/components/ToolNav';
+import MisaCatalogGate from '@/components/MisaCatalogGate';
 import {
   AdjustRow,
   MISA_MAX_SKU_PER_FILE,
@@ -18,6 +19,7 @@ import {
   rowsFromAdjustLines,
   rowsFromExportData,
 } from '@/lib/misa-kiem-ke';
+import { partitionAdjustByMisaCatalog, type MisaCatalogParse } from '@/lib/misa-catalog-gate';
 import { parseStockFile } from '@/lib/import-excel';
 import { displayStoreName } from '@/lib/stores';
 import type { ExportCountRow, ExportReportRow, ExportSessionInfo } from '@/lib/export-report';
@@ -36,7 +38,7 @@ export default function MisaAdjustPage() {
   return (
     <ReportWorkbench
       title="Xử lý lệch kho → xuất MISA"
-      subtitle={`Nạp lệch kiểm kê → upload tồn hiện tại đúng kho → xuất ≤ ${MISA_MAX_SKU_PER_FILE} SKU/file (SL = tồn hiện tại + chênh lệch KK).`}
+      subtitle={`Nạp lệch → tồn HT → danh mục MISA (chỉ xuất mã có trong file cập nhật TT hàng hóa) → ≤ ${MISA_MAX_SKU_PER_FILE} SKU/file.`}
     >
       {({ store, pin, userName, sessionId, session, enriched, raw, counts, catalogScope, readOnly, pinOptional }) => (
         <>
@@ -98,6 +100,9 @@ function MisaBody({
   const [stockApplied, setStockApplied] = useState(false);
   const [stockError, setStockError] = useState('');
 
+  const [misaCatalog, setMisaCatalog] = useState<MisaCatalogParse | null>(null);
+  const [misaCatalogError, setMisaCatalogError] = useState('');
+
   const [editId, setEditId] = useState<string | null>(null);
   const [searchQ, setSearchQ] = useState('');
   const [searchHits, setSearchHits] = useState<SearchHit[]>([]);
@@ -121,7 +126,13 @@ function MisaBody({
   }, [rows, filter]);
 
   const included = useMemo(() => rows.filter((r) => !r.excluded), [rows]);
-  const parts = useMemo(() => chunkRows(included, MISA_MAX_SKU_PER_FILE), [included]);
+  const catalogSplit = useMemo(
+    () => partitionAdjustByMisaCatalog(included, misaCatalog?.allowSet ?? null),
+    [included, misaCatalog]
+  );
+  const exportRows = catalogSplit.unknown ? [] : catalogSplit.inCatalog;
+  const missingCatalogRows = catalogSplit.unknown ? [] : catalogSplit.missing;
+  const parts = useMemo(() => chunkRows(exportRows, MISA_MAX_SKU_PER_FILE), [exportRows]);
 
   const clearCurrentStock = () => {
     setStockFileName('');
@@ -131,11 +142,17 @@ function MisaBody({
     if (stockInputRef.current) stockInputRef.current.value = '';
   };
 
+  const clearMisaCatalog = () => {
+    setMisaCatalog(null);
+    setMisaCatalogError('');
+  };
+
   const applyParsed = (parsed: AdjustRow[], w: string[], sourceMsg: string) => {
     setRows(lockInventoryVariance(parsed));
     setWarnings(w);
     setMsg(sourceMsg);
     clearCurrentStock();
+    clearMisaCatalog();
     if (!storeLabel && store) setStoreLabel(displayStoreName(store));
   };
 
@@ -302,7 +319,28 @@ function MisaBody({
       );
       return;
     }
-    const invalid = included.filter((r) => !r.maHang.trim() || !r.dvt.trim() || !Number.isFinite(r.slThucTe));
+    if (!misaCatalog) {
+      alert(
+        'Bắt buộc upload file danh mục MISA («Nhập khẩu cập nhật thông tin hàng hóa») trước khi xuất.\n\n' +
+          'Chỉ mã có trong danh mục mới được xuất. Mã thiếu: tải danh sách để tạo hàng trên MISA trước.'
+      );
+      return;
+    }
+    if (!exportRows.length) {
+      alert(
+        `Không có mã nào trong danh mục MISA để xuất (${missingCatalogRows.length} mã thiếu).\n` +
+          'Tải danh sách mã thiếu → tạo hàng trên MISA → upload lại danh mục.'
+      );
+      return;
+    }
+    if (missingCatalogRows.length > 0) {
+      const ok = confirm(
+        `Xuất ${exportRows.length} mã có trong danh mục MISA.\n` +
+          `Bỏ qua ${missingCatalogRows.length} mã chưa có trên MISA (tải danh sách mã thiếu để tạo hàng trước).\n\nTiếp tục xuất?`
+      );
+      if (!ok) return;
+    }
+    const invalid = exportRows.filter((r) => !r.maHang.trim() || !r.dvt.trim() || !Number.isFinite(r.slThucTe));
     if (invalid.length) {
       alert(`Có ${invalid.length} dòng thiếu Mã hàng / ĐVT / Số lượng.`);
       return;
@@ -310,7 +348,7 @@ function MisaBody({
 
     setBusy(true);
     try {
-      const chunks = chunkRows(included, MISA_MAX_SKU_PER_FILE);
+      const chunks = chunkRows(exportRows, MISA_MAX_SKU_PER_FILE);
       for (let i = 0; i < chunks.length; i++) {
         const wb = buildMisaWorkbook(chunks[i], {
           title: `DANH MỤC HÀNG HÓA KIỂM KÊ 1 PHẦN (${i + 1}/${chunks.length})`,
@@ -318,7 +356,11 @@ function MisaBody({
         XLSX.writeFile(wb, misaFileName(label, i + 1, chunks.length));
         if (i < chunks.length - 1) await new Promise((r) => setTimeout(r, 400));
       }
-      setMsg(`Đã xuất ${chunks.length} file MISA, tổng ${included.length} mã (đã gắn tồn hiện tại).`);
+      setMsg(
+        `Đã xuất ${chunks.length} file MISA, ${exportRows.length} mã trong DM` +
+          (missingCatalogRows.length ? ` (bỏ ${missingCatalogRows.length} mã ngoài DM)` : '') +
+          '.'
+      );
     } catch (e) {
       console.error(e);
       alert('Lỗi khi xuất file MISA.');
@@ -408,6 +450,27 @@ function MisaBody({
           </div>
         )}
 
+        <MisaCatalogGate
+          rows={rows}
+          missing={missingCatalogRows}
+          inCatalogCount={exportRows.length}
+          catalog={misaCatalog}
+          catalogError={misaCatalogError}
+          busy={busy}
+          readOnly={readOnly}
+          storeLabel={label}
+          stepLabel="3) Danh mục MISA (bắt buộc trước khi xuất)"
+          onCatalog={(parsed, _fileName, error) => {
+            setMisaCatalog(parsed);
+            setMisaCatalogError(error);
+            if (parsed) {
+              setMsg(
+                `Đã gắn danh mục MISA (${parsed.allowSet.size} mã). Chỉ xuất mã có trong danh mục; mã thiếu tải về để tạo trên MISA.`
+              );
+            }
+          }}
+        />
+
         <div className="row g-2 mt-3">
           <div className="col-md-4">
             <label className="form-label fw-bold small mb-1">Nhãn file xuất</label>
@@ -436,25 +499,30 @@ function MisaBody({
       <div className="card shadow border-0 rounded-4 mb-3 overflow-hidden">
         <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 p-3 border-bottom bg-white">
           <div className="fw-bold">
-            Đang có <span className="text-primary">{included.length}</span> mã xuất
-            {rows.length !== included.length ? (
-              <span className="text-muted fw-normal"> (đã ẩn {rows.length - included.length})</span>
-            ) : null}
+            Xuất <span className="text-primary">{exportRows.length}</span>/{included.length} mã (trong DM MISA)
+            {missingCatalogRows.length > 0 && (
+              <span className="text-danger fw-normal"> · thiếu DM {missingCatalogRows.length}</span>
+            )}
             {' · '}
-            <span className="text-success">{parts.length}</span> file MISA
+            <span className="text-success">{exportRows.length ? parts.length : 0}</span> file MISA
             <span className="text-muted fw-normal small"> · {userName}</span>
             {stockApplied ? (
               <span className="badge bg-success ms-2">Đã gắn tồn HT</span>
             ) : (
               <span className="badge bg-warning text-dark ms-2">Chưa tồn HT</span>
             )}
+            {misaCatalog ? (
+              <span className="badge bg-success ms-1">Đã DM MISA</span>
+            ) : (
+              <span className="badge bg-warning text-dark ms-1">Chưa DM MISA</span>
+            )}
           </div>
           <button
             className="btn btn-success fw-bold"
-            disabled={busy || !included.length || readOnly || !stockApplied}
+            disabled={busy || !exportRows.length || readOnly || !stockApplied || !misaCatalog}
             onClick={exportMisa}
           >
-            {busy ? '⏳ Đang xuất…' : `📥 Xuất file MISA (${parts.length} file)`}
+            {busy ? '⏳ Đang xuất…' : `📥 Xuất file MISA (${exportRows.length ? parts.length : 0} file)`}
           </button>
         </div>
 
@@ -488,11 +556,19 @@ function MisaBody({
                       ? Number(r.chenhLechKiemKe)
                       : r.slThucTe - r.slHeThong;
                   const replaced = r.maHang !== r.originalMaHang;
+                  const notInMisa =
+                    !!misaCatalog && !r.excluded && r.maHang.trim() !== '' && !misaCatalog.allowSet.has(r.maHang.trim());
                   return (
-                    <tr key={r.id} className={r.excluded ? 'table-secondary opacity-50' : ''}>
+                    <tr
+                      key={r.id}
+                      className={
+                        r.excluded ? 'table-secondary opacity-50' : notInMisa ? 'table-danger' : ''
+                      }
+                    >
                       <td className="text-muted small">{idx + 1}</td>
                       <td>
                         <div className="fw-bold text-primary">{r.maHang || '—'}</div>
+                        {notInMisa && <div className="badge bg-danger">Ngoài DM MISA</div>}
                         {replaced && (
                           <div className="small text-muted">
                             gốc: <code>{r.originalMaHang}</code>
@@ -555,7 +631,8 @@ function MisaBody({
 
       <div className="small text-muted mb-4">
         Mẫu xuất theo <code>nhap_khau_phieu_kiem_ke_kho</code>. Có mã hàng thì để trống mã vạch. Tối đa{' '}
-        {MISA_MAX_SKU_PER_FILE} SKU/file. Cột «Số lượng tồn thực tế» = tồn HT + chênh lệch kiểm kê.
+        {MISA_MAX_SKU_PER_FILE} SKU/file. Cột «Số lượng tồn thực tế» = tồn HT + chênh lệch kiểm kê. Chỉ xuất mã có trong
+        file danh mục MISA đã upload.
       </div>
 
       {editId && (
