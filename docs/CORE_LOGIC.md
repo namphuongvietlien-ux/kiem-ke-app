@@ -84,14 +84,20 @@ Quy tắc đọc file danh mục:
 ### 4.3 Sửa, xóa lượt đếm
 - `PUT/DELETE /api/history`: chỉ "Admin". **Lưu ý đã biết:** hiện nhận diện admin bằng *tên* (`isAdminName`) nên có thể giả mạo; chỉ nên dùng khi đợt còn mở (đợt đã chốt được database chặn).
 
-### 4.4 Khóa khu và phiếu recheck (admin)
+### 4.4 Khóa khu và phiếu recheck
 Dùng khi kiểm cuốn chiếu theo khu (Q7) trong lúc vẫn bán hàng.
 - Vị trí = ô `location` khi lưu đếm (vd: `Kho thuốc`, `Sảnh`). Chuẩn hóa bằng `kiemke.norm`.
-- `POST /api/zones` `action: 'lock'|'unlock'` + PIN → `lock_zone` / `unlock_zone`.
+- **Xem từng vị trí:** panel `ZonePanel` hiện với **mọi tài khoản** (Phuong / admin / Ketoan / nhân viên) khi có đợt — **không ẩn**, **không cần PIN**.
+- `POST /api/zones` `action: 'lock'|'unlock'` + PIN → `lock_zone` / `unlock_zone` (chỉ Phuong trên UI).
 - Trigger `counts_zone_guard`: khu đã khóa → không thêm/sửa/xóa dòng đếm của khu đó (lỗi `55000`). Muốn sửa sau recheck: **mở khóa** rồi sửa.
-- `GET /api/zones?store=` danh sách khu + trạng thái khóa.
-- `GET /api/zones/slip?store=&location=&pin=` phiếu recheck (in HTML hoặc Excel): cột SL đã kiểm + cột trống SL recheck / ghi chú + chỗ ký.
-- Quy trình gợi ý: kiểm xong khu → khóa khu → in phiếu recheck → đối chiếu → lệch thì mở khóa và sửa → khóa lại.
+- `GET /api/zones?store=` danh sách khu + trạng thái khóa (không PIN).
+- `GET /api/zones/slip?store=&location=` phiếu recheck (in HTML hoặc Excel): cột SL đã kiểm + cột trống SL recheck / ghi chú + chỗ ký — **xem/xuất không cần PIN**.
+- Quy trình gợi ý: kiểm xong khu → khóa khu (PIN) → in phiếu recheck → đối chiếu → lệch thì mở khóa và sửa → khóa lại.
+
+### 4.4b Biên bản kiểm kê theo chi nhánh
+- Xuất Excel chứng từ **"Biên bản kiểm kê" + tên chi nhánh/kho** (`lib/bien-ban.ts` → `buildBienBanWorkbook`).
+- Nguồn cùng `/api/export` (PIN hoặc admin/Ketoan qua `allowReadAccess`). Sheet: `Bia`, `ChiTiet` (tồn sổ / thực tế / chênh lệch / người kiểm / vị trí / thời gian…), `ChiTietLuotDem`, `ChuKy` (chữ ký 2 bên: bên đi kiểm + bên cửa hàng).
+- UI: nút trên trang chủ (Phuong / admin / Ketoan) và `ReportWorkbench` sau khi tải báo cáo.
 
 ### 4.5 Chốt số / hủy đợt (admin)
 - `close`: chốt số, khóa đợt vĩnh viễn (mục 3.1). Hiện tóm tắt preflight trước khi chốt.
@@ -195,7 +201,8 @@ Quy tắc kèm theo:
 - **Hủy đợt đang mở (đề xuất):** thêm `action: 'cancel'` trong `/api/session`, cần PIN, chỉ cho đợt `open`, yêu cầu gõ lại tên kho để xác nhận. Đợt đã chốt không hủy được (database chặn).
 
 ### 8.6 Quyền truy cập báo cáo
-- `/api/export` yêu cầu PIN quản trị (`checkAdminAccess`), giao diện hỏi PIN khi bấm xuất.
+- `/api/export` (và biên bản dựa trên cùng API): PIN quản trị hoặc tên `admin` / Ketoan (`allowReadAccess`). Giao diện hỏi PIN khi bấm xuất (trừ admin/Ketoan).
+- Phiếu recheck theo vị trí (`/api/zones/slip`): **không** cần PIN — xem tự do.
 
 ### 8.7 Phân tích & cấn trừ (trang phụ, Admin Phuong)
 - `/phan-tich` (và các trang dùng `ReportWorkbench`): lọc **Tất cả / Trong DM / Ngoài DM**; lọc loại hàng **Tất cả / Thuốc·vật tư / Hàng hóa** (từ `public.products.category_group` + `sku_industry`, fallback nhãn nhóm / `data/nhom-map.json`). Badge trên bảng. Có thể **bỏ nhóm** để xem “nếu không tính nhóm đó”. Xuất Excel sheet phân tích — sheet **ChiTietLech** gồm **toàn bộ** mã lệch (SL + đơn giá + lệch tiền), không cắt top.

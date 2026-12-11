@@ -1,6 +1,5 @@
 import { NextResponse } from 'next/server';
 import { db, fail } from '@/lib/supabase';
-import { allowReadAccess } from '@/lib/admin-auth';
 import { parseSessionId, resolveSession, sessionPayload } from '@/lib/session';
 import { displayStoreName } from '@/lib/stores';
 
@@ -26,16 +25,13 @@ type ZoneRow = {
   locked_by: string | null;
 };
 
-/** Phiếu recheck theo khu — cần PIN. ?store=&location=&sessionId=&pin= */
+/** Phiếu recheck theo khu — xem tự do (không PIN). Khóa/mở khóa khu vẫn cần PIN ở POST /api/zones. */
 export async function GET(request: Request) {
   try {
     const params = new URL(request.url).searchParams;
     const store = params.get('store') || '';
     const location = params.get('location') ?? '';
     if (!store) return NextResponse.json({ success: false, error: 'Thiếu tên kho' }, { status: 400 });
-
-    const auth = allowReadAccess(request, params.get('pin'), params.get('user'));
-    if (!auth.ok) return NextResponse.json({ success: false, error: auth.error }, { status: auth.status });
 
     const session = await resolveSession(store, parseSessionId(params.get('sessionId')));
     if (!session) {
