@@ -106,6 +106,13 @@ Dùng khi kiểm cuốn chiếu theo khu (Q7) trong lúc vẫn bán hàng.
 - Nội dung: tiêu đề Biên bản kiểm kê + chi nhánh + vị trí; cột tồn sổ / thực tế tại vị trí / chênh; người kiểm; thời gian; chữ ký **Bên đi kiểm** + **Bên cửa hàng**.
 - UI: `ZonePanel` — **In biên bản A4** / **Excel biên bản** từng khu; `ReportWorkbench` — chọn vị trí, in A4, Excel 1 vị trí, hoặc Excel mọi vị trí (mỗi sheet).
 
+### 4.4d Biên bản theo mẫu K9 (Excel official)
+- File mẫu: `public/templates/mau-bien-ban-k9.xlsx` (sheet **Biên bản**, **Chi tiết**, **Giải trình**, **Hướng dẫn**, **DanhMuc**). Không invent layout khác — chỉ điền ô.
+- `lib/bien-ban-template.ts` → `fillBienBanTemplateWorkbook`: ghi header Biên bản (B6–B12, A17–A20), Chi tiết A–F/H/K–O (giữ công thức G/I/J), Giải trình B5–B6 + B35–B39.
+- Phạm vi: **toàn chi nhánh** hoặc **một vị trí** (lọc dòng Chi tiết + ô Phạm vi kiểm kê).
+- Giải trình persist: bảng `kiemke.bien_ban_meta` + `kiemke.bien_ban_line_notes`; API `GET/PUT /api/bien-ban/giai-trinh`. Sửa: **Phuong** (PIN) hoặc tên **admin**.
+- UI: `/bien-ban` — tải số liệu → nhập giải trình (K–O + mục III) → Lưu → **Xuất Excel theo mẫu** hoặc **In A4**.
+
 ### 4.5 Chốt số / hủy đợt (admin)
 - `close`: chốt số, khóa đợt vĩnh viễn (mục 3.1). Hiện tóm tắt preflight trước khi chốt.
 - `cancel`: hủy đợt đang mở (xóa counts + session; zone_locks cascade). Cần gõ đúng tên đầy đủ kho. **Đợt test dùng hủy, không chốt.**

@@ -94,19 +94,24 @@ PIN = biến môi trường `ADMIN_PIN` (≥ 4 ký tự). Không ghi PIN vào t�
 2. In / tải **phiếu recheck** (HTML hoặc Excel) — không cần PIN.
 3. Đối chiếu; nếu lệch → **Mở khóa** → sửa lịch sử → khóa lại.
 
-### In / xuất biên bản theo vị trí (khuyến nghị để ký A4)
+### Biên bản theo mẫu K9 (khuyến nghị — có giải trình)
 
-1. Đăng nhập bất kỳ tên nào, chọn đúng kho / đợt đang mở.
-2. Ở panel **Khu / vị trí kiểm kê**, chọn đúng vị trí → **In biên bản A4** (mở cửa sổ in, khổ A4) hoặc **Excel biên bản**.
-3. Trên máy in / hộp thoại in: chọn **A4**, lề hẹp, tắt header/footer URL nếu trình duyệt thêm.
-4. Hai bên ký: **Bên đi kiểm** và **Bên cửa hàng**.
-5. (Tuỳ chọn) Trang Phân tích / Cấn trừ / … → tải báo cáo → chọn vị trí → In A4 / Excel vị trí / **Excel mọi vị trí (mỗi sheet)**.
+1. Đăng nhập **Phuong** (PIN) hoặc **admin** → mở **/bien-ban** (nút **Biên bản mẫu K9** trên trang chủ).
+2. Chọn kho / đợt → **Tải số liệu**.
+3. Chọn phạm vi: **Toàn chi nhánh** hoặc **một vị trí**.
+4. Điền thông tin chung + **giải trình cửa hàng** (mục III) và từng mã lệch (nhóm nguyên nhân, giải trình CH, phương án, số CT, ghi chú kho).
+5. **Lưu giải trình** (lưu DB theo đợt + phạm vi).
+6. **Xuất Excel theo mẫu K9** (đúng file mẫu) hoặc **In A4** để ký.
 
-### Xuất biên bản cả chi nhánh (file tổng)
+### In / xuất biên bản nhanh theo vị trí (A4)
 
-1. Đăng nhập Phuong (PIN), **admin**, hoặc **Ketoan**.
-2. Trang chủ → **Biên bản cả CN** (có cảnh báo nếu file quá dài), hoặc trên trang báo cáo sau khi tải.
-3. File Excel: sheet Bìa + Chi tiết + Lượt đếm + Chữ ký 2 bên — **không** dùng để in ký từng khu.
+1. Panel **Khu / vị trí** → **In biên bản A4** / Excel biên bản (ký nhanh, không qua form giải trình mẫu K9).
+2. Hộp thoại in: khổ **A4**; ký Bên đi kiểm + Bên cửa hàng.
+
+### Xuất biên bản cả chi nhánh (Excel cũ / file tổng)
+
+1. Phuong/admin/Ketoan → **Biên bản cả CN** (có cảnh báo nếu quá dài).
+2. Không thay mẫu K9; dùng khi cần file tổng nội bộ.
 
 ---
 

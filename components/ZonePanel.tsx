@@ -234,8 +234,12 @@ export default function ZonePanel({
         </button>
       </div>
       <div className="small text-muted mb-3">
-        Mọi tài khoản đều xem được từng vị trí (không cần PIN). Ưu tiên <strong>In biên bản A4</strong> theo từng vị
-        trí để hai bên ký — tránh file cả chi nhánh quá dài.
+        Mọi tài khoản đều xem được từng vị trí (không cần PIN). In biên bản A4 nhanh theo vị trí để ký; biên bản chính
+        thức theo mẫu K9 (có giải trình) tại{' '}
+        <a href="/bien-ban" className="fw-bold">
+          /bien-ban
+        </a>
+        .
         {canEdit ? (
           <>
             {' '}

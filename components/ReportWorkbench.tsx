@@ -427,16 +427,19 @@ export default function ReportWorkbench({ title, subtitle, children }: Props) {
                 </button>
               </div>
             </div>
-            <div className="mt-2">
+            <div className="mt-2 d-flex flex-wrap gap-2 align-items-center">
+              <a className="btn btn-dark btn-sm fw-bold" href="/bien-ban">
+                📋 Biên bản mẫu K9 (giải trình + xuất)
+              </a>
               <button
                 type="button"
                 className="btn btn-outline-dark btn-sm"
                 onClick={exportBienBanBranch}
                 disabled={busy}
               >
-                📄 Biên bản cả chi nhánh (Excel — có thể rất dài)
+                📄 Biên bản cả chi nhánh (Excel cũ — có thể rất dài)
               </button>
-              <span className="small text-muted ms-2">Chỉ dùng khi cần file tổng; ký tay nên in theo vị trí.</span>
+              <span className="small text-muted">Ưu tiên mẫu K9; ký A4 theo vị trí trên /bien-ban hoặc ZonePanel.</span>
             </div>
           </div>
         )}

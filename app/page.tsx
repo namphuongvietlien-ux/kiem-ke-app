@@ -996,6 +996,9 @@ export default function Home() {
                 {isExporting ? 'Đang xuất…' : 'Excel chênh lệch'}
               </button>
             )}
+            <a className="btn btn-dark fw-bold" href="/bien-ban">
+              Biên bản mẫu K9
+            </a>
             <button
               type="button"
               className="btn btn-outline-dark fw-bold"
@@ -1365,15 +1368,19 @@ export default function Home() {
                             {isExporting ? '⏳ ĐANG XUẤT FILE EXCEL...' : '📥 TẢI BÁO CÁO CHÊNH LỆCH (EXCEL)'}
                           </button>
                         )}
+                        <a className="btn btn-dark w-100 fw-bold py-2 mb-2" href="/bien-ban">
+                          📋 BIÊN BẢN MẪU K9 (GIẢI TRÌNH + XUẤT)
+                        </a>
                         <button
                           className="btn btn-outline-dark w-100 fw-bold py-2 mb-2"
                           onClick={() => handleExportBienBan(null)}
                           disabled={isExporting}
                         >
-                          {isExporting ? '⏳ ĐANG XUẤT BIÊN BẢN...' : '📄 BIÊN BẢN CẢ CHI NHÁNH (EXCEL)'}
+                          {isExporting ? '⏳ ĐANG XUẤT BIÊN BẢN...' : '📄 BIÊN BẢN CẢ CHI NHÁNH (EXCEL CŨ)'}
                         </button>
                         <div className="small text-muted mb-2">
-                          Ký A4 theo vị trí: dùng <strong>In biên bản A4</strong> trong panel Khu / vị trí bên trên.
+                          Ưu tiên <strong>mẫu K9</strong> (nhập giải trình rồi xuất/in). Ký nhanh theo vị trí: panel Khu /
+                          vị trí → In biên bản A4.
                         </div>
                         {canViewAll && (
                           <>
