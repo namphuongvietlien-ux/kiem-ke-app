@@ -97,7 +97,14 @@ Dùng khi kiểm cuốn chiếu theo khu (Q7) trong lúc vẫn bán hàng.
 ### 4.4b Biên bản kiểm kê theo chi nhánh
 - Xuất Excel chứng từ **"Biên bản kiểm kê" + tên chi nhánh/kho** (`lib/bien-ban.ts` → `buildBienBanWorkbook`).
 - Nguồn cùng `/api/export` (PIN hoặc admin/Ketoan qua `allowReadAccess`). Sheet: `Bia`, `ChiTiet` (tồn sổ / thực tế / chênh lệch / người kiểm / vị trí / thời gian…), `ChiTietLuotDem`, `ChuKy` (chữ ký 2 bên: bên đi kiểm + bên cửa hàng).
-- UI: nút trên trang chủ (Phuong / admin / Ketoan) và `ReportWorkbench` sau khi tải báo cáo.
+- UI: nút trên trang chủ (Phuong / admin / Ketoan) và `ReportWorkbench` sau khi tải báo cáo — **có thể rất dài**; ưu tiên biên bản theo vị trí (4.4c) khi cần in ký A4.
+
+### 4.4c Biên bản kiểm kê theo vị trí (A4)
+- Mục tiêu: **một biên bản / vị trí** (hoặc Excel nhiều sheet), in khổ A4 để 2 bên ký — tránh dump cả chi nhánh (~hàng trăm trang).
+- `lib/bien-ban.ts`: `buildBienBanLinesForLocation`, `printBienBanLocation` (HTML `@page A4`), `buildBienBanLocationWorkbook`, `buildBienBanAllLocationsWorkbook`.
+- Nguồn vị trí: `GET /api/zones/slip` (bổ sung `slHeThong` + `counts` lượt đếm; **không PIN**, như phiếu recheck) hoặc counts từ `/api/export` trên `ReportWorkbench`.
+- Nội dung: tiêu đề Biên bản kiểm kê + chi nhánh + vị trí; cột tồn sổ / thực tế tại vị trí / chênh; người kiểm; thời gian; chữ ký **Bên đi kiểm** + **Bên cửa hàng**.
+- UI: `ZonePanel` — **In biên bản A4** / **Excel biên bản** từng khu; `ReportWorkbench` — chọn vị trí, in A4, Excel 1 vị trí, hoặc Excel mọi vị trí (mỗi sheet).
 
 ### 4.5 Chốt số / hủy đợt (admin)
 - `close`: chốt số, khóa đợt vĩnh viễn (mục 3.1). Hiện tóm tắt preflight trước khi chốt.

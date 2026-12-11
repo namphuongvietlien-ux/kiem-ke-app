@@ -78,7 +78,8 @@ PIN = biến môi trường `ADMIN_PIN` (≥ 4 ký tự). Không ghi PIN vào t�
 - **Hủy đợt** — chỉ đợt đang mở; đợt test nên **Hủy**, không chốt.
 - **Nạp lại tồn** / **Cập nhật danh mục** / **Tồn lúc chốt** (tuỳ chọn).
 - **Xuất báo cáo Excel** — nhiều sheet (mục 4).
-- **Xuất biên bản kiểm kê** — Excel chứng từ theo chi nhánh, chữ ký 2 bên (đi kiểm + cửa hàng).
+- **Biên bản theo vị trí (A4)** — panel Khu / vị trí: **In biên bản A4** hoặc Excel từng khu để hai bên ký (ưu tiên dùng cái này).
+- **Biên bản cả chi nhánh** — Excel tổng (có thể rất dài); chỉ khi cần file lưu trữ cả kho.
 - **Khóa khu** — panel khu (`ZonePanel`); khóa/mở vẫn cần PIN.
 
 ### Nhân viên đang đếm
@@ -93,11 +94,19 @@ PIN = biến môi trường `ADMIN_PIN` (≥ 4 ký tự). Không ghi PIN vào t�
 2. In / tải **phiếu recheck** (HTML hoặc Excel) — không cần PIN.
 3. Đối chiếu; nếu lệch → **Mở khóa** → sửa lịch sử → khóa lại.
 
-### Xuất biên bản kiểm kê
+### In / xuất biên bản theo vị trí (khuyến nghị để ký A4)
 
-1. Đăng nhập Phuong (nhập PIN khi được hỏi), **admin**, hoặc **Ketoan**.
-2. Chọn đúng kho / đợt → bấm **Biên bản kiểm kê** (trang chủ) hoặc **Xuất biên bản kiểm kê** trên trang Phân tích / Cấn trừ / Kế toán / MISA sau khi tải báo cáo.
-3. File Excel: sheet Bìa + Chi tiết + Lượt đếm + Chữ ký 2 bên.
+1. Đăng nhập bất kỳ tên nào, chọn đúng kho / đợt đang mở.
+2. Ở panel **Khu / vị trí kiểm kê**, chọn đúng vị trí → **In biên bản A4** (mở cửa sổ in, khổ A4) hoặc **Excel biên bản**.
+3. Trên máy in / hộp thoại in: chọn **A4**, lề hẹp, tắt header/footer URL nếu trình duyệt thêm.
+4. Hai bên ký: **Bên đi kiểm** và **Bên cửa hàng**.
+5. (Tuỳ chọn) Trang Phân tích / Cấn trừ / … → tải báo cáo → chọn vị trí → In A4 / Excel vị trí / **Excel mọi vị trí (mỗi sheet)**.
+
+### Xuất biên bản cả chi nhánh (file tổng)
+
+1. Đăng nhập Phuong (PIN), **admin**, hoặc **Ketoan**.
+2. Trang chủ → **Biên bản cả CN** (có cảnh báo nếu file quá dài), hoặc trên trang báo cáo sau khi tải.
+3. File Excel: sheet Bìa + Chi tiết + Lượt đếm + Chữ ký 2 bên — **không** dùng để in ký từng khu.
 
 ---
 

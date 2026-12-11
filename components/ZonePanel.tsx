@@ -1,6 +1,14 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
+import * as XLSX from 'xlsx';
+import {
+  buildBienBanLinesForLocation,
+  buildBienBanLocationWorkbook,
+  printBienBanLocation,
+  type BienBanLine,
+} from '@/lib/bien-ban';
+import type { ExportCountRow, ExportSessionInfo } from '@/lib/export-report';
 import { downloadZoneSlipExcel, printZoneSlip } from '@/lib/zone-slip';
 
 type Zone = {
@@ -93,19 +101,23 @@ export default function ZonePanel({
     setBusy(false);
   };
 
-  /** Xem / in / Excel phiếu theo vị trí — không cần PIN. */
+  const fetchSlip = async (location: string) => {
+    const qs = new URLSearchParams({
+      store,
+      location,
+      user: userName,
+      ...(sessionId ? { sessionId: String(sessionId) } : {}),
+    });
+    const res = await fetch(`/api/zones/slip?${qs.toString()}`);
+    return res.json();
+  };
+
+  /** Xem / in / Excel phiếu recheck theo vị trí — không cần PIN. */
   const exportSlip = async (location: string, mode: 'print' | 'excel') => {
     if (!canExportSlip || busy) return;
     setBusy(true);
     try {
-      const qs = new URLSearchParams({
-        store,
-        location,
-        user: userName,
-        ...(sessionId ? { sessionId: String(sessionId) } : {}),
-      });
-      const res = await fetch(`/api/zones/slip?${qs.toString()}`);
-      const result = await res.json();
+      const result = await fetchSlip(location);
       if (!result.success) {
         alert('❌ ' + (result.error || 'Không tải được phiếu'));
         setBusy(false);
@@ -130,6 +142,86 @@ export default function ZonePanel({
     setBusy(false);
   };
 
+  /** Biên bản kiểm kê theo vị trí — in A4 hoặc Excel, chữ ký 2 bên. */
+  const exportBienBan = async (location: string, mode: 'print' | 'excel') => {
+    if (!canExportSlip || busy) return;
+    setBusy(true);
+    try {
+      const result = await fetchSlip(location);
+      if (!result.success) {
+        alert('❌ ' + (result.error || 'Không tải được biên bản'));
+        setBusy(false);
+        return;
+      }
+
+      const rows = (result.rows || []) as Array<{
+        maHang: string;
+        tenHang: string;
+        dvt: string;
+        slThucTe: number;
+        slHeThong?: number;
+        soLanDem: number;
+        nguoiDem: string;
+        thoiGianKiem?: string;
+        isOutside: boolean;
+      }>;
+
+      const countsAtLocation: ExportCountRow[] = ((result.counts || []) as ExportCountRow[]).map((c) => ({
+        ...c,
+        tenHang: c.tenHang || rows.find((r) => r.maHang === c.maHang)?.tenHang || '',
+        dvt: c.dvt || rows.find((r) => r.maHang === c.maHang)?.dvt || '',
+      }));
+
+      let lines: BienBanLine[];
+      if (countsAtLocation.length) {
+        lines = buildBienBanLinesForLocation(countsAtLocation);
+      } else {
+        lines = rows.map((r, i) => ({
+          stt: i + 1,
+          maHang: r.maHang,
+          tenHang: r.tenHang,
+          dvt: r.dvt,
+          tonSo: Number(r.slHeThong) || 0,
+          thucTe: r.slThucTe,
+          chenhLech: r.slThucTe - (Number(r.slHeThong) || 0),
+          trangThai: '',
+          nguoiKiem: r.nguoiDem || '',
+          viTriKiem: result.meta.locationLabel,
+          thoiGianKiem: r.thoiGianKiem || '',
+          soLanDem: r.soLanDem,
+          ghiChu: '',
+          ngoaiDanhMuc: Boolean(r.isOutside),
+        }));
+      }
+
+      const meta = {
+        storeLabel: result.meta.storeLabel || storeLabel,
+        location: result.meta.location ?? location,
+        locationLabel: result.meta.locationLabel,
+        session: (result.meta.session || null) as ExportSessionInfo | null,
+        locked: Boolean(result.meta.locked),
+        lockedAt: result.meta.lockedAt ?? null,
+        lockedBy: result.meta.lockedBy ?? null,
+        printedAt: result.meta.printedAt
+          ? new Date(result.meta.printedAt).toLocaleString('vi-VN', {
+              timeZone: 'Asia/Ho_Chi_Minh',
+              hour12: false,
+            })
+          : undefined,
+      };
+
+      if (mode === 'print') {
+        printBienBanLocation({ meta, lines, countsAtLocation });
+      } else {
+        const { workbook, fileName } = buildBienBanLocationWorkbook({ meta, lines, countsAtLocation });
+        XLSX.writeFile(workbook, fileName);
+      }
+    } catch {
+      alert('❌ Lỗi mạng khi lấy biên bản');
+    }
+    setBusy(false);
+  };
+
   const known = new Set(zones.map((z) => z.location));
   const extraSuggestions = suggestedLocations.filter((s) => s.trim() && !known.has(s.trim()));
 
@@ -142,14 +234,15 @@ export default function ZonePanel({
         </button>
       </div>
       <div className="small text-muted mb-3">
-        Mọi tài khoản đều xem được từng vị trí (không cần PIN).
+        Mọi tài khoản đều xem được từng vị trí (không cần PIN). Ưu tiên <strong>In biên bản A4</strong> theo từng vị
+        trí để hai bên ký — tránh file cả chi nhánh quá dài.
         {canEdit ? (
           <>
             {' '}
-            Kiểm xong một khu thì <strong>khóa khu</strong> (cần PIN) để không bị thêm/sửa nhầm. Xuất phiếu để recheck tay; lệch thì mở khóa rồi sửa.
+            Kiểm xong một khu thì <strong>khóa khu</strong> (cần PIN). Phiếu recheck để đối chiếu tay; lệch thì mở khóa rồi sửa.
           </>
         ) : (
-          <> Xuất phiếu recheck để đối chiếu; khóa/mở khóa khu chỉ dành cho Phuong.</>
+          <> Phiếu recheck để đối chiếu; khóa/mở khóa khu chỉ dành cho Phuong.</>
         )}
       </div>
 
@@ -184,12 +277,29 @@ export default function ZonePanel({
                 </div>
                 {canExportSlip && (
                   <div className="d-flex flex-column gap-1">
-                    <div className="d-flex gap-1">
+                    <div className="d-flex gap-1 flex-wrap">
+                      <button
+                        className="btn btn-dark btn-sm fw-bold"
+                        disabled={busy || z.countRows === 0}
+                        onClick={() => exportBienBan(z.location, 'print')}
+                        title="Biên bản kiểm kê khổ A4 — chữ ký 2 bên"
+                      >
+                        🖨️ In biên bản A4
+                      </button>
+                      <button
+                        className="btn btn-outline-dark btn-sm fw-bold"
+                        disabled={busy || z.countRows === 0}
+                        onClick={() => exportBienBan(z.location, 'excel')}
+                      >
+                        📄 Excel biên bản
+                      </button>
+                    </div>
+                    <div className="d-flex gap-1 flex-wrap">
                       <button className="btn btn-outline-primary btn-sm fw-bold" disabled={busy} onClick={() => exportSlip(z.location, 'print')}>
-                        🖨️ In phiếu
+                        🖨️ Phiếu recheck
                       </button>
                       <button className="btn btn-outline-success btn-sm fw-bold" disabled={busy} onClick={() => exportSlip(z.location, 'excel')}>
-                        📥 Excel
+                        📥 Excel recheck
                       </button>
                     </div>
                     {canEdit &&

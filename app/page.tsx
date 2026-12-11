@@ -880,8 +880,15 @@ export default function Home() {
     setIsExporting(false);
   };
 
-  /** Biên bản kiểm kê theo chi nhánh — chứng từ chữ ký 2 bên. */
+  /** Biên bản kiểm kê theo chi nhánh — file tổng (có thể rất dài). Ưu tiên in theo vị trí trên ZonePanel. */
   const handleExportBienBan = async (sessionId: number | null = null) => {
+    if (
+      !confirm(
+        'Đây là biên bản CẢ CHI NHÁNH — có thể dài hàng trăm trang.\n\nĐể ký A4 theo từng vị trí: dùng nút «In biên bản A4» trong panel Khu / vị trí.\n\nVẫn xuất Excel cả chi nhánh?'
+      )
+    ) {
+      return;
+    }
     setIsExporting(true);
     try {
       const result = await fetchExportPayload(sessionId, 'Nhập mã PIN quản trị để xuất biên bản kiểm kê:');
@@ -1000,7 +1007,7 @@ export default function Home() {
                 else alert('Chưa có đợt kiểm kê để xuất biên bản.');
               }}
             >
-              {isExporting ? 'Đang xuất…' : 'Biên bản kiểm kê'}
+              {isExporting ? 'Đang xuất…' : 'Biên bản cả CN'}
             </button>
             <a className="btn btn-outline-info fw-bold" href="/phan-tich">Phân tích</a>
             <a className="btn btn-outline-warning fw-bold text-dark" href="/can-tru">Cấn trừ</a>
@@ -1291,7 +1298,7 @@ export default function Home() {
                                 <button className="btn btn-outline-primary btn-sm fw-bold" onClick={() => handleExportReport(s.id)} disabled={isExporting}>📥 Báo cáo</button>
                               )}
                               {(canViewAll || isKetoan) && (
-                                <button className="btn btn-outline-dark btn-sm fw-bold" onClick={() => handleExportBienBan(s.id)} disabled={isExporting}>📄 Biên bản</button>
+                                <button className="btn btn-outline-dark btn-sm fw-bold" onClick={() => handleExportBienBan(s.id)} disabled={isExporting}>📄 Biên bản CN</button>
                               )}
                               <button className="btn btn-outline-info btn-sm fw-bold" onClick={() => { setViewSessionId(s.id); setHistorySearchTerm(""); setHistoryUserFilter(""); setStep(5); fetchHistory(s.id); }}>📋 Xem</button>
                             </div>
@@ -1303,13 +1310,21 @@ export default function Home() {
                 )}
               </div>
 
-              {sessionCurrent && (
+              {(sessionCurrent || viewSessionId || sessionPast[0]) && (
                 <ZonePanel
                   store={store}
                   storeLabel={displayStoreName(store)}
-                  sessionId={sessionCurrent.id}
+                  sessionId={
+                    sessionCurrent && (!viewSessionId || viewSessionId === sessionCurrent.id)
+                      ? sessionCurrent.id
+                      : viewSessionId || sessionPast[0]?.id || null
+                  }
                   canExportSlip
-                  canEdit={isAdmin}
+                  canEdit={Boolean(
+                    isAdmin &&
+                      sessionCurrent &&
+                      (!viewSessionId || viewSessionId === sessionCurrent.id)
+                  )}
                   userName={userName}
                   suggestedLocations={locationOptions}
                 />
@@ -1355,8 +1370,11 @@ export default function Home() {
                           onClick={() => handleExportBienBan(null)}
                           disabled={isExporting}
                         >
-                          {isExporting ? '⏳ ĐANG XUẤT BIÊN BẢN...' : '📄 XUẤT BIÊN BẢN KIỂM KÊ (EXCEL)'}
+                          {isExporting ? '⏳ ĐANG XUẤT BIÊN BẢN...' : '📄 BIÊN BẢN CẢ CHI NHÁNH (EXCEL)'}
                         </button>
+                        <div className="small text-muted mb-2">
+                          Ký A4 theo vị trí: dùng <strong>In biên bản A4</strong> trong panel Khu / vị trí bên trên.
+                        </div>
                         {canViewAll && (
                           <>
                             <a className="btn btn-outline-success w-100 fw-bold py-2 mb-2" href="/misa-adjust">
