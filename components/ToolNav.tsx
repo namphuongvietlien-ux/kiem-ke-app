@@ -4,6 +4,7 @@ import React from 'react';
 
 const LINKS = [
   { href: '/', label: 'Kiểm kê' },
+  { href: '/bien-ban', label: 'Biên bản K9' },
   { href: '/phan-tich', label: 'Phân tích' },
   { href: '/can-tru', label: 'Cấn trừ' },
   { href: '/ke-toan', label: 'Kế toán xác nhận' },

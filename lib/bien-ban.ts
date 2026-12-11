@@ -135,6 +135,7 @@ export function buildBienBanWorkbook(opts: {
     ['Tổng số thiếu', summary.totalShortageQty],
     [],
     ['Ghi chú'],
+    ['Biên bản cả chi nhánh — có thể rất dài. Để ký A4 theo từng vị trí, dùng In biên bản A4 trên panel Khu / vị trí.'],
     ['Biên bản dùng để lưu trữ / chứng từ. Chữ ký xác nhận ở sheet ChuKy.'],
     ['Tồn kho (sổ) = tồn phần mềm tại thời điểm lấy tồn đợt. Thực tế = tổng số đã đếm (ĐVT cơ sở).'],
   ]);
@@ -239,4 +240,459 @@ export function buildBienBanWorkbook(opts: {
 
   const fileName = `BienBanKiemKe_${slug(storeLabel)}${session?.name ? `_${slug(session.name)}` : ''}.xlsx`;
   return { workbook, fileName };
+}
+
+export type BienBanLocationInfo = {
+  location: string;
+  locationLabel: string;
+  rowCount: number;
+  itemCount: number;
+  totalQty: number;
+};
+
+export type BienBanLocationMeta = {
+  storeLabel: string;
+  location: string;
+  locationLabel: string;
+  session: ExportSessionInfo | null;
+  locked?: boolean;
+  lockedAt?: string | null;
+  lockedBy?: string | null;
+  printedAt?: string;
+};
+
+const locationLabelOf = (location: string) => (location.trim() ? location : '(Không có vị trí)');
+
+/** Danh sách vị trí có lượt đếm — dùng để chọn xuất biên bản từng khu. */
+export function listBienBanLocations(counts: ExportCountRow[]): BienBanLocationInfo[] {
+  const map = new Map<string, { rowCount: number; items: Set<string>; totalQty: number }>();
+  for (const c of counts) {
+    const loc = c.location || '';
+    let agg = map.get(loc);
+    if (!agg) {
+      agg = { rowCount: 0, items: new Set(), totalQty: 0 };
+      map.set(loc, agg);
+    }
+    agg.rowCount += 1;
+    agg.items.add(`${c.isOutside ? '1' : '0'}|${c.maHang}`);
+    agg.totalQty += Number(c.slThucTe) || 0;
+  }
+  return [...map.entries()]
+    .map(([location, agg]) => ({
+      location,
+      locationLabel: locationLabelOf(location),
+      rowCount: agg.rowCount,
+      itemCount: agg.items.size,
+      totalQty: agg.totalQty,
+    }))
+    .sort((a, b) => a.locationLabel.localeCompare(b.locationLabel, 'vi'));
+}
+
+export function filterCountsByLocation(counts: ExportCountRow[], location: string): ExportCountRow[] {
+  const key = location || '';
+  return counts.filter((c) => (c.location || '') === key);
+}
+
+/**
+ * Gom dòng biên bản theo đúng một vị trí.
+ * Tồn sổ = tồn phần mềm (sys) gắn trên dòng đếm; thực tế = tổng SL đếm tại vị trí;
+ * chênh = thực tế tại vị trí − tồn sổ (tham chiếu — không thay biên bản / báo cáo toàn chi nhánh).
+ */
+export function buildBienBanLinesForLocation(countsAtLocation: ExportCountRow[]): BienBanLine[] {
+  type Agg = {
+    maHang: string;
+    tenHang: string;
+    dvt: string;
+    tonSo: number;
+    thucTe: number;
+    users: string[];
+    times: string[];
+    soLan: number;
+    ngoaiDanhMuc: boolean;
+  };
+  const byKey = new Map<string, Agg>();
+
+  for (const c of countsAtLocation) {
+    const key = `${c.isOutside ? '1' : '0'}|${c.maHang}`;
+    let agg = byKey.get(key);
+    if (!agg) {
+      agg = {
+        maHang: c.maHang,
+        tenHang: c.tenHang,
+        dvt: c.dvt,
+        tonSo: Number(c.slHeThong) || 0,
+        thucTe: 0,
+        users: [],
+        times: [],
+        soLan: 0,
+        ngoaiDanhMuc: Boolean(c.isOutside),
+      };
+      byKey.set(key, agg);
+    }
+    agg.thucTe += Number(c.slThucTe) || 0;
+    agg.soLan += 1;
+    if (c.userName) agg.users.push(c.userName);
+    if (c.time) agg.times.push(c.time);
+    if (c.tenHang) agg.tenHang = c.tenHang;
+    if (c.dvt) agg.dvt = c.dvt;
+    // giữ tồn sổ mới nhất nếu có
+    if (c.slHeThong != null && !Number.isNaN(Number(c.slHeThong))) agg.tonSo = Number(c.slHeThong);
+  }
+
+  const lines = [...byKey.values()].sort((a, b) =>
+    a.tenHang.localeCompare(b.tenHang, 'vi') || a.maHang.localeCompare(b.maHang, 'vi')
+  );
+
+  return lines.map((l, i) => {
+    let thoiGian = '';
+    if (l.times.length === 1) thoiGian = l.times[0];
+    else if (l.times.length > 1) thoiGian = `${l.times[0]} → ${l.times[l.times.length - 1]}`;
+    return {
+      stt: i + 1,
+      maHang: l.maHang,
+      tenHang: l.tenHang,
+      dvt: l.dvt,
+      tonSo: l.tonSo,
+      thucTe: l.thucTe,
+      chenhLech: l.thucTe - l.tonSo,
+      trangThai: l.thucTe === l.tonSo ? 'Khớp' : l.thucTe > l.tonSo ? 'Dư' : 'Thiếu',
+      nguoiKiem: uniqueJoin(l.users),
+      viTriKiem: '',
+      thoiGianKiem: thoiGian,
+      soLanDem: l.soLan,
+      ghiChu: '',
+      ngoaiDanhMuc: l.ngoaiDanhMuc,
+    };
+  });
+}
+
+function escapeHtml(s: unknown) {
+  return String(s ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function locationMetaBits(meta: BienBanLocationMeta, lines: BienBanLine[], countsAtLocation: ExportCountRow[]) {
+  const checkers = uniqueJoin(countsAtLocation.map((c) => c.userName).concat(lines.map((l) => l.nguoiKiem)));
+  const first = countsAtLocation[0]?.time || lines[0]?.thoiGianKiem || '—';
+  const last = countsAtLocation.length
+    ? countsAtLocation[countsAtLocation.length - 1].time
+    : lines[lines.length - 1]?.thoiGianKiem || '—';
+  const printedAt =
+    meta.printedAt ||
+    new Date().toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour12: false });
+  return { checkers, first, last, printedAt };
+}
+
+/** Excel biên bản một vị trí — gọn để in A4 / ký. */
+export function buildBienBanLocationWorkbook(opts: {
+  meta: BienBanLocationMeta;
+  lines: BienBanLine[];
+  countsAtLocation?: ExportCountRow[];
+}): { workbook: XLSX.WorkBook; fileName: string } {
+  const { meta, lines } = opts;
+  const countsAtLocation = opts.countsAtLocation || [];
+  const { checkers, first, last, printedAt } = locationMetaBits(meta, lines, countsAtLocation);
+  const workbook = XLSX.utils.book_new();
+
+  const bia = XLSX.utils.aoa_to_sheet([
+    ['BIÊN BẢN KIỂM KÊ'],
+    [`Chi nhánh: ${meta.storeLabel}`],
+    [`Vị trí: ${meta.locationLabel}`],
+    [],
+    ['Chi nhánh', meta.storeLabel],
+    ['Vị trí / khu', meta.locationLabel],
+    ['Đợt kiểm kê', meta.session?.name || '—'],
+    ['Trạng thái đợt', meta.session?.status === 'closed' ? 'Đã chốt số' : 'Đang kiểm'],
+    ['Tồn kho (sổ) lấy lúc', fmt(meta.session?.stockTakenAt)],
+    [
+      'Trạng thái khu',
+      meta.locked
+        ? `Đã khóa (${fmt(meta.lockedAt)}${meta.lockedBy ? ` · ${meta.lockedBy}` : ''})`
+        : 'Chưa khóa',
+    ],
+    ['Thời gian kiểm tại vị trí', `${first} → ${last}`],
+    ['Người kiểm tại vị trí', checkers || '—'],
+    ['Ngày lập biên bản', printedAt],
+    [],
+    ['Tóm tắt vị trí'],
+    ['Số mã', lines.length],
+    ['Tổng thực tế tại vị trí', lines.reduce((s, l) => s + (Number(l.thucTe) || 0), 0)],
+    [],
+    ['Ghi chú'],
+    ['Biên bản theo từng vị trí — in khổ A4 để hai bên cùng ký.'],
+    ['Tồn sổ = tồn phần mềm toàn kho (tham chiếu). Thực tế = số đếm tại đúng vị trí này.'],
+    ['Chênh lệch cột này = thực tế tại vị trí − tồn sổ; đối chiếu toàn chi nhánh dùng báo cáo / biên bản tổng.'],
+  ]);
+  bia['!cols'] = [{ wch: 34 }, { wch: 52 }];
+  XLSX.utils.book_append_sheet(workbook, bia, 'Bia');
+
+  const chiTietData = lines.map((l) => ({
+    STT: l.stt,
+    'Mã hàng': l.maHang,
+    'Tên hàng': l.tenHang,
+    ĐVT: l.dvt,
+    'Tồn sổ': l.tonSo,
+    'Thực tế (vị trí)': l.thucTe ?? '',
+    Chênh: l.chenhLech ?? '',
+    'Người kiểm': l.nguoiKiem,
+    'Thời gian': l.thoiGianKiem,
+    'Số lần': l.soLanDem,
+    'Ngoài DM': l.ngoaiDanhMuc ? 'Có' : '',
+  }));
+  const chiTiet = XLSX.utils.json_to_sheet(chiTietData.length ? chiTietData : [{ STT: '' }]);
+  chiTiet['!cols'] = [
+    { wch: 5 },
+    { wch: 14 },
+    { wch: 40 },
+    { wch: 8 },
+    { wch: 10 },
+    { wch: 14 },
+    { wch: 10 },
+    { wch: 18 },
+    { wch: 26 },
+    { wch: 8 },
+    { wch: 10 },
+  ];
+  XLSX.utils.book_append_sheet(workbook, chiTiet, 'ChiTiet');
+
+  const chuKy = XLSX.utils.aoa_to_sheet([
+    ['CHỮ KÝ XÁC NHẬN BIÊN BẢN KIỂM KÊ THEO VỊ TRÍ'],
+    [],
+    ['Chi nhánh', meta.storeLabel],
+    ['Vị trí', meta.locationLabel],
+    ['Đợt kiểm kê', meta.session?.name || '—'],
+    ['Ngày lập', printedAt],
+    [],
+    ['Hai bên cùng ký xác nhận số liệu tại vị trí trên là đúng với kết quả kiểm kê thực tế.'],
+    [],
+    ['BÊN ĐI KIỂM', '', 'BÊN CỬA HÀNG'],
+    ['(Người / đoàn đi kiểm)', '', '(Đại diện cửa hàng / thủ kho)'],
+    [],
+    ['Họ tên: ........................', '', 'Họ tên: ........................'],
+    [],
+    [],
+    ['Chữ ký:', '', 'Chữ ký:'],
+    [],
+    [],
+    [],
+    ['Ngày ...... / ...... / ..........', '', 'Ngày ...... / ...... / ..........'],
+  ]);
+  chuKy['!cols'] = [{ wch: 36 }, { wch: 8 }, { wch: 36 }];
+  XLSX.utils.book_append_sheet(workbook, chuKy, 'ChuKy');
+
+  const fileName = `BienBan_${slug(meta.storeLabel)}_${slug(meta.locationLabel)}${
+    meta.session?.name ? `_${slug(meta.session.name)}` : ''
+  }.xlsx`;
+  return { workbook, fileName };
+}
+
+/** Một file Excel: mỗi vị trí một sheet ChiTiet (+ sheet Mục lục). */
+export function buildBienBanAllLocationsWorkbook(opts: {
+  storeLabel: string;
+  session: ExportSessionInfo | null;
+  counts: ExportCountRow[];
+}): { workbook: XLSX.WorkBook; fileName: string } {
+  const { storeLabel, session, counts } = opts;
+  const workbook = XLSX.utils.book_new();
+  const locations = listBienBanLocations(counts);
+  const printedAt = new Date().toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour12: false });
+
+  const mucLuc = XLSX.utils.aoa_to_sheet([
+    ['BIÊN BẢN KIỂM KÊ — THEO TỪNG VỊ TRÍ'],
+    [`Chi nhánh: ${storeLabel}`],
+    [`Đợt: ${session?.name || '—'}`],
+    [`Lập lúc: ${printedAt}`],
+    [],
+    ['In từng sheet vị trí khổ A4 (hoặc dùng nút In biên bản trên panel khu). Không dùng biên bản cả chi nhánh nếu quá dài.'],
+    [],
+    ['STT', 'Vị trí', 'Số mã', 'Số dòng đếm', 'Tổng SL', 'Tên sheet'],
+    ...locations.map((loc, i) => {
+      const sheetName = excelSheetName(loc.locationLabel, i);
+      return [i + 1, loc.locationLabel, loc.itemCount, loc.rowCount, loc.totalQty, sheetName];
+    }),
+  ]);
+  mucLuc['!cols'] = [{ wch: 6 }, { wch: 28 }, { wch: 10 }, { wch: 12 }, { wch: 12 }, { wch: 28 }];
+  XLSX.utils.book_append_sheet(workbook, mucLuc, 'MucLuc');
+
+  locations.forEach((loc, i) => {
+    const atLoc = filterCountsByLocation(counts, loc.location);
+    const lines = buildBienBanLinesForLocation(atLoc);
+    const { checkers, first, last } = locationMetaBits(
+      {
+        storeLabel,
+        location: loc.location,
+        locationLabel: loc.locationLabel,
+        session,
+      },
+      lines,
+      atLoc
+    );
+    const rows = [
+      ['BIÊN BẢN KIỂM KÊ'],
+      [`Chi nhánh: ${storeLabel}`],
+      [`Vị trí: ${loc.locationLabel}`],
+      [`Đợt: ${session?.name || '—'} · Người kiểm: ${checkers || '—'} · ${first} → ${last}`],
+      [],
+      ['STT', 'Mã hàng', 'Tên hàng', 'ĐVT', 'Tồn sổ', 'Thực tế', 'Chênh', 'Người kiểm', 'Thời gian', 'Ngoài DM'],
+      ...lines.map((l) => [
+        l.stt,
+        l.maHang,
+        l.tenHang,
+        l.dvt,
+        l.tonSo,
+        l.thucTe ?? '',
+        l.chenhLech ?? '',
+        l.nguoiKiem,
+        l.thoiGianKiem,
+        l.ngoaiDanhMuc ? 'Có' : '',
+      ]),
+      [],
+      ['BÊN ĐI KIỂM — Họ tên / chữ ký', '', '', 'BÊN CỬA HÀNG — Họ tên / chữ ký'],
+    ];
+    const sheet = XLSX.utils.aoa_to_sheet(rows);
+    sheet['!cols'] = [
+      { wch: 5 },
+      { wch: 14 },
+      { wch: 36 },
+      { wch: 8 },
+      { wch: 10 },
+      { wch: 10 },
+      { wch: 10 },
+      { wch: 16 },
+      { wch: 22 },
+      { wch: 10 },
+    ];
+    XLSX.utils.book_append_sheet(workbook, sheet, excelSheetName(loc.locationLabel, i));
+  });
+
+  const fileName = `BienBanTheoViTri_${slug(storeLabel)}${session?.name ? `_${slug(session.name)}` : ''}.xlsx`;
+  return { workbook, fileName };
+}
+
+function excelSheetName(label: string, index: number) {
+  const base = slug(label).slice(0, 22) || `ViTri_${index + 1}`;
+  const name = `${index + 1}_${base}`;
+  return name.slice(0, 31);
+}
+
+/** In HTML khổ A4 — ưu tiên ký tay 2 bên. */
+export function printBienBanLocation(opts: {
+  meta: BienBanLocationMeta;
+  lines: BienBanLine[];
+  countsAtLocation?: ExportCountRow[];
+}) {
+  const { meta, lines } = opts;
+  const countsAtLocation = opts.countsAtLocation || [];
+  const { checkers, first, last, printedAt } = locationMetaBits(meta, lines, countsAtLocation);
+  const totalThucTe = lines.reduce((s, l) => s + (Number(l.thucTe) || 0), 0);
+
+  const trs = lines
+    .map(
+      (l) => `<tr>
+      <td class="c">${l.stt}</td>
+      <td>${escapeHtml(l.maHang)}</td>
+      <td>${escapeHtml(l.tenHang)}${l.ngoaiDanhMuc ? ' <em>(ngoài DM)</em>' : ''}</td>
+      <td class="c">${escapeHtml(l.dvt)}</td>
+      <td class="n">${escapeHtml(l.tonSo)}</td>
+      <td class="n">${escapeHtml(l.thucTe ?? '')}</td>
+      <td class="n">${escapeHtml(l.chenhLech ?? '')}</td>
+      <td>${escapeHtml(l.nguoiKiem)}</td>
+      <td class="small">${escapeHtml(l.thoiGianKiem)}</td>
+    </tr>`
+    )
+    .join('');
+
+  const html = `<!DOCTYPE html><html lang="vi"><head><meta charset="utf-8"/>
+<title>Biên bản kiểm kê — ${escapeHtml(meta.locationLabel)}</title>
+<style>
+  @page { size: A4; margin: 10mm 12mm; }
+  * { box-sizing: border-box; }
+  body { font-family: "Times New Roman", Times, serif; font-size: 11px; color: #111; margin: 0; }
+  h1 { font-size: 16px; margin: 0 0 2px; text-align: center; text-transform: uppercase; letter-spacing: 0.02em; }
+  .sub { text-align: center; font-size: 12px; font-weight: bold; margin-bottom: 8px; }
+  .meta { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 16px; margin-bottom: 8px; line-height: 1.35; }
+  .meta div b { display: inline-block; min-width: 118px; font-weight: 600; }
+  table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+  th, td { border: 1px solid #222; padding: 2px 4px; vertical-align: top; word-wrap: break-word; }
+  th { background: #f0f0f0; font-size: 10px; text-align: center; }
+  td.c { text-align: center; }
+  td.n { text-align: right; font-variant-numeric: tabular-nums; }
+  td.small { font-size: 9px; }
+  col.c-stt { width: 4%; } col.c-ma { width: 11%; } col.c-ten { width: 28%; } col.c-dvt { width: 6%; }
+  col.c-num { width: 8%; } col.c-ng { width: 14%; } col.c-tg { width: 13%; }
+  .note { margin: 6px 0 0; font-size: 10px; color: #333; }
+  .sign { display: flex; justify-content: space-between; margin-top: 22px; page-break-inside: avoid; }
+  .sign div { width: 46%; text-align: center; font-size: 11px; line-height: 1.4; }
+  .sign .role { font-weight: bold; text-transform: uppercase; }
+  .sign .space { height: 48px; }
+  .noprint { margin: 0 0 10px; }
+  @media print {
+    .noprint { display: none !important; }
+    body { font-size: 10.5px; }
+    th, td { padding: 1px 3px; }
+  }
+</style></head><body>
+<div class="noprint">
+  <button type="button" onclick="window.print()" style="padding:8px 14px;font-weight:bold;">In biên bản A4</button>
+  <span style="margin-left:8px;color:#444;">Chọn khổ A4 · căn lề tối thiểu · tắt Headers/Footers nếu trình duyệt thêm URL.</span>
+</div>
+<h1>Biên bản kiểm kê</h1>
+<div class="sub">${escapeHtml(meta.storeLabel)} — Vị trí: ${escapeHtml(meta.locationLabel)}</div>
+<div class="meta">
+  <div><b>Chi nhánh:</b> ${escapeHtml(meta.storeLabel)}</div>
+  <div><b>Vị trí:</b> ${escapeHtml(meta.locationLabel)}${meta.locked ? ' (đã khóa)' : ''}</div>
+  <div><b>Đợt kiểm kê:</b> ${escapeHtml(meta.session?.name || '—')}</div>
+  <div><b>Người kiểm:</b> ${escapeHtml(checkers || '—')}</div>
+  <div><b>Thời gian kiểm:</b> ${escapeHtml(first)} → ${escapeHtml(last)}</div>
+  <div><b>Ngày lập:</b> ${escapeHtml(printedAt)}</div>
+  <div><b>Số mã / tổng SL:</b> ${lines.length} mã · ${escapeHtml(totalThucTe)}</div>
+  <div><b>Tồn sổ lấy lúc:</b> ${escapeHtml(fmt(meta.session?.stockTakenAt))}</div>
+</div>
+<table>
+  <colgroup>
+    <col class="c-stt"/><col class="c-ma"/><col class="c-ten"/><col class="c-dvt"/>
+    <col class="c-num"/><col class="c-num"/><col class="c-num"/><col class="c-ng"/><col class="c-tg"/>
+  </colgroup>
+  <thead>
+    <tr>
+      <th>STT</th><th>Mã hàng</th><th>Tên hàng</th><th>ĐVT</th>
+      <th>Tồn sổ</th><th>Thực tế</th><th>Chênh</th>
+      <th>Người kiểm</th><th>Thời gian</th>
+    </tr>
+  </thead>
+  <tbody>${trs || '<tr><td colspan="9" class="c">Chưa có dòng đếm tại vị trí này</td></tr>'}</tbody>
+</table>
+<p class="note">Tồn sổ = tồn phần mềm toàn kho (tham chiếu). Thực tế = số đếm tại vị trí này. Hai bên ký xác nhận kết quả kiểm tại vị trí.</p>
+<div class="sign">
+  <div>
+    <div class="role">Bên đi kiểm</div>
+    <div>(Người / đoàn đi kiểm kê)</div>
+    <div class="space"></div>
+    <div>Họ tên: ........................</div>
+    <div>Chữ ký</div>
+    <div>Ngày ...... / ...... / ..........</div>
+  </div>
+  <div>
+    <div class="role">Bên cửa hàng</div>
+    <div>(Đại diện cửa hàng / thủ kho)</div>
+    <div class="space"></div>
+    <div>Họ tên: ........................</div>
+    <div>Chữ ký</div>
+    <div>Ngày ...... / ...... / ..........</div>
+  </div>
+</div>
+<script>window.onload=function(){setTimeout(function(){window.print()},280)}</script>
+</body></html>`;
+
+  const w = window.open('', '_blank', 'noopener,noreferrer,width=900,height=700');
+  if (!w) {
+    alert('Trình duyệt đang chặn cửa sổ in. Hãy cho phép pop-up rồi thử lại.');
+    return;
+  }
+  w.document.open();
+  w.document.write(html);
+  w.document.close();
 }

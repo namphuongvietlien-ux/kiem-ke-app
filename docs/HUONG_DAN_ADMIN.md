@@ -78,7 +78,8 @@ PIN = biến môi trường `ADMIN_PIN` (≥ 4 ký tự). Không ghi PIN vào t�
 - **Hủy đợt** — chỉ đợt đang mở; đợt test nên **Hủy**, không chốt.
 - **Nạp lại tồn** / **Cập nhật danh mục** / **Tồn lúc chốt** (tuỳ chọn).
 - **Xuất báo cáo Excel** — nhiều sheet (mục 4).
-- **Xuất biên bản kiểm kê** — Excel chứng từ theo chi nhánh, chữ ký 2 bên (đi kiểm + cửa hàng).
+- **Biên bản theo vị trí (A4)** — panel Khu / vị trí: **In biên bản A4** hoặc Excel từng khu để hai bên ký (ưu tiên dùng cái này).
+- **Biên bản cả chi nhánh** — Excel tổng (có thể rất dài); chỉ khi cần file lưu trữ cả kho.
 - **Khóa khu** — panel khu (`ZonePanel`); khóa/mở vẫn cần PIN.
 
 ### Nhân viên đang đếm
@@ -93,11 +94,24 @@ PIN = biến môi trường `ADMIN_PIN` (≥ 4 ký tự). Không ghi PIN vào t�
 2. In / tải **phiếu recheck** (HTML hoặc Excel) — không cần PIN.
 3. Đối chiếu; nếu lệch → **Mở khóa** → sửa lịch sử → khóa lại.
 
-### Xuất biên bản kiểm kê
+### Biên bản theo mẫu K9 (khuyến nghị — có giải trình)
 
-1. Đăng nhập Phuong (nhập PIN khi được hỏi), **admin**, hoặc **Ketoan**.
-2. Chọn đúng kho / đợt → bấm **Biên bản kiểm kê** (trang chủ) hoặc **Xuất biên bản kiểm kê** trên trang Phân tích / Cấn trừ / Kế toán / MISA sau khi tải báo cáo.
-3. File Excel: sheet Bìa + Chi tiết + Lượt đếm + Chữ ký 2 bên.
+1. Đăng nhập **Phuong** (PIN) hoặc **admin** → mở **/bien-ban** (nút **Biên bản mẫu K9** trên trang chủ).
+2. Chọn kho / đợt → **Tải số liệu**.
+3. Chọn phạm vi: **Toàn chi nhánh** hoặc **một vị trí**.
+4. Điền thông tin chung + **giải trình cửa hàng** (mục III) và từng mã lệch (nhóm nguyên nhân, giải trình CH, phương án, số CT, ghi chú kho).
+5. **Lưu giải trình** (lưu DB theo đợt + phạm vi).
+6. **Xuất Excel theo mẫu K9** (đúng file mẫu) hoặc **In A4** để ký.
+
+### In / xuất biên bản nhanh theo vị trí (A4)
+
+1. Panel **Khu / vị trí** → **In biên bản A4** / Excel biên bản (ký nhanh, không qua form giải trình mẫu K9).
+2. Hộp thoại in: khổ **A4**; ký Bên đi kiểm + Bên cửa hàng.
+
+### Xuất biên bản cả chi nhánh (Excel cũ / file tổng)
+
+1. Phuong/admin/Ketoan → **Biên bản cả CN** (có cảnh báo nếu quá dài).
+2. Không thay mẫu K9; dùng khi cần file tổng nội bộ.
 
 ---
 

@@ -25,7 +25,17 @@ type ZoneRow = {
   locked_by: string | null;
 };
 
-/** Phiếu recheck theo khu — xem tự do (không PIN). Khóa/mở khóa khu vẫn cần PIN ở POST /api/zones. */
+type CountEnrich = {
+  ma_hang: string;
+  location: string | null;
+  sys_qty: number | string | null;
+  count_qty: number | string | null;
+  counted_at: string;
+  user_name: string | null;
+  is_outside: boolean | null;
+};
+
+/** Phiếu recheck / biên bản theo khu — xem tự do (không PIN). Khóa/mở khóa khu vẫn cần PIN ở POST /api/zones. */
 export async function GET(request: Request) {
   try {
     const params = new URL(request.url).searchParams;
@@ -48,19 +58,103 @@ export async function GET(request: Request) {
     const zone = ((zonesRes.data || []) as ZoneRow[]).find((z) => (z.location || '') === (location || ''));
     const locationLabel = zone?.location_label || (location.trim() ? location : '(Không có vị trí)');
 
-    const rows = ((data || []) as SlipRow[]).map((r, i) => ({
-      stt: i + 1,
-      maHang: r.ma_hang,
-      tenHang: r.ten_hang,
-      dvt: r.dvt,
-      maVach: r.ma_vach || '',
-      slThucTe: Number(r.sl_thuc_te),
-      soLanDem: Number(r.so_lan_dem),
-      nguoiDem: r.nguoi_dem || '',
-      lanDemCuoi: r.lan_dem_cuoi,
-      isOutside: Boolean(r.is_outside),
-      recheckQty: '',
-      recheckNote: '',
+    // Bổ sung tồn sổ + thời gian từng lượt để in biên bản theo vị trí (không cần đổi RPC).
+    const PAGE = 1000;
+    const enrich: CountEnrich[] = [];
+    const locKey = location || '';
+    for (let from = 0; ; from += PAGE) {
+      let q = db()
+        .from('counts')
+        .select('ma_hang,location,sys_qty,count_qty,counted_at,user_name,is_outside')
+        .eq('session_id', session.id)
+        .order('counted_at', { ascending: true })
+        .order('id', { ascending: true })
+        .range(from, from + PAGE - 1);
+      // Khớp chuỗi vị trí panel trả về; chuỗi rỗng gồm null/''.
+      if (locKey) q = q.eq('location', locKey);
+      else q = q.or('location.eq.,location.is.null');
+      const { data: page, error: countErr } = await q;
+      if (countErr) throw countErr;
+      const rows = (page || []) as CountEnrich[];
+      enrich.push(...rows);
+      if (rows.length < PAGE) break;
+    }
+
+    type Agg = {
+      sysQty: number;
+      times: string[];
+      users: string[];
+      qty: number;
+    };
+    const byKey = new Map<string, Agg>();
+    for (const c of enrich) {
+      const key = `${c.is_outside ? '1' : '0'}|${c.ma_hang}`;
+      let agg = byKey.get(key);
+      if (!agg) {
+        agg = { sysQty: Number(c.sys_qty) || 0, times: [], users: [], qty: 0 };
+        byKey.set(key, agg);
+      }
+      agg.qty += Number(c.count_qty) || 0;
+      if (c.sys_qty != null && !Number.isNaN(Number(c.sys_qty))) agg.sysQty = Number(c.sys_qty);
+      if (c.user_name) agg.users.push(c.user_name);
+      agg.times.push(
+        new Date(c.counted_at).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour12: false })
+      );
+    }
+
+    const uniqueJoin = (values: string[]) => {
+      const seen = new Set<string>();
+      const out: string[] = [];
+      for (const v of values) {
+        const t = v.trim();
+        if (!t) continue;
+        const k = t.toLowerCase();
+        if (seen.has(k)) continue;
+        seen.add(k);
+        out.push(t);
+      }
+      return out.join(', ');
+    };
+
+    const rows = ((data || []) as SlipRow[]).map((r, i) => {
+      const key = `${r.is_outside ? '1' : '0'}|${r.ma_hang}`;
+      const agg = byKey.get(key);
+      let thoiGianKiem = '';
+      if (agg?.times.length === 1) thoiGianKiem = agg.times[0];
+      else if (agg && agg.times.length > 1) thoiGianKiem = `${agg.times[0]} → ${agg.times[agg.times.length - 1]}`;
+
+      return {
+        stt: i + 1,
+        maHang: r.ma_hang,
+        tenHang: r.ten_hang,
+        dvt: r.dvt,
+        maVach: r.ma_vach || '',
+        slThucTe: Number(r.sl_thuc_te),
+        slHeThong: agg?.sysQty ?? 0,
+        soLanDem: Number(r.so_lan_dem),
+        nguoiDem: r.nguoi_dem || uniqueJoin(agg?.users || []),
+        lanDemCuoi: r.lan_dem_cuoi,
+        thoiGianKiem,
+        isOutside: Boolean(r.is_outside),
+        recheckQty: '',
+        recheckNote: '',
+      };
+    });
+
+    const countRows = enrich.map((c) => ({
+      time: new Date(c.counted_at).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour12: false }),
+      location: c.location || '',
+      maHang: c.ma_hang,
+      tenHang: '',
+      slHeThong: Number(c.sys_qty) || 0,
+      slThucTe: Number(c.count_qty) || 0,
+      dvt: '',
+      maVach: '',
+      userName: c.user_name || '',
+      isOutside: Boolean(c.is_outside),
+      enteredQty: null as number | null,
+      enteredDvt: '',
+      ratio: null as number | null,
     }));
 
     return NextResponse.json({
@@ -79,6 +173,7 @@ export async function GET(request: Request) {
         printedAt: new Date().toISOString(),
       },
       rows,
+      counts: countRows,
     });
   } catch (error) {
     return fail(error);

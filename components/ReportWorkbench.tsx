@@ -4,7 +4,15 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import * as XLSX from 'xlsx';
 import { STORE_LIST, canonicalStoreName, displayStoreName } from '@/lib/stores';
 import type { ExportCountRow, ExportReportRow, ExportSessionInfo, ExportSummary } from '@/lib/export-report';
-import { buildBienBanWorkbook } from '@/lib/bien-ban';
+import {
+  buildBienBanAllLocationsWorkbook,
+  buildBienBanLinesForLocation,
+  buildBienBanLocationWorkbook,
+  buildBienBanWorkbook,
+  filterCountsByLocation,
+  listBienBanLocations,
+  printBienBanLocation,
+} from '@/lib/bien-ban';
 import {
   enrichReportRows,
   parseMetaWorkbook,
@@ -76,6 +84,7 @@ export default function ReportWorkbench({ title, subtitle, children }: Props) {
   const [loadMsg, setLoadMsg] = useState('');
   const [catalogScope, setCatalogScope] = useState<CatalogScope>('all');
   const [productKind, setProductKind] = useState<ProductKindScope>('all');
+  const [bienBanLocation, setBienBanLocation] = useState<string | null>(null);
 
   /** Ưu tiên file Excel (nếu nạp) đè lên meta từ DB web */
   const meta = useMemo(() => {
@@ -209,9 +218,22 @@ export default function ReportWorkbench({ title, subtitle, children }: Props) {
     }
   };
 
-  const exportBienBan = () => {
+  const bienBanLocations = useMemo(() => listBienBanLocations(counts), [counts]);
+  const selectedBienBanLocation =
+    bienBanLocation != null && bienBanLocations.some((l) => l.location === bienBanLocation)
+      ? bienBanLocation
+      : bienBanLocations[0]?.location ?? null;
+
+  const exportBienBanBranch = () => {
     if (!raw.length || !summary) {
       alert('Hãy tải báo cáo trước khi xuất biên bản.');
+      return;
+    }
+    if (
+      !confirm(
+        'Biên bản cả chi nhánh có thể rất dài (hàng trăm trang). Nên in biên bản theo từng vị trí (A4) để ký.\n\nVẫn xuất file cả chi nhánh?'
+      )
+    ) {
       return;
     }
     const { workbook, fileName } = buildBienBanWorkbook({
@@ -220,6 +242,51 @@ export default function ReportWorkbench({ title, subtitle, children }: Props) {
       rows: raw,
       counts,
       summary,
+    });
+    XLSX.writeFile(workbook, fileName);
+  };
+
+  const exportBienBanLocation = (mode: 'print' | 'excel') => {
+    if (!counts.length) {
+      alert('Hãy tải báo cáo trước khi xuất biên bản theo vị trí.');
+      return;
+    }
+    if (selectedBienBanLocation == null) {
+      alert('Chọn vị trí cần xuất biên bản.');
+      return;
+    }
+    const atLoc = filterCountsByLocation(counts, selectedBienBanLocation);
+    if (!atLoc.length) {
+      alert('Vị trí này chưa có lượt đếm.');
+      return;
+    }
+    const lines = buildBienBanLinesForLocation(atLoc);
+    const locInfo = bienBanLocations.find((l) => l.location === selectedBienBanLocation);
+    const meta = {
+      storeLabel: displayStoreName(store),
+      location: selectedBienBanLocation,
+      locationLabel:
+        locInfo?.locationLabel ||
+        (selectedBienBanLocation.trim() ? selectedBienBanLocation : '(Không có vị trí)'),
+      session,
+    };
+    if (mode === 'print') {
+      printBienBanLocation({ meta, lines, countsAtLocation: atLoc });
+    } else {
+      const { workbook, fileName } = buildBienBanLocationWorkbook({ meta, lines, countsAtLocation: atLoc });
+      XLSX.writeFile(workbook, fileName);
+    }
+  };
+
+  const exportBienBanAllLocations = () => {
+    if (!counts.length) {
+      alert('Hãy tải báo cáo trước khi xuất biên bản theo vị trí.');
+      return;
+    }
+    const { workbook, fileName } = buildBienBanAllLocationsWorkbook({
+      storeLabel: displayStoreName(store),
+      session,
+      counts,
     });
     XLSX.writeFile(workbook, fileName);
   };
@@ -314,13 +381,66 @@ export default function ReportWorkbench({ title, subtitle, children }: Props) {
           </div>
         </div>
         {raw.length > 0 && summary && (
-          <div className="mt-2">
-            <button type="button" className="btn btn-outline-dark btn-sm fw-bold" onClick={exportBienBan} disabled={busy}>
-              📄 Xuất biên bản kiểm kê (Excel)
-            </button>
-            <span className="small text-muted ms-2">
-              Chứng từ theo chi nhánh · chữ ký 2 bên (đi kiểm + cửa hàng)
-            </span>
+          <div className="mt-3 pt-3 border-top">
+            <div className="fw-bold small mb-2">Biên bản kiểm kê theo vị trí (in A4 để ký)</div>
+            <div className="row g-2 align-items-end">
+              <div className="col-md-4">
+                <label className="form-label fw-bold small mb-1">Chọn vị trí</label>
+                <select
+                  className="form-select form-select-sm"
+                  value={selectedBienBanLocation ?? ''}
+                  onChange={(e) => setBienBanLocation(e.target.value)}
+                  disabled={!bienBanLocations.length}
+                >
+                  {!bienBanLocations.length && <option value="">Chưa có lượt đếm theo vị trí</option>}
+                  {bienBanLocations.map((l) => (
+                    <option key={l.location || '__empty'} value={l.location}>
+                      {l.locationLabel} · {l.itemCount} mã · {l.rowCount} dòng
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="col-md-8 d-flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  className="btn btn-dark btn-sm fw-bold"
+                  onClick={() => exportBienBanLocation('print')}
+                  disabled={busy || !bienBanLocations.length}
+                >
+                  🖨️ In biên bản A4
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-outline-dark btn-sm fw-bold"
+                  onClick={() => exportBienBanLocation('excel')}
+                  disabled={busy || !bienBanLocations.length}
+                >
+                  📄 Excel vị trí này
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-outline-secondary btn-sm fw-bold"
+                  onClick={exportBienBanAllLocations}
+                  disabled={busy || !bienBanLocations.length}
+                >
+                  📑 Excel mọi vị trí (mỗi sheet)
+                </button>
+              </div>
+            </div>
+            <div className="mt-2 d-flex flex-wrap gap-2 align-items-center">
+              <a className="btn btn-dark btn-sm fw-bold" href="/bien-ban">
+                📋 Biên bản mẫu K9 (giải trình + xuất)
+              </a>
+              <button
+                type="button"
+                className="btn btn-outline-dark btn-sm"
+                onClick={exportBienBanBranch}
+                disabled={busy}
+              >
+                📄 Biên bản cả chi nhánh (Excel cũ — có thể rất dài)
+              </button>
+              <span className="small text-muted">Ưu tiên mẫu K9; ký A4 theo vị trí trên /bien-ban hoặc ZonePanel.</span>
+            </div>
           </div>
         )}
         <div className="small text-muted mt-2">
