@@ -1,15 +1,23 @@
 import * as XLSX from 'xlsx';
 import type { ExportReportRow } from '@/lib/export-report';
+import { classifyProductKind, type ProductKindBucket } from '@/lib/product-kind';
 
 export type ProductMeta = {
   nhom: string;
   giaVon: number | null;
+  /** Raw web `category_group` (THUOC / HANG_HOA / …) nếu có */
+  categoryGroup?: string | null;
+  /** Raw web `sku_industry` (VT / TT / …) nếu có */
+  skuIndustry?: string | null;
 };
 
 export type EnrichedReportRow = ExportReportRow & {
   nhom: string;
   giaVon: number | null;
   giaTriLech: number | null;
+  categoryGroup: string | null;
+  skuIndustry: string | null;
+  productKind: ProductKindBucket;
 };
 
 const UNGROUPED = 'Chưa phân nhóm';
@@ -95,6 +103,8 @@ export function parseMetaWorkbook(buf: ArrayBuffer): {
     meta[ma] = {
       nhom: nhom || prev.nhom,
       giaVon: gia != null ? gia : prev.giaVon,
+      categoryGroup: prev.categoryGroup ?? null,
+      skuIndustry: prev.skuIndustry ?? null,
     };
   }
 
@@ -119,7 +129,10 @@ export function enrichReportRows(
     const giaVon = m?.giaVon ?? null;
     const absDiff = r.chenhLech == null ? null : Math.abs(r.chenhLech);
     const giaTriLech = giaVon != null && absDiff != null ? absDiff * giaVon : null;
-    return { ...r, nhom, giaVon, giaTriLech };
+    const categoryGroup = (m?.categoryGroup || '').trim() || null;
+    const skuIndustry = (m?.skuIndustry || '').trim() || null;
+    const productKind = classifyProductKind({ categoryGroup, skuIndustry, nhom });
+    return { ...r, nhom, giaVon, giaTriLech, categoryGroup, skuIndustry, productKind };
   });
 }
 

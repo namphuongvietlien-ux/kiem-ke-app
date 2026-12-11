@@ -53,7 +53,7 @@ export default function KeToanPage() {
       title="Kế toán xác nhận điều chỉnh"
       subtitle="Phân luồng: nháp → chờ KT → xác nhận → upload. Mọi thao tác ghi dấu vết."
     >
-      {({ store, pin, userName, sessionId, session, enriched, readOnly, pinOptional }) => (
+      {({ store, pin, userName, sessionId, session, enriched, catalogScope, productKind, readOnly, pinOptional }) => (
         <>
           <ToolNav current="/ke-toan" />
           <KeToanBody
@@ -63,6 +63,11 @@ export default function KeToanPage() {
             sessionId={sessionId}
             session={session}
             hasReport={enriched.length > 0}
+            allowedMaHang={
+              catalogScope === 'all' && productKind === 'all'
+                ? null
+                : new Set(enriched.map((r) => r.maHang))
+            }
             readOnly={readOnly}
             pinOptional={pinOptional}
           />
@@ -79,6 +84,7 @@ function KeToanBody({
   sessionId,
   session,
   hasReport,
+  allowedMaHang,
   readOnly,
   pinOptional,
 }: {
@@ -88,6 +94,8 @@ function KeToanBody({
   sessionId: number | null;
   session: ExportSessionInfo | null;
   hasReport: boolean;
+  /** Khi lọc DM / loại hàng trên workbench — chỉ hiện dòng thuộc phạm vi. */
+  allowedMaHang: Set<string> | null;
   readOnly: boolean;
   pinOptional: boolean;
 }) {
@@ -132,9 +140,10 @@ function KeToanBody({
   }, [hasReport, load, store, pin, sessionId]);
 
   const visible = useMemo(() => {
+    const scoped = allowedMaHang ? rows.filter((r) => allowedMaHang.has(r.maHang)) : rows;
     const t = filter.trim().toLowerCase();
-    if (!t) return rows;
-    return rows.filter(
+    if (!t) return scoped;
+    return scoped.filter(
       (r) =>
         r.maHang.toLowerCase().includes(t) ||
         r.ten.toLowerCase().includes(t) ||
@@ -142,7 +151,7 @@ function KeToanBody({
         r.confirmedBy.toLowerCase().includes(t) ||
         r.status.includes(t)
     );
-  }, [rows, filter]);
+  }, [rows, filter, allowedMaHang]);
 
   const toggle = (id: number) => {
     setSelected((prev) => {

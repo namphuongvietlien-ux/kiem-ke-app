@@ -15,6 +15,12 @@ import {
   filterByCatalogScope,
   type CatalogScope,
 } from '@/lib/catalog-filter';
+import {
+  PRODUCT_KIND_SCOPE_LABEL,
+  filterByProductKind,
+  productKindScopeCounts,
+  type ProductKindScope,
+} from '@/lib/product-kind';
 import nhomMapDefault from '@/data/nhom-map.json';
 import { canViewAllName, isKetoanName, isViewerName } from '@/lib/adjust-auth';
 
@@ -38,6 +44,7 @@ type Props = {
     enriched: EnrichedReportRow[];
     enrichedAll: EnrichedReportRow[];
     catalogScope: CatalogScope;
+    productKind: ProductKindScope;
     raw: ExportReportRow[];
     counts: ExportCountRow[];
     summary: ExportSummary | null;
@@ -66,6 +73,7 @@ export default function ReportWorkbench({ title, subtitle, children }: Props) {
   const [metaWarnings, setMetaWarnings] = useState<string[]>([]);
   const [loadMsg, setLoadMsg] = useState('');
   const [catalogScope, setCatalogScope] = useState<CatalogScope>('all');
+  const [productKind, setProductKind] = useState<ProductKindScope>('all');
 
   /** Ưu tiên file Excel (nếu nạp) đè lên meta từ DB web */
   const meta = useMemo(() => {
@@ -75,6 +83,8 @@ export default function ReportWorkbench({ title, subtitle, children }: Props) {
       out[k] = {
         nhom: v.nhom || prev.nhom,
         giaVon: v.giaVon != null ? v.giaVon : prev.giaVon,
+        categoryGroup: v.categoryGroup ?? prev.categoryGroup ?? null,
+        skuIndustry: v.skuIndustry ?? prev.skuIndustry ?? null,
       };
     }
     return out;
@@ -131,9 +141,14 @@ export default function ReportWorkbench({ title, subtitle, children }: Props) {
     [raw, meta]
   );
   const scopeCounts = useMemo(() => catalogScopeCounts(enrichedAll), [enrichedAll]);
-  const enriched = useMemo(
+  const afterCatalog = useMemo(
     () => filterByCatalogScope(enrichedAll, catalogScope),
     [enrichedAll, catalogScope]
+  );
+  const kindCounts = useMemo(() => productKindScopeCounts(afterCatalog), [afterCatalog]);
+  const enriched = useMemo(
+    () => filterByProductKind(afterCatalog, productKind),
+    [afterCatalog, productKind]
   );
   const metaCount = enriched.filter((r) => r.nhom && r.nhom !== 'Chưa phân nhóm').length;
   const priceCount = enriched.filter((r) => r.giaVon != null).length;
@@ -326,10 +341,31 @@ export default function ReportWorkbench({ title, subtitle, children }: Props) {
                 </button>
               ))}
             </div>
+            <div className="fw-bold small mb-2 mt-3">Lọc loại hàng</div>
+            <div className="btn-group flex-wrap" role="group">
+              {(['all', 'thuoc_vattu', 'hang_hoa'] as ProductKindScope[]).map((s) => (
+                <button
+                  key={s}
+                  type="button"
+                  className={`btn btn-sm fw-bold ${productKind === s ? 'btn-dark' : 'btn-outline-dark'}`}
+                  onClick={() => setProductKind(s)}
+                >
+                  {PRODUCT_KIND_SCOPE_LABEL[s]}
+                  <span className="badge bg-light text-dark ms-1">
+                    {s === 'all' ? kindCounts.all : s === 'thuoc_vattu' ? kindCounts.thuoc_vattu : kindCounts.hang_hoa}
+                  </span>
+                </button>
+              ))}
+            </div>
             <div className="small text-muted mt-2">
               Đang hiện <strong>{enriched.length}</strong> / {enrichedAll.length} dòng ·{' '}
               <span className="badge bg-success">Trong DM</span> /{' '}
               <span className="badge bg-warning text-dark">Ngoài DM</span>
+              {' · '}
+              <span className="badge bg-info text-dark">Thuốc/VT</span> /{' '}
+              <span className="badge bg-primary">Hàng hóa</span>
+              {' · nhóm từ '}
+              <code>category_group</code> / <code>sku_industry</code> (web) hoặc map DanhSach.
             </div>
           </div>
         )}
@@ -346,6 +382,7 @@ export default function ReportWorkbench({ title, subtitle, children }: Props) {
         enriched,
         enrichedAll,
         catalogScope,
+        productKind,
         raw,
         counts,
         summary,

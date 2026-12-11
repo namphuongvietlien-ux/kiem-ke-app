@@ -23,8 +23,11 @@ export type AnalysisSnapshot = {
   excludedNhoms: string[];
   groups: GroupAgg[];
   statusBars: { name: string; count: number; qty: number; value: number | null }[];
+  /** Top N cho biểu đồ (không dùng làm bảng chi tiết). */
   topDiffQty: EnrichedReportRow[];
   topDiffValue: EnrichedReportRow[];
+  /** Toàn bộ mã lệch đã kiểm (trong phạm vi lọc), kèm SL + giá trị tiền. */
+  allDiffRows: EnrichedReportRow[];
   kpis: {
     totalSkus: number;
     counted: number;
@@ -176,7 +179,13 @@ export function buildAnalysis(
   const diffs = rows.filter(
     (r) => r.daKiem && !r.ngoaiDanhMuc && r.trangThai !== 'Khớp' && r.chenhLech != null
   );
-  const topDiffQty = [...diffs].sort((a, b) => abs(b.chenhLech) - abs(a.chenhLech)).slice(0, 25);
+  const allDiffRows = [...diffs].sort((a, b) => {
+    const bv = abs(b.giaTriLech) || abs(b.chenhLech);
+    const av = abs(a.giaTriLech) || abs(a.chenhLech);
+    if (bv !== av) return bv - av;
+    return abs(b.chenhLech) - abs(a.chenhLech);
+  });
+  const topDiffQty = allDiffRows.slice(0, 25);
   const topDiffValue = [...diffs]
     .filter((r) => r.giaTriLech != null)
     .sort((a, b) => abs(b.giaTriLech) - abs(a.giaTriLech))
@@ -189,6 +198,7 @@ export function buildAnalysis(
     statusBars,
     topDiffQty,
     topDiffValue,
+    allDiffRows,
     kpis: {
       totalSkus: rows.length,
       counted,

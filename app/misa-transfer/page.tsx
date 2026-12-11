@@ -34,6 +34,7 @@ import { displayStoreName, findStore } from '@/lib/stores';
 import type { ExportCountRow, ExportReportRow, ExportSessionInfo } from '@/lib/export-report';
 import type { CatalogScope } from '@/lib/catalog-filter';
 import { CATALOG_SCOPE_LABEL } from '@/lib/catalog-filter';
+import { PRODUCT_KIND_SCOPE_LABEL, type ProductKindScope } from '@/lib/product-kind';
 
 type SearchHit = {
   maHang: string;
@@ -49,7 +50,7 @@ export default function MisaTransferPage() {
       title="Điều chuyển Q7 ↔ CN (xử lý lệch)"
       subtitle={`Lệnh điều chuyển Q7↔CN · chỉ mã có trong danh mục MISA · ≤ ${DIEU_CHUYEN_MAX_SKU_PER_FILE} SKU/file · 2 chiều xuất riêng.`}
     >
-      {({ store, pin, userName, sessionId, session, enriched, raw, counts, catalogScope, readOnly, pinOptional }) => (
+      {({ store, pin, userName, sessionId, session, enriched, raw, counts, catalogScope, productKind, readOnly, pinOptional }) => (
         <>
           <ToolNav current="/misa-transfer" />
           <TransferBody
@@ -61,6 +62,8 @@ export default function MisaTransferPage() {
             report={raw}
             counts={counts}
             catalogScope={catalogScope}
+            productKind={productKind}
+            allowedMaHang={new Set(enriched.map((r) => r.maHang))}
             hasDbData={enriched.length > 0 || counts.length > 0}
             readOnly={readOnly}
             pinOptional={pinOptional}
@@ -80,6 +83,8 @@ function TransferBody({
   report,
   counts,
   catalogScope,
+  productKind,
+  allowedMaHang,
   hasDbData,
   readOnly,
   pinOptional,
@@ -92,6 +97,8 @@ function TransferBody({
   report: ExportReportRow[];
   counts: ExportCountRow[];
   catalogScope: CatalogScope;
+  productKind: ProductKindScope;
+  allowedMaHang: Set<string>;
   hasDbData: boolean;
   readOnly: boolean;
   pinOptional: boolean;
@@ -193,14 +200,20 @@ function TransferBody({
     }
     setBusy(true);
     try {
-      const { rows: parsed, warnings: w } = rowsFromExportData(report, counts, {
+      const scopedReport = report.filter((r) => allowedMaHang.has(r.maHang));
+      const scopedCounts = counts.filter((c) => allowedMaHang.has(c.maHang));
+      const { rows: parsed, warnings: w } = rowsFromExportData(scopedReport, scopedCounts, {
         onlyDiff,
-        catalogScope,
+        catalogScope: 'all',
       });
       applyParsed(
         parsed,
-        [...w, `Phạm vi DM: ${CATALOG_SCOPE_LABEL[catalogScope]}`],
-        `Đã nạp ${parsed.length} mã từ DB đợt «${session?.name || ''}». Tiếp theo: upload TỔNG HỢP TỒN KHO (lấy tồn CN + Q7).`
+        [
+          ...w,
+          `Phạm vi DM: ${CATALOG_SCOPE_LABEL[catalogScope]}`,
+          `Loại hàng: ${PRODUCT_KIND_SCOPE_LABEL[productKind]}`,
+        ],
+        `Đã nạp ${parsed.length} mã từ DB đợt «${session?.name || ''}» (${CATALOG_SCOPE_LABEL[catalogScope]} · ${PRODUCT_KIND_SCOPE_LABEL[productKind]}). Tiếp theo: upload TỔNG HỢP TỒN KHO (lấy tồn CN + Q7).`
       );
     } catch (e) {
       console.error(e);

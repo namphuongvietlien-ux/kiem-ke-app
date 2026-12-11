@@ -141,7 +141,12 @@ export async function loadWebProductMeta(
     const giaVon = pickUnitPrice(p);
     if (giaVon != null) withPrice++;
     if (nhom) withNhom++;
-    meta[ma] = { nhom, giaVon };
+    meta[ma] = {
+      nhom,
+      giaVon,
+      categoryGroup: (p.category_group || '').trim() || null,
+      skuIndustry: (p.sku_industry || '').trim() || null,
+    };
   }
 
   return { meta, stats: { matched, withPrice, withNhom } };
