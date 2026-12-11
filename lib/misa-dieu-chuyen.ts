@@ -1,6 +1,7 @@
 import * as XLSX from 'xlsx';
 import type { AdjustRow, CurrentStockMap } from '@/lib/misa-kiem-ke';
 import { MISA_MAX_SKU_PER_FILE, chunkRows } from '@/lib/misa-kiem-ke';
+import { buildMissingMisaCatalogWorkbook } from '@/lib/misa-catalog-gate';
 import { STORE_LIST, findStore, type StoreInfo } from '@/lib/stores';
 
 /** Kho hub Q7 dùng làm đối ứng điều chuyển tạm khi xử lý lệch kiểm kê. */
@@ -238,13 +239,8 @@ export function buildDieuChuyenWorkbook(
   return wb;
 }
 
-export function dieuChuyenFileName(
-  storeLabel: string,
-  direction: TransferDirection,
-  part: number,
-  total: number
-): string {
-  const slug = storeLabel
+function transferFileSlug(storeLabel: string): string {
+  return storeLabel
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .replace(/đ/g, 'd')
@@ -252,9 +248,99 @@ export function dieuChuyenFileName(
     .replace(/[^a-zA-Z0-9]+/g, '_')
     .replace(/^_+|_+$/g, '')
     .slice(0, 40);
+}
+
+export function dieuChuyenFileName(
+  storeLabel: string,
+  direction: TransferDirection,
+  part: number,
+  total: number
+): string {
+  const slug = transferFileSlug(storeLabel);
   const stamp = new Date().toISOString().slice(0, 10).replace(/-/g, '');
   const dir = direction === 'q7_to_cn' ? 'Q7_to_CN' : 'CN_to_Q7';
   return `${slug || 'dieu_chuyen'}_${dir}_${stamp}_p${part}of${total}.xlsx`;
+}
+
+/**
+ * File ngoài danh mục MISA theo 1 chiều điều chuyển — mẫu tạo hàng (không phải lệnh import).
+ * Có cột SL điều chuyển / tồn để xử lý trước; sau khi tạo SP trên MISA thì xuất lại lệnh trong DM.
+ */
+export function buildOutOfCatalogDieuChuyenWorkbook(
+  rows: TransferRow[],
+  opts: {
+    direction: TransferDirection;
+    part?: number;
+    totalParts?: number;
+  }
+): XLSX.WorkBook {
+  const part = opts.part || 1;
+  const total = opts.totalParts || 1;
+  const dirLabel = opts.direction === 'q7_to_cn' ? 'Q7→CN' : 'CN→Q7';
+  const title =
+    total > 1
+      ? `Ngoài DM MISA — ${dirLabel} (tạo hàng trước) (${part}/${total})`
+      : `Ngoài DM MISA — ${dirLabel} (tạo hàng trước)`;
+
+  const wb = buildMissingMisaCatalogWorkbook(rows, {
+    title,
+    extraHeaders: [
+      `SL ${dirLabel}`,
+      'Tồn CN',
+      'Tồn Q7',
+      'Chênh lệch KK',
+      'Ghi chú',
+    ],
+    extraValues: (r) => {
+      const t = r as TransferRow;
+      const qty = opts.direction === 'q7_to_cn' ? t.qtyQ7ToCn : t.qtyCnToQ7;
+      const chenh =
+        t.chenhLechKiemKe != null && Number.isFinite(t.chenhLechKiemKe)
+          ? Number(t.chenhLechKiemKe)
+          : '';
+      return [
+        Number.isFinite(qty) ? qty : 0,
+        t.tonChiNhanh == null ? '' : t.tonChiNhanh,
+        t.tonQ7 == null ? '' : t.tonQ7,
+        chenh,
+        'Tạo hàng trên MISA trước — không import lệnh điều chuyển với mã này',
+      ];
+    },
+    guideLines: [
+      `1. Các mã này cần điều chuyển ${dirLabel} nhưng KHÔNG có trong danh mục MISA vừa upload.`,
+      '2. Không đưa vào file lệnh điều chuyển (tránh cảnh báo MISA). Tạo hàng trên MISA bằng mẫu «Nhập khẩu cập nhật thông tin hàng hóa» trước.',
+      '3. Xóa các cột phụ (SL / tồn / chênh / ghi chú) nếu MISA từ chối cột lạ khi nhập khẩu tạo hàng.',
+      '4. Sau khi tạo hàng: upload lại danh mục đầy đủ → xuất lại chiều này để nhận file lệnh trong DM (import được).',
+      '5. Mỗi file ≤ 200 SKU (cùng giới hạn lệnh trong DM).',
+    ],
+  });
+
+  const detail = XLSX.utils.aoa_to_sheet([
+    ['Mã hàng', 'Tên', 'ĐVT', `SL ${dirLabel}`, 'Tồn CN', 'Tồn Q7', 'Chênh lệch'],
+    ...rows.map((r) => [
+      r.maHang,
+      r.tenHang || '',
+      r.dvt || '-',
+      opts.direction === 'q7_to_cn' ? r.qtyQ7ToCn : r.qtyCnToQ7,
+      r.tonChiNhanh == null ? '' : r.tonChiNhanh,
+      r.tonQ7 == null ? '' : r.tonQ7,
+      r.chenhLechKiemKe == null ? '' : r.chenhLechKiemKe,
+    ]),
+  ]);
+  XLSX.utils.book_append_sheet(wb, detail, 'ChiTietDieuChuyen');
+  return wb;
+}
+
+export function outOfCatalogDieuChuyenFileName(
+  storeLabel: string,
+  direction: TransferDirection,
+  part: number,
+  total: number
+): string {
+  const slug = transferFileSlug(storeLabel);
+  const stamp = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+  const dir = direction === 'q7_to_cn' ? 'Q7_to_CN' : 'CN_to_Q7';
+  return `${slug || 'dieu_chuyen'}_ngoai_DM_${dir}_${stamp}_p${part}of${total}.xlsx`;
 }
 
 export function chunkTransferRows(rows: TransferRow[], size = DIEU_CHUYEN_MAX_SKU_PER_FILE): TransferRow[][] {

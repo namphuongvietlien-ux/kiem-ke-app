@@ -331,9 +331,11 @@ Không chọn đợt kho Q7 làm chi nhánh đang xử lý.
 1. Chọn kho **chi nhánh** (không phải Q7) + đợt → tải báo cáo + lọc.
 2. Nạp lệch từ DB / KT (giống MISA).
 3. Upload **TỔNG HỢP TỒN KHO** có đủ **CN + Q7**.
-4. Upload **danh mục MISA** (cùng cổng: chỉ mã có trong DM; mã thiếu → tạo trên MISA trước).
+4. Upload **danh mục MISA** (cùng cổng «Nhập khẩu cập nhật thông tin hàng hóa»).
 5. Xem tóm tắt 2 chiều + phần **còn lại** (Q7 hết tồn / thiếu DM…).
-6. Xuất file lệnh điều chuyển từng chiều — **≤ 200 SKU / file**.
+6. Xuất từng chiều (**Q7→CN** / **CN→Q7**) — **tách 2 nhóm**, mỗi nhóm **≤ 200 SKU / file**:
+   - **Trong DM** → file lệnh điều chuyển (import MISA, không cảnh báo thiếu mã).
+   - **Ngoài DM** → file riêng (mẫu tạo hàng + SL điều chuyển) — tạo hàng trên MISA trước, rồi upload lại DM và xuất lại lệnh.
 
 ---
 
@@ -367,7 +369,7 @@ Xem sheet **DaKiem** (có Khớp). Sheet **ChenhLech** cố ý chỉ mã lệch.
 Kiểm tra nhóm trên web (`category_group` / `sku_industry`) hoặc map DanhSach. Mã “Chưa phân nhóm” chỉ hiện ở **Tất cả loại**.
 
 **MISA báo thiếu mã?**  
-Upload đúng file «Nhập khẩu cập nhật thông tin hàng hóa», tải mẫu tạo hàng → tạo trên MISA → xuất lại. Cổng danh mục chặn mã ngoài DM.
+Upload đúng file «Nhập khẩu cập nhật thông tin hàng hóa». Trên `/misa-transfer`, mã ngoài DM ra file riêng (không vào lệnh import); tạo hàng trên MISA → upload lại DM → xuất lại lệnh trong DM. Trên `/misa-adjust`, cổng danh mục vẫn chỉ xuất mã trong DM.
 
 **Vì sao SL MISA ≠ số thực tế đã đếm?**  
 Vì cộng thêm **tồn hiện tại** trên file TỔNG HỢP mới (bán hàng sau ảnh chụp đợt).

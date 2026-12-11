@@ -20,6 +20,11 @@ type Props = {
   readOnly?: boolean;
   storeLabel: string;
   stepLabel?: string;
+  /**
+   * `exclude` (mặc định): mã ngoài DM không vào file xuất.
+   * `separate`: trang điều chuyển — mã trong DM → lệnh MISA; mã ngoài DM → file riêng (tạo hàng trước).
+   */
+  missingPolicy?: 'exclude' | 'separate';
   onCatalog: (parsed: MisaCatalogParse | null, fileName: string, error: string) => void;
 };
 
@@ -33,8 +38,10 @@ export default function MisaCatalogGate({
   readOnly,
   storeLabel,
   stepLabel = '3) Danh mục MISA (bắt buộc trước khi xuất)',
+  missingPolicy = 'exclude',
   onCatalog,
 }: Props) {
+  const separate = missingPolicy === 'separate';
   const inputRef = useRef<HTMLInputElement>(null);
 
   const onPick = async (file: File | null) => {
@@ -64,8 +71,18 @@ export default function MisaCatalogGate({
       <hr className="my-3" />
       <div className="fw-bold mb-2">{stepLabel}</div>
       <p className="small text-muted mb-2">
-        Upload file <strong>Nhập khẩu cập nhật thông tin hàng hóa</strong> xuất từ MISA. Chỉ mã có trong file này mới được
-        đưa vào file xuất kiểm kê / lệnh điều chuyển. Mã thiếu → tải danh sách để tạo hàng trên MISA trước.
+        Upload file <strong>Nhập khẩu cập nhật thông tin hàng hóa</strong> xuất từ MISA.{' '}
+        {separate ? (
+          <>
+            Xuất tách 2 nhóm: mã <strong>trong DM</strong> → file lệnh điều chuyển (import MISA); mã{' '}
+            <strong>ngoài DM</strong> → file riêng để tạo hàng trước. Mỗi nhóm ≤ 200 SKU/file.
+          </>
+        ) : (
+          <>
+            Chỉ mã có trong file này mới được đưa vào file xuất kiểm kê / lệnh điều chuyển. Mã thiếu → tải danh sách để
+            tạo hàng trên MISA trước.
+          </>
+        )}
       </p>
       <div className="d-flex flex-wrap gap-2 align-items-center mb-2">
         <label className={`btn fw-bold mb-0 ${catalog ? 'btn-success' : 'btn-danger'}`}>
@@ -111,12 +128,20 @@ export default function MisaCatalogGate({
       {catalog && missing.length > 0 && (
         <div className="alert alert-danger py-2 mt-3 mb-0">
           <div className="fw-bold mb-1">
-            {missing.length} mã lệch / điều chỉnh <u>không có</u> trong danh mục MISA — không xuất các mã này.
-            {inCatalogCount > 0 ? ` Có thể xuất ${inCatalogCount} mã trong DM.` : ' Không còn mã nào để xuất.'}
+            {missing.length} mã lệch / điều chỉnh <u>không có</u> trong danh mục MISA
+            {separate
+              ? ' — xuất file riêng (tạo hàng trước), không vào lệnh import.'
+              : ' — không xuất các mã này.'}
+            {inCatalogCount > 0
+              ? ` Có ${inCatalogCount} mã trong DM cho lệnh import.`
+              : separate
+                ? ' Hiện chưa có mã trong DM cho lệnh import.'
+                : ' Không còn mã nào để xuất.'}
           </div>
           <p className="small mb-2">
-            Bước tiếp theo: tải danh sách mã thiếu → tạo hàng trên MISA bằng mẫu «Nhập khẩu cập nhật thông tin hàng hóa» →
-            upload lại danh mục đầy đủ → xuất lại.
+            {separate
+              ? 'Khi bấm xuất từng chiều (Q7→CN / CN→Q7): nhận file lệnh trong DM + file ngoài DM theo chiều đó. Hoặc tải toàn bộ mã thiếu ngay bên dưới.'
+              : 'Bước tiếp theo: tải danh sách mã thiếu → tạo hàng trên MISA bằng mẫu «Nhập khẩu cập nhật thông tin hàng hóa» → upload lại danh mục đầy đủ → xuất lại.'}
           </p>
           <button type="button" className="btn btn-sm btn-light fw-bold border" onClick={downloadMissing}>
             📥 Tải danh sách mã thiếu (mẫu tạo hàng MISA)

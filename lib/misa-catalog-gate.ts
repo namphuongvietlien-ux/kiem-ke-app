@@ -139,7 +139,13 @@ export function partitionAdjustByMisaCatalog<T extends { maHang: string; exclude
 /** File mẫu tạo hàng trên MISA cho các mã thiếu (cùng cột chính của template cập nhật TT hàng hóa). */
 export function buildMissingMisaCatalogWorkbook(
   missing: AdjustRow[],
-  opts?: { title?: string }
+  opts?: {
+    title?: string;
+    guideLines?: string[];
+    /** Cột thêm sau Thương hiệu (vd. SL điều chuyển) — có thể xóa trước khi nhập khẩu tạo hàng. */
+    extraHeaders?: string[];
+    extraValues?: (row: AdjustRow) => (string | number)[];
+  }
 ): XLSX.WorkBook {
   const title = opts?.title || 'Thông tin hàng hóa — mã thiếu cần tạo trên MISA trước khi xuất điều chỉnh';
   const header = [
@@ -155,6 +161,7 @@ export function buildMissingMisaCatalogWorkbook(
     'Giá bán',
     'Thuế suất (%)',
     'Thương hiệu',
+    ...(opts?.extraHeaders || []),
   ];
   const data = missing.map((r) => [
     r.maHang.trim(),
@@ -169,6 +176,7 @@ export function buildMissingMisaCatalogWorkbook(
     '',
     '',
     '',
+    ...((opts?.extraValues ? opts.extraValues(r) : []) as (string | number)[]),
   ]);
   const aoa = [
     [title, '', '', '', 'Thông tin cần cập nhật'],
@@ -179,10 +187,14 @@ export function buildMissingMisaCatalogWorkbook(
   ws['!cols'] = header.map((h) => ({ wch: Math.max(14, h.length + 2) }));
   const guide = XLSX.utils.aoa_to_sheet([
     ['Hướng dẫn'],
-    ['1. Đây là các mã lệch kiểm kê / điều chỉnh KHÔNG có trong file danh mục MISA vừa upload.'],
-    ['2. Bổ sung đủ thông tin bắt buộc trên MISA (giá, thuế, nhóm…) rồi nhập khẩu bằng mẫu «Nhập khẩu cập nhật thông tin hàng hóa».'],
-    ['3. Sau khi tạo hàng trên MISA, upload lại file danh mục đầy đủ rồi xuất file điều chỉnh / lệnh điều chuyển.'],
-    ['4. File xuất điều chỉnh chỉ gồm mã đã có trong danh mục MISA.'],
+    ...(
+      opts?.guideLines || [
+        '1. Đây là các mã lệch kiểm kê / điều chỉnh KHÔNG có trong file danh mục MISA vừa upload.',
+        '2. Bổ sung đủ thông tin bắt buộc trên MISA (giá, thuế, nhóm…) rồi nhập khẩu bằng mẫu «Nhập khẩu cập nhật thông tin hàng hóa».',
+        '3. Sau khi tạo hàng trên MISA, upload lại file danh mục đầy đủ rồi xuất file điều chỉnh / lệnh điều chuyển.',
+        '4. File xuất điều chỉnh / lệnh điều chuyển importable chỉ gồm mã đã có trong danh mục MISA.',
+      ]
+    ).map((line) => [line]),
   ]);
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, 'Nhap_khau_cap_nhat_thong_tin');
