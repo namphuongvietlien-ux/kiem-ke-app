@@ -1,10 +1,12 @@
 import type { EnrichedReportRow } from '@/lib/report-enrich';
+import type { ProductKindBucket } from '@/lib/product-kind';
 
 /** Dòng lệch có (hoặc chưa có) đơn giá — dùng bảng âm/dương tiền */
 export type MoneyVarRow = {
   maHang: string;
   tenHang: string;
   nhom: string;
+  productKind: ProductKindBucket;
   slLech: number;
   donGia: number | null;
   /** SL × đơn giá, dấu theo dư (+) / thiếu (−) */
@@ -38,6 +40,7 @@ export function buildMoneyVarRows(rows: EnrichedReportRow[]): MoneyVarRow[] {
       maHang: r.maHang,
       tenHang: r.tenHang,
       nhom: r.nhom,
+      productKind: r.productKind,
       slLech: sl,
       donGia,
       lechTien,

@@ -21,6 +21,7 @@ import ToolNav from '@/components/ToolNav';
 import { buildAnalysis, listNhoms, money, qty, type AnalysisSnapshot } from '@/lib/analysis-stats';
 import { buildMoneyVarRows, sumMoneyVariance } from '@/lib/money-variance';
 import { catalogBadge } from '@/lib/catalog-filter';
+import { productKindBadge } from '@/lib/product-kind';
 import type { EnrichedReportRow } from '@/lib/report-enrich';
 import type { ExportSessionInfo } from '@/lib/export-report';
 
@@ -107,18 +108,30 @@ function PhanTichBody({
     }));
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(groupRows), 'TheoNhom');
 
-    const top = snap.topDiffQty.map((r) => ({
+    const allLech = snap.allDiffRows.map((r) => ({
       'Mã hàng': r.maHang,
       'Tên hàng': r.tenHang,
       Nhóm: r.nhom,
+      'Loại hàng':
+        r.productKind === 'thuoc_vattu'
+          ? 'Thuốc / vật tư'
+          : r.productKind === 'hang_hoa'
+            ? 'Hàng hóa'
+            : 'Khác',
       'Danh mục': r.ngoaiDanhMuc ? 'Ngoài DM' : 'Trong DM',
       'Hệ thống': r.slHeThong,
       'Thực tế': r.slThucTe,
-      'Chênh lệch': r.chenhLech,
-      'Giá trị lệch': r.giaTriLech ?? '',
+      'Chênh lệch (SL)': r.chenhLech,
+      'Đơn giá': r.giaVon ?? '',
+      'Lệch tiền ±':
+        r.giaTriLech == null
+          ? ''
+          : (r.chenhLech || 0) < 0
+            ? -Math.abs(r.giaTriLech)
+            : r.giaTriLech,
       'Trạng thái': r.trangThai,
     }));
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(top), 'TopLech');
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(allLech), 'ChiTietLech');
 
     XLSX.writeFile(wb, `PhanTich_${store || 'kho'}_${session?.name || 'dot'}.xlsx`.replace(/\s+/g, '_'));
   };
@@ -304,59 +317,99 @@ function Kpi({
 }
 
 function DiffTable({ snap }: { snap: AnalysisSnapshot }) {
-  const rows = snap.topDiffQty;
+  const rows = snap.allDiffRows;
+  const sumQty = rows.reduce((s, r) => s + Math.abs(r.chenhLech || 0), 0);
+  const sumTien = rows.reduce((s, r) => {
+    if (r.giaTriLech == null) return s;
+    return s + ((r.chenhLech || 0) < 0 ? -Math.abs(r.giaTriLech) : Math.abs(r.giaTriLech));
+  }, 0);
+  const missingPrice = rows.filter((r) => r.giaTriLech == null).length;
   return (
     <div className="card border-0 shadow-sm rounded-4 p-3">
-      <div className="fw-bold mb-2">Chi tiết mã lệch lớn</div>
-      <div className="table-responsive" style={{ maxHeight: 420 }}>
+      <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+        <div className="fw-bold">
+          Chi tiết mã lệch{' '}
+          <span className="badge bg-secondary">{rows.length}</span>
+        </div>
+        <div className="small text-muted">
+          Σ |SL| {qty(sumQty)}
+          {snap.kpis.hasAnyPrice && (
+            <>
+              {' · '}Σ lệch tiền (có giá){' '}
+              <strong className={sumTien < 0 ? 'text-danger' : 'text-primary'}>{money(sumTien)}</strong>
+              {missingPrice > 0 && <> · {missingPrice} mã thiếu giá</>}
+            </>
+          )}
+          {' · '}cuộn để xem hết — không cắt top
+        </div>
+      </div>
+      <div className="table-responsive" style={{ maxHeight: 560 }}>
         <table className="table table-sm table-hover align-middle mb-0">
           <thead className="table-light sticky-top">
             <tr>
               <th>Mã</th>
               <th>Tên</th>
               <th>DM</th>
+              <th>Loại</th>
               <th>Nhóm</th>
               <th className="text-end">HT</th>
               <th className="text-end">TT</th>
-              <th className="text-end">Lệch</th>
+              <th className="text-end">Lệch SL</th>
               <th className="text-end">Đơn giá</th>
               <th className="text-end">Lệch tiền ±</th>
               <th>TT</th>
             </tr>
           </thead>
           <tbody>
-            {rows.map((r) => {
-              const dm = catalogBadge(Boolean(r.ngoaiDanhMuc));
-              return (
-              <tr key={r.maHang}>
-                <td>
-                  <strong className="text-primary">{r.maHang}</strong>
-                </td>
-                <td className="small">{r.tenHang}</td>
-                <td>
-                  <span className={`badge ${dm.className}`}>{dm.label}</span>
-                </td>
-                <td className="small">{r.nhom}</td>
-                <td className="text-end">{qty(r.slHeThong)}</td>
-                <td className="text-end">{qty(r.slThucTe)}</td>
-                <td
-                  className={`text-end fw-bold ${(r.chenhLech || 0) < 0 ? 'text-danger' : 'text-primary'}`}
-                >
-                  {qty(r.chenhLech)}
-                </td>
-                <td className="text-end small">{r.giaVon != null ? money(r.giaVon) : '—'}</td>
-                <td
-                  className={`text-end fw-bold small ${(r.giaTriLech || 0) < 0 || (r.chenhLech || 0) < 0 ? 'text-danger' : 'text-primary'}`}
-                >
-                  {r.giaTriLech == null
-                    ? '—'
-                    : money((r.chenhLech || 0) < 0 ? -Math.abs(r.giaTriLech) : r.giaTriLech)}
-                </td>
-                <td>
-                  <span className="badge bg-secondary">{r.trangThai}</span>
+            {rows.length === 0 && (
+              <tr>
+                <td colSpan={11} className="text-muted text-center py-3">
+                  Không có mã lệch trong phạm vi lọc hiện tại.
                 </td>
               </tr>
-            );
+            )}
+            {rows.map((r) => {
+              const dm = catalogBadge(Boolean(r.ngoaiDanhMuc));
+              const kind = productKindBadge(r.productKind);
+              const lechTien =
+                r.giaTriLech == null
+                  ? null
+                  : (r.chenhLech || 0) < 0
+                    ? -Math.abs(r.giaTriLech)
+                    : r.giaTriLech;
+              return (
+                <tr key={r.maHang}>
+                  <td>
+                    <strong className="text-primary">{r.maHang}</strong>
+                  </td>
+                  <td className="small">{r.tenHang}</td>
+                  <td>
+                    <span className={`badge ${dm.className}`}>{dm.label}</span>
+                  </td>
+                  <td>
+                    <span className={`badge ${kind.className}`}>{kind.label}</span>
+                  </td>
+                  <td className="small">{r.nhom}</td>
+                  <td className="text-end">{qty(r.slHeThong)}</td>
+                  <td className="text-end">{qty(r.slThucTe)}</td>
+                  <td
+                    className={`text-end fw-bold ${(r.chenhLech || 0) < 0 ? 'text-danger' : 'text-primary'}`}
+                  >
+                    {qty(r.chenhLech)}
+                  </td>
+                  <td className="text-end small">{r.giaVon != null ? money(r.giaVon) : '—'}</td>
+                  <td
+                    className={`text-end fw-bold small ${
+                      (lechTien ?? 0) < 0 ? 'text-danger' : 'text-primary'
+                    }`}
+                  >
+                    {lechTien == null ? '—' : money(lechTien)}
+                  </td>
+                  <td>
+                    <span className="badge bg-secondary">{r.trangThai}</span>
+                  </td>
+                </tr>
+              );
             })}
           </tbody>
         </table>

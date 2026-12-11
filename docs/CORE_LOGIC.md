@@ -198,10 +198,10 @@ Quy tắc kèm theo:
 - `/api/export` yêu cầu PIN quản trị (`checkAdminAccess`), giao diện hỏi PIN khi bấm xuất.
 
 ### 8.7 Phân tích & cấn trừ (trang phụ, Admin Phuong)
-- `/phan-tich` (và các trang dùng `ReportWorkbench`): lọc **Tất cả / Trong DM / Ngoài DM**; badge trên bảng. Có thể **bỏ nhóm** để xem “nếu không tính nhóm đó”. Xuất Excel sheet phân tích.
-- `/can-tru`: chỉ làm việc trên **mã lệch**. **OK** = chọn cặp vào *báo cáo cấn trừ* (KT), không sửa `counts`, không thay file MISA. Upload **tồn thực tế** = trang `/misa-adjust` từ DB đợt. Sau OK: xuất *còn recheck* (lệch còn lại) để KT cân đối/thuế. Lưu workspace `offset_workspace`; gửi BC cấn trừ → `adjust_lines` chờ KT.
+- `/phan-tich` (và các trang dùng `ReportWorkbench`): lọc **Tất cả / Trong DM / Ngoài DM**; lọc loại hàng **Tất cả / Thuốc·vật tư / Hàng hóa** (từ `public.products.category_group` + `sku_industry`, fallback nhãn nhóm / `data/nhom-map.json`). Badge trên bảng. Có thể **bỏ nhóm** để xem “nếu không tính nhóm đó”. Xuất Excel sheet phân tích — sheet **ChiTietLech** gồm **toàn bộ** mã lệch (SL + đơn giá + lệch tiền), không cắt top.
+- `/can-tru`: chỉ làm việc trên **mã lệch**. **OK** = chọn cặp vào *báo cáo cấn trừ* (KT), không sửa `counts`, không thay file MISA. Upload **tồn thực tế** = trang `/misa-adjust` từ DB đợt. Sau OK: xuất *còn recheck* (lệch còn lại) để KT cân đối/thuế. Lưu workspace `offset_workspace`; gửi BC cấn trừ → `adjust_lines` chờ KT. Bảng lệch tiền / recheck hiện **đủ mã** trong phạm vi lọc.
 - Nguồn số kiểm kê: `kiemke.report` qua `/api/export` (PIN). **Nhóm + giá** từ `public.products` (cùng project). Excel chỉ đè khi thiếu. Fallback `data/nhom-map.json`.
-- Giá trị tiền **không** ghi vào báo cáo chốt Excel chính; chỉ trên `/phan-tich` và `/can-tru`.
+- Giá trị tiền **không** ghi vào báo cáo chốt Excel chính; chỉ trên `/phan-tich` và `/can-tru` (và sheet phân tích).
 
 ### 8.8 Kế toán xác nhận & dấu vết
 - `/ke-toan`: phân luồng `draft` → `cho_xac_nhan` → `da_xac_nhan` / `tu_choi` → `da_upload`. Bảng `kiemke.adjust_lines`. API `/api/adjustments` (PIN). UI: Phuong hoặc tên chứa `ketoan`.

@@ -142,7 +142,10 @@ export async function GET(request: Request) {
       if (c.maHang && c.maVach && !maVachByHang.get(c.maHang)) maVachByHang.set(c.maHang, c.maVach);
     }
 
-    let productMeta: Record<string, { nhom: string; giaVon: number | null }> = {};
+    let productMeta: Record<
+      string,
+      { nhom: string; giaVon: number | null; categoryGroup?: string | null; skuIndustry?: string | null }
+    > = {};
     let metaStats = { matched: 0, withPrice: 0, withNhom: 0 };
     try {
       const loaded = await loadWebProductMeta(

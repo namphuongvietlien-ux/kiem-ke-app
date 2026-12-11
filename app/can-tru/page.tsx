@@ -10,6 +10,7 @@ import { findOffsetPairs, type OffsetPair } from '@/lib/offset-match';
 import { money, qty } from '@/lib/analysis-stats';
 import { buildMoneyVarRows, sumMoneyVariance } from '@/lib/money-variance';
 import { catalogBadge } from '@/lib/catalog-filter';
+import { productKindBadge } from '@/lib/product-kind';
 import type { EnrichedReportRow } from '@/lib/report-enrich';
 import type { ExportSessionInfo } from '@/lib/export-report';
 
@@ -390,6 +391,12 @@ function CanTruBody({
       'Mã hàng': r.maHang,
       'Tên hàng': r.tenHang,
       Nhóm: r.nhom,
+      'Loại hàng':
+        r.productKind === 'thuoc_vattu'
+          ? 'Thuốc / vật tư'
+          : r.productKind === 'hang_hoa'
+            ? 'Hàng hóa'
+            : 'Khác',
       'Danh mục': r.ngoaiDanhMuc ? 'Ngoài DM' : 'Trong DM',
       'SL lệch': r.slLech,
       'Đơn giá': r.donGia ?? '',
@@ -545,13 +552,17 @@ function CanTruBody({
             onChange={(e) => setMoneyFilter(e.target.value)}
           />
         </div>
-        <div className="table-responsive" style={{ maxHeight: 360 }}>
+        <div className="small text-muted mb-2">
+          Hiện đủ {visibleMoney.length} mã lệch (SL + tiền) trong phạm vi lọc phía trên — cuộn để xem hết.
+        </div>
+        <div className="table-responsive" style={{ maxHeight: 560 }}>
           <table className="table table-sm table-hover align-middle mb-0">
             <thead className="table-light sticky-top">
               <tr>
                 <th>Mã</th>
                 <th>Tên</th>
                 <th>DM</th>
+                <th>Loại</th>
                 <th>Nhóm</th>
                 <th className="text-end">SL lệch</th>
                 <th className="text-end">Đơn giá</th>
@@ -561,6 +572,7 @@ function CanTruBody({
             <tbody>
               {visibleMoney.map((r) => {
                 const dm = catalogBadge(r.ngoaiDanhMuc);
+                const kind = productKindBadge(r.productKind);
                 return (
                 <tr key={r.maHang}>
                   <td>
@@ -569,6 +581,9 @@ function CanTruBody({
                   <td className="small">{r.tenHang}</td>
                   <td>
                     <span className={`badge ${dm.className}`}>{dm.label}</span>
+                  </td>
+                  <td>
+                    <span className={`badge ${kind.className}`}>{kind.label}</span>
                   </td>
                   <td className="small">{r.nhom}</td>
                   <td className={`text-end fw-bold ${r.slLech >= 0 ? 'text-primary' : 'text-danger'}`}>
@@ -588,7 +603,9 @@ function CanTruBody({
             </tbody>
             <tfoot className="table-light fw-bold">
               <tr>
-                <td colSpan={5}>Tổng (các dòng có giá)</td>
+                <td colSpan={6}>
+                  Tổng {visibleMoney.length} mã (các dòng có giá)
+                </td>
                 <td className="text-end text-muted">—</td>
                 <td className="text-end">
                   <span className="text-primary">+{money(moneyTotals.duongTien)}</span>
@@ -672,7 +689,8 @@ function CanTruBody({
           <p className="small text-muted mb-2">
             Lệch còn lại sau khi trừ SL đã gán cấn trừ ở cặp OK — dùng để KT cân đối / nghĩ hướng báo cáo thuế.
           </p>
-          <div className="table-responsive" style={{ maxHeight: 280 }}>
+          <div className="small text-muted mb-1">Đủ {recheckAfterOffset.length} mã còn lệch — không cắt danh sách.</div>
+          <div className="table-responsive" style={{ maxHeight: 420 }}>
             <table className="table table-sm table-hover mb-0">
               <thead className="table-light sticky-top">
                 <tr>
@@ -685,7 +703,7 @@ function CanTruBody({
                 </tr>
               </thead>
               <tbody>
-                {recheckAfterOffset.slice(0, 40).map((r) => (
+                {recheckAfterOffset.map((r) => (
                   <tr key={r.maHang}>
                     <td>
                       <strong className="text-primary">{r.maHang}</strong>

@@ -25,6 +25,7 @@ import { displayStoreName } from '@/lib/stores';
 import type { ExportCountRow, ExportReportRow, ExportSessionInfo } from '@/lib/export-report';
 import type { CatalogScope } from '@/lib/catalog-filter';
 import { CATALOG_SCOPE_LABEL } from '@/lib/catalog-filter';
+import { PRODUCT_KIND_SCOPE_LABEL, type ProductKindScope } from '@/lib/product-kind';
 
 type SearchHit = {
   maHang: string;
@@ -40,7 +41,7 @@ export default function MisaAdjustPage() {
       title="Xử lý lệch kho → xuất MISA"
       subtitle={`Nạp lệch → tồn HT → danh mục MISA (chỉ xuất mã có trong file cập nhật TT hàng hóa) → ≤ ${MISA_MAX_SKU_PER_FILE} SKU/file.`}
     >
-      {({ store, pin, userName, sessionId, session, enriched, raw, counts, catalogScope, readOnly, pinOptional }) => (
+      {({ store, pin, userName, sessionId, session, enriched, raw, counts, catalogScope, productKind, readOnly, pinOptional }) => (
         <>
           <ToolNav current="/misa-adjust" />
           <MisaBody
@@ -52,6 +53,8 @@ export default function MisaAdjustPage() {
             report={raw}
             counts={counts}
             catalogScope={catalogScope}
+            productKind={productKind}
+            allowedMaHang={new Set(enriched.map((r) => r.maHang))}
             hasDbData={enriched.length > 0 || counts.length > 0}
             readOnly={readOnly}
             pinOptional={pinOptional}
@@ -71,6 +74,8 @@ function MisaBody({
   report,
   counts,
   catalogScope,
+  productKind,
+  allowedMaHang,
   hasDbData,
   readOnly,
   pinOptional,
@@ -83,6 +88,8 @@ function MisaBody({
   report: ExportReportRow[];
   counts: ExportCountRow[];
   catalogScope: CatalogScope;
+  productKind: ProductKindScope;
+  allowedMaHang: Set<string>;
   hasDbData: boolean;
   readOnly: boolean;
   pinOptional: boolean;
@@ -163,14 +170,20 @@ function MisaBody({
     }
     setBusy(true);
     try {
-      const { rows: parsed, warnings: w } = rowsFromExportData(report, counts, {
+      const scopedReport = report.filter((r) => allowedMaHang.has(r.maHang));
+      const scopedCounts = counts.filter((c) => allowedMaHang.has(c.maHang));
+      const { rows: parsed, warnings: w } = rowsFromExportData(scopedReport, scopedCounts, {
         onlyDiff,
-        catalogScope,
+        catalogScope: 'all',
       });
       applyParsed(
         parsed,
-        [...w, `Phạm vi DM: ${CATALOG_SCOPE_LABEL[catalogScope]}`],
-        `Đã nạp ${parsed.length} mã từ DB đợt «${session?.name || ''}» (${CATALOG_SCOPE_LABEL[catalogScope]}). Tiếp theo: upload tồn hiện tại.`
+        [
+          ...w,
+          `Phạm vi DM: ${CATALOG_SCOPE_LABEL[catalogScope]}`,
+          `Loại hàng: ${PRODUCT_KIND_SCOPE_LABEL[productKind]}`,
+        ],
+        `Đã nạp ${parsed.length} mã từ DB đợt «${session?.name || ''}» (${CATALOG_SCOPE_LABEL[catalogScope]} · ${PRODUCT_KIND_SCOPE_LABEL[productKind]}). Tiếp theo: upload tồn hiện tại.`
       );
     } catch (e) {
       console.error(e);
