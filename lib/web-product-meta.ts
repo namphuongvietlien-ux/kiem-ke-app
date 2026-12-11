@@ -151,3 +151,51 @@ export async function loadWebProductMeta(
 
   return { meta, stats: { matched, withPrice, withNhom } };
 }
+
+/** Giá bán (`price`) theo mã hàng — dùng gợi ý đổi mã, không lẫn với giá vốn báo cáo. */
+export async function loadWebSellPrices(
+  items: { maHang: string; maVach?: string }[]
+): Promise<Record<string, number | null>> {
+  const maHangs = items.map((i) => i.maHang).filter(Boolean);
+  const maVachs = items.map((i) => (i.maVach || '').trim()).filter(Boolean);
+
+  const [bySku, byBarcode] = await Promise.all([
+    fetchByField('parent_sku', maHangs),
+    fetchByField('barcode', [...maHangs, ...maVachs]),
+  ]);
+
+  const sellOf = (p: WebProduct): number => num(p.price);
+
+  const byParent = new Map<string, WebProduct>();
+  for (const p of bySku) {
+    const key = (p.parent_sku || '').trim();
+    if (!key) continue;
+    const prev = byParent.get(key);
+    if (!prev || sellOf(p) > sellOf(prev)) byParent.set(key, p);
+  }
+
+  const byBc = new Map<string, WebProduct>();
+  for (const p of byBarcode) {
+    const key = (p.barcode || '').trim();
+    if (!key) continue;
+    const prev = byBc.get(key);
+    if (!prev || sellOf(p) > sellOf(prev)) byBc.set(key, p);
+  }
+
+  const out: Record<string, number | null> = {};
+  for (const it of items) {
+    const ma = it.maHang;
+    if (!ma || ma in out) continue;
+    const p =
+      byParent.get(ma) ||
+      (it.maVach ? byBc.get(it.maVach.trim()) : undefined) ||
+      byBc.get(ma);
+    if (!p) {
+      out[ma] = null;
+      continue;
+    }
+    const n = sellOf(p);
+    out[ma] = n > 0 ? n : null;
+  }
+  return out;
+}

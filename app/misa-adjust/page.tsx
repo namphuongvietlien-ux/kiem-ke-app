@@ -26,6 +26,7 @@ import type { ExportCountRow, ExportReportRow, ExportSessionInfo } from '@/lib/e
 import type { CatalogScope } from '@/lib/catalog-filter';
 import { CATALOG_SCOPE_LABEL } from '@/lib/catalog-filter';
 import { PRODUCT_KIND_SCOPE_LABEL, type ProductKindScope } from '@/lib/product-kind';
+import ReplaceSkuHitList from '@/components/ReplaceSkuHitList';
 
 type SearchHit = {
   maHang: string;
@@ -296,7 +297,9 @@ function MisaBody({
     const seq = ++searchSeq.current;
     searchTimer.current = setTimeout(async () => {
       try {
-        const res = await fetch(`/api/search?q=${encodeURIComponent(q.trim())}`);
+        const qs = new URLSearchParams({ q: q.trim(), store });
+        if (sessionId) qs.set('sessionId', String(sessionId));
+        const res = await fetch(`/api/search?${qs.toString()}`);
         const json = await res.json();
         if (seq !== searchSeq.current) return;
         setSearchHits(Array.isArray(json.data) ? json.data : []);
@@ -662,6 +665,7 @@ function MisaBody({
             <h5 className="fw-bold text-primary mb-2">Chọn mã thay thế</h5>
             <p className="small text-muted mb-3">
               Số lượng xuất, người đếm, vị trí giữ nguyên. Chỉ đổi mã / tên / ĐVT theo danh mục.
+              Gợi ý ưu tiên mã chưa kiểm / kiểm thiếu; mỗi dòng có tồn, đã kiểm và giá bán.
             </p>
             <input
               className="form-control form-control-lg mb-2"
@@ -671,29 +675,20 @@ function MisaBody({
               onChange={(e) => runSearch(e.target.value)}
             />
             {searching && <div className="small text-muted mb-2">Đang tìm…</div>}
-            <ul className="list-group mb-3">
-              {searchHits.map((h) => (
-                <li
-                  key={h.maHang}
-                  className="list-group-item list-group-item-action py-3"
-                  style={{ cursor: 'pointer' }}
-                  onClick={() => applyProduct(h)}
-                >
-                  <strong className="text-primary">{h.ten}</strong>
-                  {h.catalogKind === 'out' && (
-                    <span className="badge bg-warning text-dark ms-2">Ngoài DM</span>
-                  )}
-                  <br />
-                  <small className="text-muted">
-                    {h.maHang} · ĐVT {h.dvt || '-'}
-                    {h.maVach ? ` · MV ${h.maVach}` : ''}
-                  </small>
-                </li>
-              ))}
-              {!searching && searchQ.trim().length >= 2 && searchHits.length === 0 && (
-                <li className="list-group-item text-muted">Không tìm thấy trong danh mục.</li>
-              )}
-            </ul>
+            <ReplaceSkuHitList
+              hits={searchHits}
+              searching={searching}
+              query={searchQ}
+              onPick={(h) =>
+                applyProduct({
+                  maHang: h.maHang,
+                  maVach: h.maVach || '',
+                  ten: h.ten || '',
+                  dvt: h.dvt || '-',
+                  catalogKind: h.catalogKind,
+                })
+              }
+            />
             <div className="d-flex gap-2">
               <button className="btn btn-outline-secondary flex-grow-1 fw-bold" onClick={() => setEditId(null)}>
                 Hủy

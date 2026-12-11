@@ -9,6 +9,7 @@ import SessionImportForm, { type ImportMode, type ImportPayload } from '@/compon
 import ZonePanel from '@/components/ZonePanel';
 import { buildReportWorkbook } from '@/lib/export-report';
 import { canViewAllName, isFullAdminName, isKetoanName, isViewerName } from '@/lib/adjust-auth';
+import ReplaceSkuHitList from '@/components/ReplaceSkuHitList';
 
 // Giá trị `store` trong app luôn là TÊN GỐC (khóa trong DB/Sheets); chỉ khi hiển thị mới đổi sang tên ngắn.
 const STORES: string[] = STORE_LIST.map((s) => s.name);
@@ -776,7 +777,9 @@ export default function Home() {
     const seq = ++historyEditSeq.current;
     historyEditTimer.current = setTimeout(async () => {
       try {
-        const res = await fetch(`/api/search?q=${encodeURIComponent(q.trim())}`);
+        const qs = new URLSearchParams({ q: q.trim(), store });
+        if (viewSessionId) qs.set('sessionId', String(viewSessionId));
+        const res = await fetch(`/api/search?${qs.toString()}`);
         const json = await res.json();
         if (seq !== historyEditSeq.current) return;
         setHistoryEditHits(Array.isArray(json.data) ? json.data : []);
@@ -1743,7 +1746,7 @@ export default function Home() {
           >
             <div
               className="card shadow border-0 rounded-4 w-100 p-3 p-md-4"
-              style={{ maxWidth: 560, maxHeight: '90vh', overflow: 'auto' }}
+              style={{ maxWidth: 640, maxHeight: '90vh', overflow: 'auto' }}
               onClick={(e) => e.stopPropagation()}
             >
               {historyEdit.mode === 'maHang' ? (
@@ -1751,6 +1754,7 @@ export default function Home() {
                   <h5 className="fw-bold text-primary mb-2">Chọn mã thay thế</h5>
                   <p className="small text-muted mb-3">
                     Số lượng thực tế, người đếm, vị trí giữ nguyên. Đổi mã / tên / ĐVT / tồn hệ thống theo danh mục đợt.
+                    Gợi ý ưu tiên mã <strong>chưa kiểm</strong> / <strong>kiểm thiếu</strong>; mỗi dòng có tồn, đã kiểm và giá bán.
                   </p>
                   <input
                     className="form-control form-control-lg mb-2"
@@ -1760,29 +1764,12 @@ export default function Home() {
                     onChange={(e) => runHistoryProductSearch(e.target.value)}
                   />
                   {historyEditSearching && <div className="small text-muted mb-2">Đang tìm…</div>}
-                  <ul className="list-group mb-3">
-                    {historyEditHits.map((h) => (
-                      <li
-                        key={h.maHang}
-                        className="list-group-item list-group-item-action py-3"
-                        style={{ cursor: 'pointer' }}
-                        onClick={() => applyHistoryMaHang(h)}
-                      >
-                        <strong className="text-primary">{h.ten}</strong>
-                        {h.catalogKind === 'out' && (
-                          <span className="badge bg-warning text-dark ms-2">Ngoài DM</span>
-                        )}
-                        <br />
-                        <small className="text-muted">
-                          {h.maHang} · ĐVT {h.dvt || '-'}
-                          {h.maVach ? ` · MV ${h.maVach}` : ''}
-                        </small>
-                      </li>
-                    ))}
-                    {!historyEditSearching && historyEditQ.trim().length >= 2 && historyEditHits.length === 0 && (
-                      <li className="list-group-item text-muted">Không tìm thấy trong danh mục.</li>
-                    )}
-                  </ul>
+                  <ReplaceSkuHitList
+                    hits={historyEditHits}
+                    searching={historyEditSearching}
+                    query={historyEditQ}
+                    onPick={(h) => applyHistoryMaHang(h)}
+                  />
                   <div className="d-flex gap-2">
                     <button className="btn btn-outline-secondary flex-grow-1 fw-bold" onClick={() => setHistoryEdit(null)}>
                       Hủy
