@@ -28,10 +28,18 @@ import {
   type TransferDirection,
   type TransferRow,
 } from '@/lib/misa-dieu-chuyen';
+import {
+  buildTransferReviewWorkbook,
+  enrichTransferReviewRows,
+  sumTransferMoney,
+  transferReviewFileName,
+} from '@/lib/misa-transfer-review';
+import { money as fmtMoney } from '@/lib/analysis-stats';
 import { partitionAdjustByMisaCatalog, type MisaCatalogParse } from '@/lib/misa-catalog-gate';
 import { parseStockFile } from '@/lib/import-excel';
 import { displayStoreName, findStore } from '@/lib/stores';
 import type { ExportCountRow, ExportReportRow, ExportSessionInfo } from '@/lib/export-report';
+import type { EnrichedReportRow } from '@/lib/report-enrich';
 import type { CatalogScope } from '@/lib/catalog-filter';
 import { CATALOG_SCOPE_LABEL } from '@/lib/catalog-filter';
 import { PRODUCT_KIND_SCOPE_LABEL, type ProductKindScope } from '@/lib/product-kind';
@@ -59,6 +67,7 @@ export default function MisaTransferPage() {
             userName={userName}
             sessionId={sessionId}
             session={session}
+            enriched={enriched}
             report={raw}
             counts={counts}
             catalogScope={catalogScope}
@@ -80,6 +89,7 @@ function TransferBody({
   userName,
   sessionId,
   session,
+  enriched,
   report,
   counts,
   catalogScope,
@@ -94,6 +104,7 @@ function TransferBody({
   userName: string;
   sessionId: number | null;
   session: ExportSessionInfo | null;
+  enriched: EnrichedReportRow[];
   report: ExportReportRow[];
   counts: ExportCountRow[];
   catalogScope: CatalogScope;
@@ -163,6 +174,23 @@ function TransferBody({
   const catalogReadyRows = catalogSplit.unknown ? [] : (catalogSplit.inCatalog as TransferRow[]);
   const missingCatalogRows = catalogSplit.unknown ? [] : (catalogSplit.missing as TransferRow[]);
   const summary = useMemo(() => transferSummary(rows), [rows]);
+  const priceByMa = useMemo(() => {
+    const m: Record<string, number | null> = {};
+    for (const r of enriched) {
+      if (r.maHang) m[r.maHang] = r.giaVon;
+    }
+    return m;
+  }, [enriched]);
+  const reviewRows = useMemo(
+    () =>
+      enrichTransferReviewRows(rows, {
+        prices: priceByMa,
+        stockApplied,
+        misaAllowSet: misaCatalog?.allowSet ?? null,
+      }),
+    [rows, priceByMa, stockApplied, misaCatalog]
+  );
+  const moneyTot = useMemo(() => sumTransferMoney(reviewRows), [reviewRows]);
   const q7ToCnRows = useMemo(() => rowsForDirection(catalogReadyRows, 'q7_to_cn'), [catalogReadyRows]);
   const cnToQ7Rows = useMemo(() => rowsForDirection(catalogReadyRows, 'cn_to_q7'), [catalogReadyRows]);
   const q7Parts = useMemo(
@@ -371,6 +399,29 @@ function TransferBody({
     setEditId(null);
     setSearchHits([]);
     setSearchQ('');
+  };
+
+  const exportReviewWorkbook = () => {
+    if (!rows.length) {
+      alert('Chưa có dữ liệu bảng điều chuyển để xuất.');
+      return;
+    }
+    try {
+      const wb = buildTransferReviewWorkbook({
+        storeLabel: label,
+        sessionName: session?.name,
+        stockApplied,
+        misaCatalogReady: !!misaCatalog,
+        rows: reviewRows,
+      });
+      XLSX.writeFile(wb, transferReviewFileName(label));
+      setMsg(
+        `Đã xuất Excel rà soát bảng điều chuyển (${summary.total} mã · Q7→CN ${summary.q7ToCnSku} · CN→Q7 ${summary.cnToQ7Sku} · còn lại ${summary.unresolvedSku}). File lệnh MISA vẫn xuất riêng bằng nút từng chiều.`
+      );
+    } catch (e) {
+      console.error(e);
+      alert('Không xuất được Excel rà soát.');
+    }
   };
 
   const exportDirection = async (direction: TransferDirection) => {
@@ -604,6 +655,43 @@ function TransferBody({
             {missingCatalogRows.length > 0 && (
               <span className="badge bg-danger ms-1">Thiếu DM {missingCatalogRows.length}</span>
             )}
+          </div>
+          <button
+            type="button"
+            className="btn btn-sm btn-outline-success fw-bold"
+            disabled={!rows.length || busy}
+            onClick={exportReviewWorkbook}
+            title="Xuất đủ bảng (kèm Kết quả/còn lại + tiền) — không thay file lệnh MISA"
+          >
+            📊 Xuất Excel bảng ĐC
+          </button>
+        </div>
+        <div className="px-3 py-2 border-bottom bg-light small">
+          <div className="d-flex flex-wrap gap-3 align-items-baseline">
+            <span>
+              <strong className="text-primary">Q7→CN</strong> SL {summary.q7ToCnQty.toLocaleString('vi-VN')} · tiền{' '}
+              <strong className="text-primary">{fmtMoney(moneyTot.q7ToCn.tien)}</strong>
+              {moneyTot.q7ToCn.thieuGia > 0 && (
+                <span className="text-muted"> ({moneyTot.q7ToCn.thieuGia} thiếu giá)</span>
+              )}
+            </span>
+            <span>
+              <strong className="text-danger">CN→Q7</strong> SL {summary.cnToQ7Qty.toLocaleString('vi-VN')} · tiền{' '}
+              <strong className="text-danger">{fmtMoney(moneyTot.cnToQ7.tien)}</strong>
+              {moneyTot.cnToQ7.thieuGia > 0 && (
+                <span className="text-muted"> ({moneyTot.cnToQ7.thieuGia} thiếu giá)</span>
+              )}
+            </span>
+            <span>
+              <strong className="text-warning-emphasis">Còn lại</strong> {moneyTot.conLai.sku} mã · tiền ±{' '}
+              <strong>{fmtMoney(moneyTot.conLai.tien)}</strong>
+              {moneyTot.conLai.thieuGia > 0 && (
+                <span className="text-muted"> ({moneyTot.conLai.thieuGia} thiếu giá)</span>
+              )}
+            </span>
+            <span className="text-muted">
+              Σ |tiền| {fmtMoney(moneyTot.tongTuyetDoi)} · có giá {moneyTot.coGia}/{moneyTot.activeSku}
+            </span>
           </div>
         </div>
 
