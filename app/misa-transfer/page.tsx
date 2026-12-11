@@ -19,10 +19,12 @@ import {
   DIEU_CHUYEN_MAX_SKU_PER_FILE,
   Q7_HUB,
   buildDieuChuyenWorkbook,
+  buildOutOfCatalogDieuChuyenWorkbook,
   chunkTransferRows,
   computeTransferRows,
   dieuChuyenFileName,
   isQ7HubStore,
+  outOfCatalogDieuChuyenFileName,
   rowsForDirection,
   transferSummary,
   type TransferDirection,
@@ -57,7 +59,7 @@ export default function MisaTransferPage() {
   return (
     <ReportWorkbench
       title="Điều chuyển Q7 ↔ CN (xử lý lệch)"
-      subtitle={`Lệnh điều chuyển Q7↔CN · chỉ mã có trong danh mục MISA · ≤ ${DIEU_CHUYEN_MAX_SKU_PER_FILE} SKU/file · 2 chiều xuất riêng.`}
+      subtitle={`Lệnh điều chuyển Q7↔CN · tách trong DM (lệnh MISA) / ngoài DM (tạo hàng trước) · ≤ ${DIEU_CHUYEN_MAX_SKU_PER_FILE} SKU/file · 2 chiều xuất riêng.`}
     >
       {({ store, pin, userName, sessionId, session, enriched, raw, counts, catalogScope, productKind, readOnly, pinOptional }) => (
         <>
@@ -192,15 +194,31 @@ function TransferBody({
     [rows, priceByMa, stockApplied, misaCatalog]
   );
   const moneyTot = useMemo(() => sumTransferMoney(reviewRows), [reviewRows]);
-  const q7ToCnRows = useMemo(() => rowsForDirection(catalogReadyRows, 'q7_to_cn'), [catalogReadyRows]);
-  const cnToQ7Rows = useMemo(() => rowsForDirection(catalogReadyRows, 'cn_to_q7'), [catalogReadyRows]);
-  const q7Parts = useMemo(
-    () => chunkTransferRows(q7ToCnRows, DIEU_CHUYEN_MAX_SKU_PER_FILE),
-    [q7ToCnRows]
+  const q7ToCnInRows = useMemo(() => rowsForDirection(catalogReadyRows, 'q7_to_cn'), [catalogReadyRows]);
+  const cnToQ7InRows = useMemo(() => rowsForDirection(catalogReadyRows, 'cn_to_q7'), [catalogReadyRows]);
+  const q7ToCnOutRows = useMemo(
+    () => rowsForDirection(missingCatalogRows, 'q7_to_cn'),
+    [missingCatalogRows]
   );
-  const cnParts = useMemo(
-    () => chunkTransferRows(cnToQ7Rows, DIEU_CHUYEN_MAX_SKU_PER_FILE),
-    [cnToQ7Rows]
+  const cnToQ7OutRows = useMemo(
+    () => rowsForDirection(missingCatalogRows, 'cn_to_q7'),
+    [missingCatalogRows]
+  );
+  const q7InParts = useMemo(
+    () => chunkTransferRows(q7ToCnInRows, DIEU_CHUYEN_MAX_SKU_PER_FILE),
+    [q7ToCnInRows]
+  );
+  const cnInParts = useMemo(
+    () => chunkTransferRows(cnToQ7InRows, DIEU_CHUYEN_MAX_SKU_PER_FILE),
+    [cnToQ7InRows]
+  );
+  const q7OutParts = useMemo(
+    () => chunkTransferRows(q7ToCnOutRows, DIEU_CHUYEN_MAX_SKU_PER_FILE),
+    [q7ToCnOutRows]
+  );
+  const cnOutParts = useMemo(
+    () => chunkTransferRows(cnToQ7OutRows, DIEU_CHUYEN_MAX_SKU_PER_FILE),
+    [cnToQ7OutRows]
   );
 
   const clearStock = () => {
@@ -441,7 +459,7 @@ function TransferBody({
     if (!misaCatalog) {
       alert(
         'Bắt buộc upload danh mục MISA («Nhập khẩu cập nhật thông tin hàng hóa») trước khi xuất.\n' +
-          'Chỉ mã có trong danh mục mới được xuất lệnh điều chuyển.'
+          'Xuất tách: trong DM → lệnh import; ngoài DM → file tạo hàng trước.'
       );
       return;
     }
@@ -450,52 +468,71 @@ function TransferBody({
       return;
     }
 
-    const dirRows = rowsForDirection(catalogReadyRows, direction);
-    if (!dirRows.length) {
+    const inDir = rowsForDirection(catalogReadyRows, direction);
+    const outDir = rowsForDirection(missingCatalogRows, direction);
+    const dirLabel = direction === 'q7_to_cn' ? 'Q7→CN' : 'CN→Q7';
+
+    if (!inDir.length && !outDir.length) {
       alert(
         direction === 'q7_to_cn'
-          ? 'Không có mã trong DM MISA cần Q7→CN (hoặc tồn Q7 = 0 / mã thiếu DM).'
-          : 'Không có mã trong DM MISA cần CN→Q7 (hoặc tồn CN = 0 / mã thiếu DM).'
+          ? 'Không có mã cần Q7→CN (tồn Q7 = 0 hoặc không có chênh dương).'
+          : 'Không có mã cần CN→Q7 (tồn CN = 0 hoặc không có chênh âm).'
       );
       return;
     }
-    if (missingCatalogRows.length > 0) {
-      const ok = confirm(
-        `Xuất ${dirRows.length} mã trong danh mục MISA.\n` +
-          `Bỏ qua ${missingCatalogRows.length} mã chưa có trên MISA.\n\nTiếp tục?`
-      );
-      if (!ok) return;
-    }
 
-    const invalid = dirRows.filter((r) => !r.maHang.trim() || !r.dvt.trim());
+    const confirmParts: string[] = [];
+    if (inDir.length) {
+      confirmParts.push(
+        `${inDir.length} mã trong DM → file lệnh điều chuyển MISA (≤ ${DIEU_CHUYEN_MAX_SKU_PER_FILE} SKU/file)`
+      );
+    }
+    if (outDir.length) {
+      confirmParts.push(
+        `${outDir.length} mã ngoài DM → file riêng (tạo hàng trước, không import lệnh)`
+      );
+    }
+    const ok = confirm(`Xuất ${dirLabel}:\n\n• ${confirmParts.join('\n• ')}\n\nTiếp tục?`);
+    if (!ok) return;
+
+    const invalid = [...inDir, ...outDir].filter((r) => !r.maHang.trim() || !r.dvt.trim());
     if (invalid.length) {
       alert(`Có ${invalid.length} dòng thiếu Mã hàng / ĐVT.`);
       return;
     }
 
     const sourceStore = direction === 'q7_to_cn' ? Q7_HUB : branchInfo;
-    const chunks = chunkTransferRows(dirRows, DIEU_CHUYEN_MAX_SKU_PER_FILE);
+    const inChunks = chunkTransferRows(inDir, DIEU_CHUYEN_MAX_SKU_PER_FILE);
+    const outChunks = chunkTransferRows(outDir, DIEU_CHUYEN_MAX_SKU_PER_FILE);
 
     setBusy(true);
     try {
-      for (let i = 0; i < chunks.length; i++) {
-        const wb = buildDieuChuyenWorkbook(chunks[i], {
+      for (let i = 0; i < inChunks.length; i++) {
+        const wb = buildDieuChuyenWorkbook(inChunks[i], {
           sourceStore,
           direction,
           part: i + 1,
-          totalParts: chunks.length,
+          totalParts: inChunks.length,
         });
-        XLSX.writeFile(wb, dieuChuyenFileName(label, direction, i + 1, chunks.length));
-        if (i < chunks.length - 1) await new Promise((r) => setTimeout(r, 400));
+        XLSX.writeFile(wb, dieuChuyenFileName(label, direction, i + 1, inChunks.length));
+        if (i < inChunks.length - 1 || outChunks.length) await new Promise((r) => setTimeout(r, 400));
       }
-      setMsg(
-        direction === 'q7_to_cn'
-          ? `Đã xuất ${chunks.length} file Q7→CN · ${dirRows.length} mã.`
-          : `Đã xuất ${chunks.length} file CN→Q7 · ${dirRows.length} mã.`
-      );
+      for (let i = 0; i < outChunks.length; i++) {
+        const wb = buildOutOfCatalogDieuChuyenWorkbook(outChunks[i], {
+          direction,
+          part: i + 1,
+          totalParts: outChunks.length,
+        });
+        XLSX.writeFile(wb, outOfCatalogDieuChuyenFileName(label, direction, i + 1, outChunks.length));
+        if (i < outChunks.length - 1) await new Promise((r) => setTimeout(r, 400));
+      }
+      const bits: string[] = [];
+      if (inChunks.length) bits.push(`${inChunks.length} file lệnh · ${inDir.length} mã trong DM`);
+      if (outChunks.length) bits.push(`${outChunks.length} file ngoài DM · ${outDir.length} mã`);
+      setMsg(`Đã xuất ${dirLabel}: ${bits.join(' + ')}.`);
     } catch (e) {
       console.error(e);
-      alert('Lỗi khi xuất file lệnh điều chuyển.');
+      alert('Lỗi khi xuất file điều chuyển / ngoài DM.');
     }
     setBusy(false);
   };
@@ -600,12 +637,13 @@ function TransferBody({
           readOnly={readOnly}
           storeLabel={label}
           stepLabel="3) Danh mục MISA (bắt buộc trước khi xuất)"
+          missingPolicy="separate"
           onCatalog={(parsed, _fileName, error) => {
             setMisaCatalog(parsed);
             setMisaCatalogError(error);
             if (parsed) {
               setMsg(
-                `Đã gắn danh mục MISA (${parsed.allowSet.size} mã). Lệnh điều chuyển chỉ gồm mã có trong danh mục.`
+                `Đã gắn danh mục MISA (${parsed.allowSet.size} mã). Xuất từng chiều tách trong DM (lệnh) / ngoài DM (tạo hàng trước).`
               );
             }
           }}
@@ -709,32 +747,52 @@ function TransferBody({
                 <th className="text-end">Chênh lệch</th>
                 <th className="text-end">Tồn cập nhật mới nhất chi nhánh</th>
                 <th className="text-end">Tồn Q7</th>
-                <th className="text-end" style={{ minWidth: 140 }}>
+                <th className="text-end" style={{ minWidth: 160 }}>
                   <div>Q7 chuyển đi CN</div>
                   <button
                     type="button"
                     className="btn btn-sm btn-outline-primary fw-bold mt-1"
                     disabled={
-                      busy || readOnly || !stockApplied || !misaCatalog || storeIsQ7 || !q7ToCnRows.length
+                      busy ||
+                      readOnly ||
+                      !stockApplied ||
+                      !misaCatalog ||
+                      storeIsQ7 ||
+                      (!q7ToCnInRows.length && !q7ToCnOutRows.length)
                     }
                     onClick={() => exportDirection('q7_to_cn')}
-                    title="Xuất lệnh điều chuyển kho xuất = Q7 (chỉ mã trong DM MISA)"
+                    title="Trong DM → lệnh MISA; ngoài DM → file tạo hàng trước (≤200 SKU/file)"
                   >
-                    📥 Xuất ({q7Parts[0]?.length ? q7Parts.length : 0} file)
+                    📥 Xuất
+                    {q7InParts.length || q7OutParts.length
+                      ? ` (${q7InParts.length ? `${q7InParts.length} lệnh` : ''}${
+                          q7InParts.length && q7OutParts.length ? ' + ' : ''
+                        }${q7OutParts.length ? `${q7OutParts.length} ngoài DM` : ''})`
+                      : ' (0)'}
                   </button>
                 </th>
-                <th className="text-end" style={{ minWidth: 140 }}>
+                <th className="text-end" style={{ minWidth: 160 }}>
                   <div>CN chuyển về Q7</div>
                   <button
                     type="button"
                     className="btn btn-sm btn-outline-danger fw-bold mt-1"
                     disabled={
-                      busy || readOnly || !stockApplied || !misaCatalog || storeIsQ7 || !cnToQ7Rows.length
+                      busy ||
+                      readOnly ||
+                      !stockApplied ||
+                      !misaCatalog ||
+                      storeIsQ7 ||
+                      (!cnToQ7InRows.length && !cnToQ7OutRows.length)
                     }
                     onClick={() => exportDirection('cn_to_q7')}
-                    title="Xuất lệnh điều chuyển kho xuất = chi nhánh (chỉ mã trong DM MISA)"
+                    title="Trong DM → lệnh MISA; ngoài DM → file tạo hàng trước (≤200 SKU/file)"
                   >
-                    📥 Xuất ({cnParts[0]?.length ? cnParts.length : 0} file)
+                    📥 Xuất
+                    {cnInParts.length || cnOutParts.length
+                      ? ` (${cnInParts.length ? `${cnInParts.length} lệnh` : ''}${
+                          cnInParts.length && cnOutParts.length ? ' + ' : ''
+                        }${cnOutParts.length ? `${cnOutParts.length} ngoài DM` : ''})`
+                      : ' (0)'}
                   </button>
                 </th>
                 <th className="text-end">Kết quả / còn lại</th>
@@ -837,9 +895,10 @@ function TransferBody({
       </div>
 
       <div className="small text-muted mb-4">
-        Mẫu xuất theo <code>nhap_khau_phieu_lenh_dieu_chuyen</code>. Cột <strong>Kho (*)</strong> = kho xuất (
-        {Q7_HUB.code} khi Q7→CN; mã CN khi CN→Q7). Tối đa {DIEU_CHUYEN_MAX_SKU_PER_FILE} SKU/file. Chênh lệch = thực tế −
-        sổ lúc mở đợt.
+        Mã <strong>trong DM</strong>: mẫu <code>nhap_khau_phieu_lenh_dieu_chuyen</code> (import MISA). Mã{' '}
+        <strong>ngoài DM</strong>: file riêng mẫu tạo hàng (xử lý trước). Cột <strong>Kho (*)</strong> = kho xuất (
+        {Q7_HUB.code} khi Q7→CN; mã CN khi CN→Q7). Tối đa {DIEU_CHUYEN_MAX_SKU_PER_FILE} SKU/file mỗi nhóm. Chênh lệch =
+        thực tế − sổ lúc mở đợt.
       </div>
 
       {editId && (
