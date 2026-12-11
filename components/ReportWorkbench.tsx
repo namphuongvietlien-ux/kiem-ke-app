@@ -1,8 +1,10 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import * as XLSX from 'xlsx';
 import { STORE_LIST, canonicalStoreName, displayStoreName } from '@/lib/stores';
 import type { ExportCountRow, ExportReportRow, ExportSessionInfo, ExportSummary } from '@/lib/export-report';
+import { buildBienBanWorkbook } from '@/lib/bien-ban';
 import {
   enrichReportRows,
   parseMetaWorkbook,
@@ -207,6 +209,21 @@ export default function ReportWorkbench({ title, subtitle, children }: Props) {
     }
   };
 
+  const exportBienBan = () => {
+    if (!raw.length || !summary) {
+      alert('Hãy tải báo cáo trước khi xuất biên bản.');
+      return;
+    }
+    const { workbook, fileName } = buildBienBanWorkbook({
+      storeLabel: displayStoreName(store),
+      session,
+      rows: raw,
+      counts,
+      summary,
+    });
+    XLSX.writeFile(workbook, fileName);
+  };
+
   if (!isAdmin) {
     return (
       <div className="container py-5">
@@ -296,6 +313,16 @@ export default function ReportWorkbench({ title, subtitle, children }: Props) {
             />
           </div>
         </div>
+        {raw.length > 0 && summary && (
+          <div className="mt-2">
+            <button type="button" className="btn btn-outline-dark btn-sm fw-bold" onClick={exportBienBan} disabled={busy}>
+              📄 Xuất biên bản kiểm kê (Excel)
+            </button>
+            <span className="small text-muted ms-2">
+              Chứng từ theo chi nhánh · chữ ký 2 bên (đi kiểm + cửa hàng)
+            </span>
+          </div>
+        )}
         <div className="small text-muted mt-2">
           Nhóm + giá lấy từ <strong>database web</strong> (<code>public.products</code>: category_group / giá bán;
           giá vốn nếu &gt; 0). Excel chỉ để đè khi thiếu mã. Fallback map DanhSach: {Object.keys(nhomMapDefault).length} mã.

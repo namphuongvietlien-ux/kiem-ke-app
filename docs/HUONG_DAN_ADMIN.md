@@ -78,18 +78,26 @@ PIN = biến môi trường `ADMIN_PIN` (≥ 4 ký tự). Không ghi PIN vào t�
 - **Hủy đợt** — chỉ đợt đang mở; đợt test nên **Hủy**, không chốt.
 - **Nạp lại tồn** / **Cập nhật danh mục** / **Tồn lúc chốt** (tuỳ chọn).
 - **Xuất báo cáo Excel** — nhiều sheet (mục 4).
-- **Khóa khu / phiếu recheck** — panel khu (`ZonePanel`).
+- **Xuất biên bản kiểm kê** — Excel chứng từ theo chi nhánh, chữ ký 2 bên (đi kiểm + cửa hàng).
+- **Khóa khu** — panel khu (`ZonePanel`); khóa/mở vẫn cần PIN.
 
 ### Nhân viên đang đếm
 
 - Quét mã / tìm tên → nhập SL → lưu theo vị trí (vd. `Kho thuốc`, `Sảnh`).
 - Cảnh báo đếm trùng: chọn **Cộng thêm** hoặc **Không lưu**. Muốn **thay số** → Phuong sửa ở **Lịch sử**.
+- **Xem khu / vị trí:** mọi tài khoản đều thấy panel vị trí (không cần PIN); in/tải phiếu recheck không cần PIN.
 
 ### Khóa khu (cuốn chiếu)
 
-1. Kiểm xong một vị trí → **Khóa khu** (PIN).
-2. In / tải **phiếu recheck** (HTML hoặc Excel).
+1. Kiểm xong một vị trí → **Khóa khu** (PIN, chỉ Phuong).
+2. In / tải **phiếu recheck** (HTML hoặc Excel) — không cần PIN.
 3. Đối chiếu; nếu lệch → **Mở khóa** → sửa lịch sử → khóa lại.
+
+### Xuất biên bản kiểm kê
+
+1. Đăng nhập Phuong (nhập PIN khi được hỏi), **admin**, hoặc **Ketoan**.
+2. Chọn đúng kho / đợt → bấm **Biên bản kiểm kê** (trang chủ) hoặc **Xuất biên bản kiểm kê** trên trang Phân tích / Cấn trừ / Kế toán / MISA sau khi tải báo cáo.
+3. File Excel: sheet Bìa + Chi tiết + Lượt đếm + Chữ ký 2 bên.
 
 ---
 

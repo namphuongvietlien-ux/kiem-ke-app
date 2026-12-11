@@ -19,8 +19,9 @@ type Props = {
   store: string;
   storeLabel: string;
   sessionId: number | null;
-  isAdmin: boolean;
-  /** false = xem khu / in phiếu, không khóa. Mặc định theo isAdmin. */
+  /** Hiển thị nút in/xuất phiếu (mọi tài khoản được xem). */
+  canExportSlip?: boolean;
+  /** Khóa/mở khóa khu — chỉ Phuong; vẫn cần PIN. */
   canEdit?: boolean;
   userName: string;
   /** gợi ý vị trí từ localStorage / đang chọn */
@@ -30,7 +31,15 @@ type Props = {
 const fmt = (iso: string | null | undefined) =>
   iso ? new Date(iso).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour12: false }) : '—';
 
-export default function ZonePanel({ store, storeLabel, sessionId, isAdmin, canEdit = isAdmin, userName, suggestedLocations = [] }: Props) {
+export default function ZonePanel({
+  store,
+  storeLabel,
+  sessionId,
+  canExportSlip = true,
+  canEdit = false,
+  userName,
+  suggestedLocations = [],
+}: Props) {
   const [zones, setZones] = useState<Zone[]>([]);
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -84,16 +93,14 @@ export default function ZonePanel({ store, storeLabel, sessionId, isAdmin, canEd
     setBusy(false);
   };
 
+  /** Xem / in / Excel phiếu theo vị trí — không cần PIN. */
   const exportSlip = async (location: string, mode: 'print' | 'excel') => {
-    if (!isAdmin || busy) return;
-    const pin = canEdit ? askPin() : '';
-    if (canEdit && !pin) return;
+    if (!canExportSlip || busy) return;
     setBusy(true);
     try {
       const qs = new URLSearchParams({
         store,
         location,
-        pin: pin || '',
         user: userName,
         ...(sessionId ? { sessionId: String(sessionId) } : {}),
       });
@@ -135,7 +142,15 @@ export default function ZonePanel({ store, storeLabel, sessionId, isAdmin, canEd
         </button>
       </div>
       <div className="small text-muted mb-3">
-        Kiểm xong một khu thì <strong>khóa khu</strong> để không bị thêm/sửa nhầm. Xuất phiếu để recheck tay; lệch thì mở khóa rồi sửa.
+        Mọi tài khoản đều xem được từng vị trí (không cần PIN).
+        {canEdit ? (
+          <>
+            {' '}
+            Kiểm xong một khu thì <strong>khóa khu</strong> (cần PIN) để không bị thêm/sửa nhầm. Xuất phiếu để recheck tay; lệch thì mở khóa rồi sửa.
+          </>
+        ) : (
+          <> Xuất phiếu recheck để đối chiếu; khóa/mở khóa khu chỉ dành cho Phuong.</>
+        )}
       </div>
 
       {loading && zones.length === 0 ? (
@@ -161,10 +176,13 @@ export default function ZonePanel({ store, storeLabel, sessionId, isAdmin, canEd
                     {z.lastCountedAt ? ` · cuối ${fmt(z.lastCountedAt)}` : ''}
                   </div>
                   {z.locked && (
-                    <div className="small text-danger">Khóa lúc {fmt(z.lockedAt)}{z.lockedBy ? ` · ${z.lockedBy}` : ''}</div>
+                    <div className="small text-danger">
+                      Khóa lúc {fmt(z.lockedAt)}
+                      {z.lockedBy ? ` · ${z.lockedBy}` : ''}
+                    </div>
                   )}
                 </div>
-                {isAdmin && (
+                {canExportSlip && (
                   <div className="d-flex flex-column gap-1">
                     <div className="d-flex gap-1">
                       <button className="btn btn-outline-primary btn-sm fw-bold" disabled={busy} onClick={() => exportSlip(z.location, 'print')}>
@@ -174,15 +192,16 @@ export default function ZonePanel({ store, storeLabel, sessionId, isAdmin, canEd
                         📥 Excel
                       </button>
                     </div>
-                    {canEdit && (z.locked ? (
-                      <button className="btn btn-warning btn-sm fw-bold" disabled={busy} onClick={() => runLock(z.location, 'unlock')}>
-                        🔓 Mở khóa khu
-                      </button>
-                    ) : (
-                      <button className="btn btn-danger btn-sm fw-bold" disabled={busy || z.countRows === 0} onClick={() => runLock(z.location, 'lock')}>
-                        🔒 Khóa khu
-                      </button>
-                    ))}
+                    {canEdit &&
+                      (z.locked ? (
+                        <button className="btn btn-warning btn-sm fw-bold" disabled={busy} onClick={() => runLock(z.location, 'unlock')}>
+                          🔓 Mở khóa khu
+                        </button>
+                      ) : (
+                        <button className="btn btn-danger btn-sm fw-bold" disabled={busy || z.countRows === 0} onClick={() => runLock(z.location, 'lock')}>
+                          🔒 Khóa khu
+                        </button>
+                      ))}
                   </div>
                 )}
               </div>
@@ -193,7 +212,7 @@ export default function ZonePanel({ store, storeLabel, sessionId, isAdmin, canEd
 
       {canEdit && (
         <div className="mt-3 pt-3 border-top">
-          <div className="fw-bold small mb-2">Khóa thêm khu (theo tên vị trí đang dùng)</div>
+          <div className="fw-bold small mb-2">Khóa thêm khu (theo tên vị trí đang dùng) — cần PIN</div>
           <div className="d-flex gap-2">
             <input
               className="form-control form-control-sm"

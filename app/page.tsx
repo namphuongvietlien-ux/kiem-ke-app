@@ -8,6 +8,7 @@ import BarcodeScanner from '@/components/BarcodeScanner';
 import SessionImportForm, { type ImportMode, type ImportPayload } from '@/components/SessionImportForm';
 import ZonePanel from '@/components/ZonePanel';
 import { buildReportWorkbook } from '@/lib/export-report';
+import { buildBienBanWorkbook } from '@/lib/bien-ban';
 import { canViewAllName, isFullAdminName, isKetoanName, isViewerName } from '@/lib/adjust-auth';
 import ReplaceSkuHitList from '@/components/ReplaceSkuHitList';
 
@@ -839,16 +840,27 @@ export default function Home() {
     }
   };
 
+  const fetchExportPayload = async (sessionId: number | null, pinPrompt: string) => {
+    const pinFree = isViewer || isKetoan;
+    const pin = pinFree ? '' : prompt(pinPrompt) || '';
+    if (!pinFree && !pin) return null;
+    const sessionQs = sessionId ? `&sessionId=${sessionId}` : '';
+    const res = await fetch(
+      `/api/export?store=${encodeURIComponent(store)}${sessionQs}&pin=${encodeURIComponent(pin)}&user=${encodeURIComponent(userName)}`
+    );
+    const result = await res.json().catch(() => ({ success: false, error: `Máy chủ trả lỗi ${res.status}` }));
+    if (!result.success) {
+      alert('Lỗi xuất dữ liệu: ' + (result.error || res.statusText));
+      return null;
+    }
+    return result;
+  };
+
   const handleExportReport = async (sessionId: number | null = null) => {
-    const pin = isViewer ? '' : prompt("Nhập mã PIN quản trị để xuất báo cáo:") || '';
-    if (!isViewer && !pin) return;
     setIsExporting(true);
     try {
-      const sessionQs = sessionId ? `&sessionId=${sessionId}` : "";
-      const res = await fetch(`/api/export?store=${encodeURIComponent(store)}${sessionQs}&pin=${encodeURIComponent(pin)}&user=${encodeURIComponent(userName)}`);
-      const result = await res.json().catch(() => ({ success: false, error: `Máy chủ trả lỗi ${res.status}` }));
-      if (!result.success) {
-        alert("Lỗi xuất dữ liệu: " + (result.error || res.statusText));
+      const result = await fetchExportPayload(sessionId, 'Nhập mã PIN quản trị để xuất báo cáo:');
+      if (!result) {
         setIsExporting(false);
         return;
       }
@@ -862,7 +874,32 @@ export default function Home() {
       });
       XLSX.writeFile(workbook, fileName);
     } catch (e) {
-      alert("Lỗi mạng khi xuất báo cáo!");
+      alert('Lỗi mạng khi xuất báo cáo!');
+      console.error(e);
+    }
+    setIsExporting(false);
+  };
+
+  /** Biên bản kiểm kê theo chi nhánh — chứng từ chữ ký 2 bên. */
+  const handleExportBienBan = async (sessionId: number | null = null) => {
+    setIsExporting(true);
+    try {
+      const result = await fetchExportPayload(sessionId, 'Nhập mã PIN quản trị để xuất biên bản kiểm kê:');
+      if (!result) {
+        setIsExporting(false);
+        return;
+      }
+
+      const { workbook, fileName } = buildBienBanWorkbook({
+        storeLabel: displayStoreName(store),
+        session: result.session,
+        rows: result.data || [],
+        counts: result.counts || [],
+        summary: result.summary,
+      });
+      XLSX.writeFile(workbook, fileName);
+    } catch (e) {
+      alert('Lỗi mạng khi xuất biên bản!');
       console.error(e);
     }
     setIsExporting(false);
@@ -952,6 +989,19 @@ export default function Home() {
                 {isExporting ? 'Đang xuất…' : 'Excel chênh lệch'}
               </button>
             )}
+            <button
+              type="button"
+              className="btn btn-outline-dark fw-bold"
+              disabled={isExporting || !store}
+              onClick={() => {
+                if (viewSessionId) handleExportBienBan(viewSessionId);
+                else if (sessionCurrent) handleExportBienBan(null);
+                else if (sessionPast[0]) handleExportBienBan(sessionPast[0].id);
+                else alert('Chưa có đợt kiểm kê để xuất biên bản.');
+              }}
+            >
+              {isExporting ? 'Đang xuất…' : 'Biên bản kiểm kê'}
+            </button>
             <a className="btn btn-outline-info fw-bold" href="/phan-tich">Phân tích</a>
             <a className="btn btn-outline-warning fw-bold text-dark" href="/can-tru">Cấn trừ</a>
             <a className="btn btn-info fw-bold text-dark" href="/ke-toan">Kế toán</a>
@@ -1240,6 +1290,9 @@ export default function Home() {
                               {canViewAll && (
                                 <button className="btn btn-outline-primary btn-sm fw-bold" onClick={() => handleExportReport(s.id)} disabled={isExporting}>📥 Báo cáo</button>
                               )}
+                              {(canViewAll || isKetoan) && (
+                                <button className="btn btn-outline-dark btn-sm fw-bold" onClick={() => handleExportBienBan(s.id)} disabled={isExporting}>📄 Biên bản</button>
+                              )}
                               <button className="btn btn-outline-info btn-sm fw-bold" onClick={() => { setViewSessionId(s.id); setHistorySearchTerm(""); setHistoryUserFilter(""); setStep(5); fetchHistory(s.id); }}>📋 Xem</button>
                             </div>
                           </div>
@@ -1250,12 +1303,12 @@ export default function Home() {
                 )}
               </div>
 
-              {canViewAll && sessionCurrent && (
+              {sessionCurrent && (
                 <ZonePanel
                   store={store}
                   storeLabel={displayStoreName(store)}
                   sessionId={sessionCurrent.id}
-                  isAdmin={canViewAll}
+                  canExportSlip
                   canEdit={isAdmin}
                   userName={userName}
                   suggestedLocations={locationOptions}
@@ -1286,27 +1339,40 @@ export default function Home() {
                       <span>Khớp: <strong className="text-success">{progress.matchCount}</strong> | Lệch: <strong className="text-danger">{progress.diffCount}</strong></span>
                     </div>
                     
-                    {canViewAll && (
+                    {(canViewAll || isKetoan) && (
                       <>
-                        <button 
-                          className="btn btn-outline-primary w-100 fw-bold py-2 mb-2" 
-                          onClick={() => handleExportReport(null)}
+                        {canViewAll && (
+                          <button
+                            className="btn btn-outline-primary w-100 fw-bold py-2 mb-2"
+                            onClick={() => handleExportReport(null)}
+                            disabled={isExporting}
+                          >
+                            {isExporting ? '⏳ ĐANG XUẤT FILE EXCEL...' : '📥 TẢI BÁO CÁO CHÊNH LỆCH (EXCEL)'}
+                          </button>
+                        )}
+                        <button
+                          className="btn btn-outline-dark w-100 fw-bold py-2 mb-2"
+                          onClick={() => handleExportBienBan(null)}
                           disabled={isExporting}
                         >
-                          {isExporting ? "⏳ ĐANG XUẤT FILE EXCEL..." : "📥 TẢI BÁO CÁO CHÊNH LỆCH (EXCEL)"}
+                          {isExporting ? '⏳ ĐANG XUẤT BIÊN BẢN...' : '📄 XUẤT BIÊN BẢN KIỂM KÊ (EXCEL)'}
                         </button>
-                        <a className="btn btn-outline-success w-100 fw-bold py-2 mb-2" href="/misa-adjust">
-                          📤 Xử lý lệch → xuất MISA
-                        </a>
-                        <a className="btn btn-outline-warning w-100 fw-bold py-2 mb-2 text-dark" href="/can-tru">
-                          ⚖️ Cấn trừ / nghi bán nhầm mã
-                        </a>
-                        <a className="btn btn-outline-info w-100 fw-bold py-2 mb-2" href="/phan-tich">
-                          📊 Phân tích báo cáo kiểm kê
-                        </a>
-                        <a className="btn btn-outline-dark w-100 fw-bold py-2 mb-2" href="/ke-toan">
-                          ✅ Kế toán xác nhận điều chỉnh
-                        </a>
+                        {canViewAll && (
+                          <>
+                            <a className="btn btn-outline-success w-100 fw-bold py-2 mb-2" href="/misa-adjust">
+                              📤 Xử lý lệch → xuất MISA
+                            </a>
+                            <a className="btn btn-outline-warning w-100 fw-bold py-2 mb-2 text-dark" href="/can-tru">
+                              ⚖️ Cấn trừ / nghi bán nhầm mã
+                            </a>
+                            <a className="btn btn-outline-info w-100 fw-bold py-2 mb-2" href="/phan-tich">
+                              📊 Phân tích báo cáo kiểm kê
+                            </a>
+                            <a className="btn btn-outline-dark w-100 fw-bold py-2 mb-2" href="/ke-toan">
+                              ✅ Kế toán xác nhận điều chỉnh
+                            </a>
+                          </>
+                        )}
                       </>
                     )}
                   </>
