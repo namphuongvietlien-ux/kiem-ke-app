@@ -10,9 +10,12 @@ import { canViewAllName, isFullAdminName, isViewerName } from '@/lib/adjust-auth
 import {
   BIEN_BAN_NHOM_NGUYEN_NHAN,
   BIEN_BAN_PHUONG_AN,
+  THUOC_VATTU_DEFAULT_GIAI_TRINH,
+  THUOC_VATTU_DEFAULT_NHOM,
   buildBienBanDetailRows,
   defaultMetaForScope,
   emptyBienBanMeta,
+  exportBienBanPdfFromTemplate,
   fillBienBanTemplateWorkbook,
   loadBienBanTemplateBuffer,
   printBienBanFromTemplate,
@@ -21,6 +24,8 @@ import {
   type BienBanMetaForm,
 } from '@/lib/bien-ban-template';
 import { listBienBanLocations } from '@/lib/bien-ban';
+import { classifyProductKind, type ProductKindBucket } from '@/lib/product-kind';
+import nhomMapDefault from '@/data/nhom-map.json';
 
 type SessionOpt = { id: number; name: string; status: string };
 
@@ -42,6 +47,9 @@ export default function BienBanPage() {
   const [summary, setSummary] = useState<ExportSummary | null>(null);
   const [session, setSession] = useState<ExportSessionInfo | null>(null);
   const [giaVonByMa, setGiaVonByMa] = useState<Record<string, number | null>>({});
+  const [kindMetaByMa, setKindMetaByMa] = useState<
+    Record<string, { categoryGroup?: string | null; skuIndustry?: string | null; nhom?: string | null }>
+  >({});
 
   const [scope, setScope] = useState<string>(ALL);
   const [meta, setMeta] = useState<BienBanMetaForm>(emptyBienBanMeta());
@@ -89,6 +97,22 @@ export default function BienBanPage() {
 
   const locationParam = scope === ALL ? '' : scope;
 
+  const productKindByMa = useMemo(() => {
+    const out: Record<string, ProductKindBucket> = {};
+    const seen = new Set<string>();
+    for (const r of raw) seen.add(r.maHang);
+    for (const c of counts) seen.add(c.maHang);
+    for (const ma of seen) {
+      const m = kindMetaByMa[ma];
+      out[ma] = classifyProductKind({
+        categoryGroup: m?.categoryGroup,
+        skuIndustry: m?.skuIndustry,
+        nhom: m?.nhom || (nhomMapDefault as Record<string, string>)[ma],
+      });
+    }
+    return out;
+  }, [raw, counts, kindMetaByMa]);
+
   const detailsAll = useMemo(
     () =>
       buildBienBanDetailRows({
@@ -98,8 +122,9 @@ export default function BienBanPage() {
         counts,
         giaVonByMa,
         notesByKey: notes,
+        productKindByMa,
       }),
-    [scope, raw, counts, giaVonByMa, notes]
+    [scope, raw, counts, giaVonByMa, notes, productKindByMa]
   );
 
   const detailsView = useMemo(() => {
@@ -218,9 +243,26 @@ export default function BienBanPage() {
       const nextCounts: ExportCountRow[] = json.counts || [];
       const nextSession: ExportSessionInfo | null = json.session || null;
       const metaMap: Record<string, number | null> = {};
+      const kindMap: Record<
+        string,
+        { categoryGroup?: string | null; skuIndustry?: string | null; nhom?: string | null }
+      > = {};
       const pm = json.productMeta || {};
-      for (const [ma, v] of Object.entries(pm) as [string, { giaVon?: number | null }][]) {
+      for (const [ma, v] of Object.entries(pm) as [
+        string,
+        {
+          giaVon?: number | null;
+          nhom?: string | null;
+          categoryGroup?: string | null;
+          skuIndustry?: string | null;
+        },
+      ][]) {
         metaMap[ma] = v?.giaVon ?? null;
+        kindMap[ma] = {
+          nhom: v?.nhom || (nhomMapDefault as Record<string, string>)[ma] || null,
+          categoryGroup: v?.categoryGroup ?? null,
+          skuIndustry: v?.skuIndustry ?? null,
+        };
       }
 
       setRaw(nextRaw);
@@ -228,9 +270,12 @@ export default function BienBanPage() {
       setSummary(json.summary || null);
       setSession(nextSession);
       setGiaVonByMa(metaMap);
+      setKindMetaByMa(kindMap);
 
       await loadGiaiTrinh(sessionId, locationParam, nextCounts, nextSession);
-      setMsg(`Đã tải ${nextRaw.length} dòng · ${nextCounts.length} lượt đếm. Nhập giải trình rồi Lưu / Xuất mẫu.`);
+      setMsg(
+        `Đã tải ${nextRaw.length} dòng · ${nextCounts.length} lượt đếm. Thuốc/vật tư tự điền lý do «${THUOC_VATTU_DEFAULT_GIAI_TRINH}». Lưu / Xuất Excel hoặc PDF.`
+      );
     } catch (e: unknown) {
       setErr(e instanceof Error ? e.message : 'Lỗi tải');
       setRaw([]);
@@ -281,7 +326,7 @@ export default function BienBanPage() {
     setBusy(true);
     setErr('');
     try {
-      const lines = Object.values(notes);
+      const lines = notesForSave();
       const res = await fetch('/api/bien-ban/giai-trinh', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
@@ -297,7 +342,10 @@ export default function BienBanPage() {
       });
       const json = await res.json();
       if (!json.success) throw new Error(json.error || 'Không lưu được');
-      setMsg('Đã lưu giải trình. Có thể xuất Excel theo mẫu hoặc in A4.');
+      const nextNotes: Record<string, BienBanLineNote> = {};
+      for (const l of lines) nextNotes[noteKey(l.maHang, l.isOutside)] = l;
+      setNotes(nextNotes);
+      setMsg('Đã lưu giải trình (kèm mặc định thuốc/vật tư). Xuất Excel mẫu K9 hoặc PDF để in ký.');
     } catch (e: unknown) {
       setErr(e instanceof Error ? e.message : 'Lỗi lưu');
     }
@@ -332,6 +380,26 @@ export default function BienBanPage() {
       details: detailsAll,
       locationLabel: scope === ALL ? 'Toàn chi nhánh' : locations.find((l) => l.location === scope)?.locationLabel,
     });
+  };
+
+  const exportPdf = () => {
+    if (!detailsAll.length) return alert('Hãy tải báo cáo trước.');
+    exportBienBanPdfFromTemplate({
+      storeLabel: displayStoreName(store),
+      meta,
+      details: detailsAll,
+      locationLabel: scope === ALL ? 'Toàn chi nhánh' : locations.find((l) => l.location === scope)?.locationLabel,
+    });
+    setMsg('Đã mở bản PDF mẫu K9 — chọn «Lưu thành PDF» trong hộp thoại in. Lý do thuốc/VT đã điền sẵn.');
+  };
+
+  /** Khi Lưu: ghi cả default thuốc/VT đang hiển thị (chưa sửa tay) vào DB. */
+  const notesForSave = (): BienBanLineNote[] => {
+    const map = new Map<string, BienBanLineNote>();
+    for (const r of detailsAll) {
+      map.set(noteKey(r.maHang, r.isOutside), { ...r.note });
+    }
+    return [...map.values()];
   };
 
   if (!canOpen) {
@@ -510,13 +578,17 @@ export default function BienBanPage() {
               <button type="button" className="btn btn-dark fw-bold" disabled={busy} onClick={exportMau}>
                 📄 Xuất Excel theo mẫu K9
               </button>
+              <button type="button" className="btn btn-danger fw-bold" disabled={busy} onClick={exportPdf}>
+                📑 Xuất PDF (ký)
+              </button>
               <button type="button" className="btn btn-outline-dark fw-bold" disabled={busy} onClick={printMau}>
-                🖨️ In A4 (ký)
+                🖨️ In A4
               </button>
             </div>
             <div className="small text-muted mt-2">
-              Excel giữ nguyên sheet Biên bản / Chi tiết / Giải trình / Hướng dẫn / DanhMuc và công thức G·I·J. Chỉ điền
-              số liệu + giải trình đã lưu. Phạm vi vị trí → lọc dòng Chi tiết + ô Phạm vi kiểm kê.
+              Excel/PDF đúng nguyên mẫu K9 (sheet Biên bản / Chi tiết / Giải trình…). Thuốc·vật tư tự điền nhóm «
+              {THUOC_VATTU_DEFAULT_NHOM}» + giải trình «{THUOC_VATTU_DEFAULT_GIAI_TRINH}» nếu còn trống. PDF: hộp thoại
+              in → Lưu thành PDF. Phạm vi vị trí → lọc Chi tiết + ô Phạm vi kiểm kê.
             </div>
           </div>
 

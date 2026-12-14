@@ -39,10 +39,16 @@ export default function PhanTichPage() {
       title="Phân tích báo cáo kiểm kê"
       subtitle="Hiệu suất kiểm, mã lệch, nhóm hàng — bỏ nhóm để xem ảnh hưởng tới tổng lệch."
     >
-      {({ enriched, store, session }) => (
+      {({ enriched, store, session, nghiVanByMa, nxtkSkuCount }) => (
         <>
           <ToolNav current="/phan-tich" />
-          <PhanTichBody enriched={enriched} store={store} session={session} />
+          <PhanTichBody
+            enriched={enriched}
+            store={store}
+            session={session}
+            nghiVanByMa={nghiVanByMa}
+            nxtkSkuCount={nxtkSkuCount}
+          />
         </>
       )}
     </ReportWorkbench>
@@ -53,10 +59,14 @@ function PhanTichBody({
   enriched,
   store,
   session,
+  nghiVanByMa,
+  nxtkSkuCount,
 }: {
   enriched: EnrichedReportRow[];
   store: string;
   session: ExportSessionInfo | null;
+  nghiVanByMa: Record<string, string>;
+  nxtkSkuCount: number;
 }) {
   const nhoms = useMemo(() => listNhoms(enriched), [enriched]);
   const [excluded, setExcluded] = useState<string[]>([]);
@@ -79,6 +89,8 @@ function PhanTichBody({
       ['Kho', store],
       ['Đợt', session?.name || ''],
       ['Nhóm đã bỏ', excluded.join(', ') || '(không)'],
+      ['NXTK đã nạp (SKU)', nxtkSkuCount || 0],
+      ['Mã có nghi vấn', Object.keys(nghiVanByMa).length],
       [],
       ['Chỉ số', 'Giá trị'],
       ['% đã kiểm', `${snap.kpis.pctChecked}%`],
@@ -130,6 +142,7 @@ function PhanTichBody({
             ? -Math.abs(r.giaTriLech)
             : r.giaTriLech,
       'Trạng thái': r.trangThai,
+      'Nghi vấn': r.nghiVan || nghiVanByMa[r.maHang] || '',
     }));
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(allLech), 'ChiTietLech');
 
@@ -287,7 +300,7 @@ function PhanTichBody({
         </div>
       </div>
 
-      <DiffTable snap={snap} />
+      <DiffTable snap={snap} nghiVanByMa={nghiVanByMa} />
     </>
   );
 }
@@ -316,7 +329,13 @@ function Kpi({
   );
 }
 
-function DiffTable({ snap }: { snap: AnalysisSnapshot }) {
+function DiffTable({
+  snap,
+  nghiVanByMa,
+}: {
+  snap: AnalysisSnapshot;
+  nghiVanByMa: Record<string, string>;
+}) {
   const rows = snap.allDiffRows;
   const sumQty = rows.reduce((s, r) => s + Math.abs(r.chenhLech || 0), 0);
   const sumTien = rows.reduce((s, r) => {
@@ -358,12 +377,13 @@ function DiffTable({ snap }: { snap: AnalysisSnapshot }) {
               <th className="text-end">Đơn giá</th>
               <th className="text-end">Lệch tiền ±</th>
               <th>TT</th>
+              <th>Nghi vấn</th>
             </tr>
           </thead>
           <tbody>
             {rows.length === 0 && (
               <tr>
-                <td colSpan={11} className="text-muted text-center py-3">
+                <td colSpan={12} className="text-muted text-center py-3">
                   Không có mã lệch trong phạm vi lọc hiện tại.
                 </td>
               </tr>
@@ -377,6 +397,7 @@ function DiffTable({ snap }: { snap: AnalysisSnapshot }) {
                   : (r.chenhLech || 0) < 0
                     ? -Math.abs(r.giaTriLech)
                     : r.giaTriLech;
+              const nghi = r.nghiVan || nghiVanByMa[r.maHang] || '';
               return (
                 <tr key={r.maHang}>
                   <td>
@@ -407,6 +428,9 @@ function DiffTable({ snap }: { snap: AnalysisSnapshot }) {
                   </td>
                   <td>
                     <span className="badge bg-secondary">{r.trangThai}</span>
+                  </td>
+                  <td className="small text-warning-emphasis" style={{ maxWidth: 220 }}>
+                    {nghi || '—'}
                   </td>
                 </tr>
               );

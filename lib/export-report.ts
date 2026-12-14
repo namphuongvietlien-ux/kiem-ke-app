@@ -16,6 +16,8 @@ export type ExportReportRow = {
   tonLucChot: number | null;
   chenhLechSoVoiChot: number | null;
   canDemLai: boolean;
+  /** Cột nghi vấn từ NXTK (không dùng cho biên bản mẫu K9). */
+  nghiVan?: string;
 };
 
 export type ExportCountRow = {
@@ -93,6 +95,7 @@ const REPORT_COLS = [
   { key: 'soLanDem', header: 'Số lần đếm', width: 12 },
   { key: 'soNguoiDem', header: 'Số người đếm', width: 12 },
   { key: 'ghiChu', header: 'Ghi chú', width: 35 },
+  { key: 'nghiVan', header: 'Nghi vấn', width: 42 },
   { key: 'tonLucChot', header: 'Tồn lúc chốt', width: 12 },
   { key: 'chenhLechSoVoiChot', header: 'Chênh vs lúc chốt', width: 16 },
 ];
@@ -104,8 +107,15 @@ export function buildReportWorkbook(opts: {
   rows: ExportReportRow[];
   counts: ExportCountRow[];
   summary: ExportSummary;
+  /** Map mã → nghi vấn (từ import NXTK). Gắn vào cột «Nghi vấn». */
+  nghiVanByMa?: Record<string, string>;
 }): { workbook: XLSX.WorkBook; fileName: string } {
-  const { storeLabel, session, rows, counts, summary } = opts;
+  const { storeLabel, session, counts, summary } = opts;
+  const nghi = opts.nghiVanByMa || {};
+  const rows = opts.rows.map((r) => ({
+    ...r,
+    nghiVan: r.nghiVan || nghi[r.maHang] || '',
+  }));
   const workbook = XLSX.utils.book_new();
 
   const pct =

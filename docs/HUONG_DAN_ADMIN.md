@@ -99,9 +99,15 @@ PIN = biến môi trường `ADMIN_PIN` (≥ 4 ký tự). Không ghi PIN vào t�
 1. Đăng nhập **Phuong** (PIN) hoặc **admin** → mở **/bien-ban** (nút **Biên bản mẫu K9** trên trang chủ).
 2. Chọn kho / đợt → **Tải số liệu**.
 3. Chọn phạm vi: **Toàn chi nhánh** hoặc **một vị trí**.
-4. Điền thông tin chung + **giải trình cửa hàng** (mục III) và từng mã lệch (nhóm nguyên nhân, giải trình CH, phương án, số CT, ghi chú kho).
-5. **Lưu giải trình** (lưu DB theo đợt + phạm vi).
-6. **Xuất Excel theo mẫu K9** (đúng file mẫu) hoặc **In A4** để ký.
+4. Điền thông tin chung + **giải trình cửa hàng** (mục III). Với **thuốc / vật tư**, app tự điền nhóm «Xuất cho dịch vụ/điều trị chưa trừ kho» và giải trình «Hàng có xuất vật tư; kế toán xuất sau» (có thể sửa). Các mã khác vẫn nhập tay.
+5. **Lưu giải trình** (lưu DB theo đợt + phạm vi, gồm default thuốc/VT đang hiện).
+6. **Xuất Excel theo mẫu K9** (đúng file mẫu) hoặc **Xuất PDF** (hộp thoại in → Lưu thành PDF) / In A4 để ký — lý do đã điền sẵn.
+
+### Import NXTK → cột Nghi vấn (không vào mẫu K9)
+
+1. Trên trang chủ (trước khi tải báo cáo Excel) hoặc trên `/phan-tich` / `/can-tru` / `ReportWorkbench`: chọn file **CHI TIẾT NHẬP XUẤT TỒN KHO THEO HÀNG HÓA**.
+2. App lọc theo kho đang chọn, gắn cột **Nghi vấn** (sai ĐVT, tồn NXTK ≠ HT, ĐVT nhập đếm lệch, mã không có trong NXTK).
+3. Xuất báo cáo Excel / sheet phân tích / cấn trừ sẽ có cột này. **Biên bản mẫu K9 không có cột Nghi vấn.**
 
 ### In / xuất biên bản nhanh theo vị trí (A4)
 
