@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import * as XLSX from 'xlsx';
+import { downloadWorkbook } from '@/lib/browser-export';
 import { STORE_LIST, canonicalStoreName, displayStoreName } from '@/lib/stores';
 import type { ExportCountRow, ExportReportRow, ExportSessionInfo, ExportSummary } from '@/lib/export-report';
 import {
@@ -314,7 +314,7 @@ export default function ReportWorkbench({ title, subtitle, children }: Props) {
       counts,
       summary,
     });
-    XLSX.writeFile(workbook, fileName);
+    downloadWorkbook(workbook, fileName);
   };
 
   const exportBienBanLocation = (mode: 'print' | 'excel') => {
@@ -345,7 +345,7 @@ export default function ReportWorkbench({ title, subtitle, children }: Props) {
       printBienBanLocation({ meta, lines, countsAtLocation: atLoc });
     } else {
       const { workbook, fileName } = buildBienBanLocationWorkbook({ meta, lines, countsAtLocation: atLoc });
-      XLSX.writeFile(workbook, fileName);
+      downloadWorkbook(workbook, fileName);
     }
   };
 
@@ -359,7 +359,7 @@ export default function ReportWorkbench({ title, subtitle, children }: Props) {
       session,
       counts,
     });
-    XLSX.writeFile(workbook, fileName);
+    downloadWorkbook(workbook, fileName);
   };
 
   if (!isAdmin) {

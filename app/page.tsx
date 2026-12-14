@@ -9,6 +9,7 @@ import SessionImportForm, { type ImportMode, type ImportPayload } from '@/compon
 import ZonePanel from '@/components/ZonePanel';
 import { buildReportWorkbook } from '@/lib/export-report';
 import { buildBienBanWorkbook } from '@/lib/bien-ban';
+import { downloadWorkbook } from '@/lib/browser-export';
 import {
   buildNghiVanMap,
   collectEnteredDvtsByMa,
@@ -915,7 +916,7 @@ export default function Home() {
         summary: result.summary,
         nghiVanByMa,
       });
-      XLSX.writeFile(workbook, fileName);
+      downloadWorkbook(workbook, fileName);
     } catch (e) {
       alert('Lỗi mạng khi xuất báo cáo!');
       console.error(e);
@@ -947,7 +948,7 @@ export default function Home() {
         counts: result.counts || [],
         summary: result.summary,
       });
-      XLSX.writeFile(workbook, fileName);
+      downloadWorkbook(workbook, fileName);
     } catch (e) {
       alert('Lỗi mạng khi xuất biên bản!');
       console.error(e);
