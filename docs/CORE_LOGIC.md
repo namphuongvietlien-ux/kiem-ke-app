@@ -106,12 +106,20 @@ Dùng khi kiểm cuốn chiếu theo khu (Q7) trong lúc vẫn bán hàng.
 - Nội dung: tiêu đề Biên bản kiểm kê + chi nhánh + vị trí; cột tồn sổ / thực tế tại vị trí / chênh; người kiểm; thời gian; chữ ký **Bên đi kiểm** + **Bên cửa hàng**.
 - UI: `ZonePanel` — **In biên bản A4** / **Excel biên bản** từng khu; `ReportWorkbench` — chọn vị trí, in A4, Excel 1 vị trí, hoặc Excel mọi vị trí (mỗi sheet).
 
-### 4.4d Biên bản theo mẫu K9 (Excel official)
+### 4.4d Biên bản theo mẫu K9 (Excel + PDF)
 - File mẫu: `public/templates/mau-bien-ban-k9.xlsx` (sheet **Biên bản**, **Chi tiết**, **Giải trình**, **Hướng dẫn**, **DanhMuc**). Không invent layout khác — chỉ điền ô.
 - `lib/bien-ban-template.ts` → `fillBienBanTemplateWorkbook`: ghi header Biên bản (B6–B12, A17–A20), Chi tiết A–F/H/K–O (giữ công thức G/I/J), Giải trình B5–B6 + B35–B39.
+- **PDF**: `exportBienBanPdfFromTemplate` / `printBienBanFromTemplate` — HTML A4 bám form (Biên bản + Chi tiết + Giải trình), hộp thoại in → **Lưu thành PDF**; lý do/giải trình đã điền sẵn để chỉ in và ký.
 - Phạm vi: **toàn chi nhánh** hoặc **một vị trí** (lọc dòng Chi tiết + ô Phạm vi kiểm kê).
 - Giải trình persist: bảng `kiemke.bien_ban_meta` + `kiemke.bien_ban_line_notes`; API `GET/PUT /api/bien-ban/giai-trinh`. Sửa: **Phuong** (PIN) hoặc tên **admin**.
-- UI: `/bien-ban` — tải số liệu → nhập giải trình (K–O + mục III) → Lưu → **Xuất Excel theo mẫu** hoặc **In A4**.
+- **Auto lý do thuốc/vật tư:** mã `productKind = thuoc_vattu` → mặc định nhóm nguyên nhân `Xuất cho dịch vụ/điều trị chưa trừ kho` + giải trình CH `Hàng có xuất vật tư; kế toán xuất sau` (không đè ô đã lưu/sửa). Lưu giải trình ghi luôn default đang hiển thị.
+- UI: `/bien-ban` — tải số liệu → (auto lý do thuốc/VT) → Lưu → **Xuất Excel theo mẫu** / **Xuất PDF** / In A4.
+
+### 4.4e Import NXTK → cột Nghi vấn (không vào mẫu K9)
+- File: «CHI TIẾT NHẬP XUẤT TỒN KHO THEO HÀNG HÓA» (`lib/nxtk-import.ts`). Lọc theo kho đang chọn; lấy ĐVT + tồn cuối kỳ (dòng chứng từ mới nhất / mã).
+- Cờ nghi vấn: sai ĐVT (KK vs NXTK), tồn NXTK ≠ HT, ĐVT nhập đếm ≠ ĐVT sổ, mã có tồn/đếm nhưng không có trong NXTK.
+- Cột **Nghi vấn** gắn vào báo cáo Excel chính (`buildReportWorkbook`), `/phan-tich`, `/can-tru` — **không** đưa vào biên bản mẫu K9.
+- UI: `ReportWorkbench` + trang chủ (trước khi tải báo cáo chênh lệch).
 
 ### 4.5 Chốt số / hủy đợt (admin)
 - `close`: chốt số, khóa đợt vĩnh viễn (mục 3.1). Hiện tóm tắt preflight trước khi chốt.
@@ -141,7 +149,7 @@ Cách tính:
 - `sl_thuc_te` / `chenh_lech` chỉ có khi **đã kiểm**; hàng chưa kiểm → trạng thái `Chưa kiểm`, không tính vào tổng chênh lệch.
 - Trạng thái: `Khớp` | `Dư hàng` | `Thiếu hàng` | `Chưa kiểm` | `Ngoài danh mục`.
 - Cột thêm: `da_kiem`, `ngoai_danh_muc`, `so_lan_dem`, `so_nguoi_dem`, `ghi_chu`, `ton_luc_chot`, `chenh_lech_so_voi_chot`, `can_dem_lai` (ngưỡng ≥10 hoặc ≥20% tồn).
-- Sheet Excel: TongHop, DaKiem, ChenhLech, ChuaKiem, NgoaiDanhMuc, CanDemLai, ChiTietLuotDem, ThongTinDot.
+- Sheet Excel: TongHop, DaKiem, ChenhLech, ChuaKiem, NgoaiDanhMuc, CanDemLai, ChiTietLuotDem, ThongTinDot. Cột **Nghi vấn** (từ NXTK, mục 4.4e) trên các sheet mã hàng — không dùng cho mẫu K9.
 
 ## 6. Đơn vị tính
 

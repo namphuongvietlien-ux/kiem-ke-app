@@ -30,7 +30,18 @@ export default function CanTruPage() {
       title="Cấn trừ / nghi bán nhầm mã"
       subtitle="OK = chọn cặp vào báo cáo cấn trừ (KT). Số kiểm kê thực tế upload MISA riêng. Sau OK xuất danh sách còn recheck."
     >
-      {({ enriched, store, session, sessionId, pin, userName, readOnly, accountingEditor, pinOptional }) => (
+      {({
+        enriched,
+        store,
+        session,
+        sessionId,
+        pin,
+        userName,
+        readOnly,
+        accountingEditor,
+        pinOptional,
+        nghiVanByMa,
+      }) => (
         <>
           <ToolNav current="/can-tru" />
           <CanTruBody
@@ -42,6 +53,7 @@ export default function CanTruPage() {
             userName={userName}
             readOnly={readOnly || accountingEditor}
             pinOptional={pinOptional}
+            nghiVanByMa={nghiVanByMa}
           />
         </>
       )}
@@ -58,6 +70,7 @@ function CanTruBody({
   userName,
   readOnly,
   pinOptional,
+  nghiVanByMa,
 }: {
   enriched: EnrichedReportRow[];
   store: string;
@@ -67,6 +80,7 @@ function CanTruBody({
   userName: string;
   readOnly: boolean;
   pinOptional: boolean;
+  nghiVanByMa: Record<string, string>;
 }) {
   const [minScore, setMinScore] = useState(0.35);
   const [filter, setFilter] = useState('');
@@ -380,6 +394,7 @@ function CanTruBody({
       'SL còn lại cần recheck': r.slConLai,
       'Đơn giá': r.donGia ?? '',
       'Tiền còn lại ±': r.lechTienCon ?? '',
+      'Nghi vấn': nghiVanByMa[r.maHang] || '',
     }));
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), 'ConRecheck');
     XLSX.writeFile(wb, `ConRecheck_${store || 'kho'}_${session?.name || 'dot'}.xlsx`.replace(/\s+/g, '_'));
@@ -402,6 +417,7 @@ function CanTruBody({
       'Đơn giá': r.donGia ?? '',
       'Lệch tiền (+/−)': r.lechTien ?? '',
       'Trạng thái': r.trangThai,
+      'Nghi vấn': nghiVanByMa[r.maHang] || '',
     }));
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(moneySheet), 'LechTien');
 
@@ -442,6 +458,7 @@ function CanTruBody({
           'Tên': r.tenHang,
           'SL còn lại': r.slConLai,
           'Tiền còn lại': r.lechTienCon ?? '',
+          'Nghi vấn': nghiVanByMa[r.maHang] || '',
         }))
       ),
       'ConRecheck'

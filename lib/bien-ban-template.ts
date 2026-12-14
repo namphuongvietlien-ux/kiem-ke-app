@@ -5,6 +5,7 @@ import {
   filterCountsByLocation,
   listBienBanLocations,
 } from '@/lib/bien-ban';
+import { classifyProductKind, type ProductKindBucket } from '@/lib/product-kind';
 import { findStore } from '@/lib/stores';
 
 /** Nhóm nguyên nhân — khớp sheet Giải trình / DanhMuc (dùng cho COUNTIF). */
@@ -18,6 +19,12 @@ export const BIEN_BAN_NHOM_NGUYEN_NHAN = [
   'Đếm sai - cần kiểm lại',
   'Mất hàng/chưa xác định',
 ] as const;
+
+/** Mặc định ops cho thuốc / vật tư → chảy vào cột giải trình mẫu K9. */
+export const THUOC_VATTU_DEFAULT_NHOM: (typeof BIEN_BAN_NHOM_NGUYEN_NHAN)[number] =
+  'Xuất cho dịch vụ/điều trị chưa trừ kho';
+export const THUOC_VATTU_DEFAULT_GIAI_TRINH =
+  'Hàng có xuất vật tư; kế toán xuất sau';
 
 /** Phương án đề xuất — khớp sheet Giải trình / DanhMuc. */
 export const BIEN_BAN_PHUONG_AN = [
@@ -106,6 +113,31 @@ const fmt = (iso: string | null | undefined) =>
 
 const noteKey = (maHang: string, isOutside: boolean) => `${isOutside ? '1' : '0'}|${maHang}`;
 
+export function emptyLineNote(maHang: string, isOutside: boolean): BienBanLineNote {
+  return {
+    maHang,
+    isOutside,
+    nhomNguyenNhan: '',
+    giaiTrinhCh: '',
+    phuongAn: '',
+    soChungTu: '',
+    ghiChuKho: '',
+  };
+}
+
+/** Điền lý do mặc định thuốc/vật tư nếu ô giải trình còn trống (không đè bản đã lưu/sửa). */
+export function applyThuocVattuDefaultNote(
+  note: BienBanLineNote,
+  productKind: ProductKindBucket | null | undefined
+): BienBanLineNote {
+  if (productKind !== 'thuoc_vattu') return note;
+  return {
+    ...note,
+    nhomNguyenNhan: note.nhomNguyenNhan.trim() || THUOC_VATTU_DEFAULT_NHOM,
+    giaiTrinhCh: note.giaiTrinhCh.trim() || THUOC_VATTU_DEFAULT_GIAI_TRINH,
+  };
+}
+
 export function defaultMetaForScope(opts: {
   store: string;
   storeLabel: string;
@@ -148,16 +180,33 @@ export function buildBienBanDetailRows(opts: {
   counts: ExportCountRow[];
   giaVonByMa?: Record<string, number | null | undefined>;
   notesByKey?: Record<string, BienBanLineNote>;
+  /** Phân loại thuốc/vật tư theo mã — dùng auto lý do mặc định. */
+  productKindByMa?: Record<string, ProductKindBucket | null | undefined>;
+  /** Meta thô để classify khi chưa có productKindByMa. */
+  kindMetaByMa?: Record<
+    string,
+    { categoryGroup?: string | null; skuIndustry?: string | null; nhom?: string | null }
+  >;
 }): BienBanDetailRow[] {
   const notes = opts.notesByKey || {};
   const gia = opts.giaVonByMa || {};
+  const kindOf = (ma: string): ProductKindBucket => {
+    const direct = opts.productKindByMa?.[ma];
+    if (direct) return direct;
+    const m = opts.kindMetaByMa?.[ma];
+    return classifyProductKind({
+      categoryGroup: m?.categoryGroup,
+      skuIndustry: m?.skuIndustry,
+      nhom: m?.nhom,
+    });
+  };
 
   if (opts.mode === 'location') {
     const atLoc = filterCountsByLocation(opts.counts, opts.location || '');
     const lines = buildBienBanLinesForLocation(atLoc);
     return lines.map((l) => {
       const key = noteKey(l.maHang, l.ngoaiDanhMuc);
-      const n = notes[key];
+      const n = notes[key] || emptyLineNote(l.maHang, l.ngoaiDanhMuc);
       return {
         maHang: l.maHang,
         tenHang: l.tenHang,
@@ -166,22 +215,14 @@ export function buildBienBanDetailRows(opts: {
         tonThucTe: l.thucTe,
         giaVon: gia[l.maHang] ?? null,
         isOutside: l.ngoaiDanhMuc,
-        note: n || {
-          maHang: l.maHang,
-          isOutside: l.ngoaiDanhMuc,
-          nhomNguyenNhan: '',
-          giaiTrinhCh: '',
-          phuongAn: '',
-          soChungTu: '',
-          ghiChuKho: '',
-        },
+        note: applyThuocVattuDefaultNote(n, kindOf(l.maHang)),
       };
     });
   }
 
   return opts.rows.map((r) => {
     const key = noteKey(r.maHang, r.ngoaiDanhMuc);
-    const n = notes[key];
+    const n = notes[key] || emptyLineNote(r.maHang, r.ngoaiDanhMuc);
     return {
       maHang: r.maHang,
       tenHang: r.tenHang,
@@ -190,15 +231,7 @@ export function buildBienBanDetailRows(opts: {
       tonThucTe: r.slThucTe,
       giaVon: gia[r.maHang] ?? null,
       isOutside: r.ngoaiDanhMuc,
-      note: n || {
-        maHang: r.maHang,
-        isOutside: r.ngoaiDanhMuc,
-        nhomNguyenNhan: '',
-        giaiTrinhCh: '',
-        phuongAn: '',
-        soChungTu: '',
-        ghiChuKho: '',
-      },
+      note: applyThuocVattuDefaultNote(n, kindOf(r.maHang)),
     };
   });
 }
@@ -300,13 +333,16 @@ export async function loadBienBanTemplateBuffer(baseUrl?: string): Promise<Array
   return buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
 }
 
-/** In HTML bám cột mẫu Chi tiết + trang ký Biên bản (A4). */
-export function printBienBanFromTemplate(opts: {
+/** HTML bám mẫu K9 (Biên bản + Chi tiết + Giải trình) — dùng in A4 / xuất PDF. */
+export function buildBienBanPrintHtml(opts: {
   storeLabel: string;
   meta: BienBanMetaForm;
   details: BienBanDetailRow[];
   locationLabel?: string;
-}) {
+  /** true = mở hộp thoại in ngay (In A4 / Lưu PDF). */
+  autoPrint?: boolean;
+  modeLabel?: string;
+}): string {
   const escape = (s: unknown) =>
     String(s ?? '')
       .replace(/&/g, '&amp;')
@@ -343,8 +379,10 @@ export function printBienBanFromTemplate(opts: {
     .join('');
 
   const m = opts.meta;
-  const html = `<!DOCTYPE html><html lang="vi"><head><meta charset="utf-8"/>
-<title>Biên bản kiểm kê — ${escape(opts.storeLabel)}</title>
+  const mode = opts.modeLabel || 'In / PDF';
+  const auto = opts.autoPrint !== false;
+  return `<!DOCTYPE html><html lang="vi"><head><meta charset="utf-8"/>
+<title>Biên bản kiểm kê K9 — ${escape(opts.storeLabel)}</title>
 <style>
   @page { size: A4; margin: 10mm 8mm; }
   body { font-family: "Times New Roman", Times, serif; font-size: 10.5px; color: #111; margin: 0; }
@@ -364,9 +402,9 @@ export function printBienBanFromTemplate(opts: {
   .page-break { page-break-before: always; }
   @media print { .noprint { display: none !important; } }
 </style></head><body>
-<div class="noprint" style="margin-bottom:10px">
-  <button type="button" onclick="window.print()" style="padding:8px 14px;font-weight:bold">In A4</button>
-  <span style="margin-left:8px;color:#444">Khổ A4 · tắt Headers/Footers URL nếu có</span>
+<div class="noprint" style="margin-bottom:10px;padding:10px;background:#f7f7f7;border:1px solid #ccc">
+  <button type="button" onclick="window.print()" style="padding:8px 14px;font-weight:bold">${escape(mode)}</button>
+  <span style="margin-left:8px;color:#333">Khổ A4 theo mẫu K9 · chọn <strong>Save as PDF / Lưu thành PDF</strong> · tắt Headers/Footers URL</span>
 </div>
 <div class="company">CÔNG TY TNHH K9 VET - 269A Lê Văn Lương, P. Tân Hưng, TP. Hồ Chí Minh</div>
 <h1>Biên bản kiểm kê hàng hóa</h1>
@@ -391,7 +429,7 @@ export function printBienBanFromTemplate(opts: {
   <tr><td>${escape(m.tenKetoan)}</td><td>Kế toán (nếu có)</td><td>Chứng kiến</td></tr>
 </table>
 <p class="section">IV. XÁC NHẬN CỦA CÁC BÊN</p>
-<p>Các bên xác nhận số lượng thực tế (A) tại phụ lục Chi tiết là đúng kết quả kiểm đếm. Phụ lục in toàn bộ và ký nháy từng trang. Biên bản lập thành 02 bản.</p>
+<p>Các bên xác nhận số lượng thực tế (A) tại phụ lục Chi tiết là đúng kết quả kiểm đếm. Phụ lục in toàn bộ và ký nháy từng trang. Biên bản lập thành 02 bản. Giải trình (nhóm nguyên nhân / giải trình CH) đã điền sẵn — chỉ in và ký.</p>
 <div class="sign">
   <div><strong>GIÁM SÁT KHO VẬN</strong><div class="space"></div>(Ký, ghi rõ họ tên)</div>
   <div><strong>QUẢN LÝ CỬA HÀNG</strong><div class="space"></div>(Ký, ghi rõ họ tên)</div>
@@ -436,12 +474,46 @@ export function printBienBanFromTemplate(opts: {
   <div><strong>QUẢN LÝ TÀI CHÍNH</strong><div class="space"></div>(Ký, ghi rõ họ tên)</div>
   <div><strong>NGƯỜI PHÊ DUYỆT</strong><div class="space"></div>(Ký, ghi rõ họ tên)</div>
 </div>
-<script>window.onload=function(){setTimeout(function(){window.print()},280)}</script>
+${auto ? '<script>window.onload=function(){setTimeout(function(){window.print()},280)}</script>' : ''}
 </body></html>`;
+}
 
+/** In HTML bám cột mẫu Chi tiết + trang ký Biên bản (A4). */
+export function printBienBanFromTemplate(opts: {
+  storeLabel: string;
+  meta: BienBanMetaForm;
+  details: BienBanDetailRow[];
+  locationLabel?: string;
+}) {
+  openBienBanPrintWindow({ ...opts, modeLabel: 'In A4', autoPrint: true });
+}
+
+/** Xuất PDF: cùng layout mẫu K9 — hộp thoại in → «Lưu thành PDF». */
+export function exportBienBanPdfFromTemplate(opts: {
+  storeLabel: string;
+  meta: BienBanMetaForm;
+  details: BienBanDetailRow[];
+  locationLabel?: string;
+}) {
+  openBienBanPrintWindow({
+    ...opts,
+    modeLabel: 'Xuất PDF (Lưu thành PDF)',
+    autoPrint: true,
+  });
+}
+
+function openBienBanPrintWindow(opts: {
+  storeLabel: string;
+  meta: BienBanMetaForm;
+  details: BienBanDetailRow[];
+  locationLabel?: string;
+  modeLabel?: string;
+  autoPrint?: boolean;
+}) {
+  const html = buildBienBanPrintHtml(opts);
   const w = window.open('', '_blank', 'noopener,noreferrer,width=960,height=720');
   if (!w) {
-    alert('Trình duyệt đang chặn cửa sổ in. Hãy cho phép pop-up rồi thử lại.');
+    alert('Trình duyệt đang chặn cửa sổ in/PDF. Hãy cho phép pop-up rồi thử lại.');
     return;
   }
   w.document.open();

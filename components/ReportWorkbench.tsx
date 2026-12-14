@@ -31,6 +31,12 @@ import {
   productKindScopeCounts,
   type ProductKindScope,
 } from '@/lib/product-kind';
+import {
+  buildNghiVanMap,
+  collectEnteredDvtsByMa,
+  parseNxtkWorkbook,
+  type NxtkAgg,
+} from '@/lib/nxtk-import';
 import nhomMapDefault from '@/data/nhom-map.json';
 import { canViewAllName, isKetoanName, isViewerName } from '@/lib/adjust-auth';
 
@@ -62,6 +68,9 @@ type Props = {
     metaCount: number;
     priceCount: number;
     warnings: string[];
+    /** Cột nghi vấn từ file NXTK (không áp vào biên bản mẫu K9). */
+    nghiVanByMa: Record<string, string>;
+    nxtkSkuCount: number;
   }) => React.ReactNode;
 };
 
@@ -85,6 +94,9 @@ export default function ReportWorkbench({ title, subtitle, children }: Props) {
   const [catalogScope, setCatalogScope] = useState<CatalogScope>('all');
   const [productKind, setProductKind] = useState<ProductKindScope>('all');
   const [bienBanLocation, setBienBanLocation] = useState<string | null>(null);
+  const [nxtkByMa, setNxtkByMa] = useState<Record<string, NxtkAgg>>({});
+  const [nxtkMsg, setNxtkMsg] = useState('');
+  const [nxtkWarnings, setNxtkWarnings] = useState<string[]>([]);
 
   /** Ưu tiên file Excel (nếu nạp) đè lên meta từ DB web */
   const meta = useMemo(() => {
@@ -161,6 +173,28 @@ export default function ReportWorkbench({ title, subtitle, children }: Props) {
     () => filterByProductKind(afterCatalog, productKind),
     [afterCatalog, productKind]
   );
+
+  const nghiVanByMa = useMemo(() => {
+    if (!Object.keys(nxtkByMa).length || !raw.length) return {};
+    const entered = collectEnteredDvtsByMa(counts);
+    return buildNghiVanMap(
+      raw.map((r) => ({
+        maHang: r.maHang,
+        dvt: r.dvt,
+        slHeThong: r.slHeThong,
+        slThucTe: r.slThucTe,
+        trangThai: r.trangThai,
+      })),
+      nxtkByMa,
+      entered
+    );
+  }, [nxtkByMa, raw, counts]);
+
+  const enrichedWithNghi = useMemo(
+    () => enriched.map((r) => ({ ...r, nghiVan: nghiVanByMa[r.maHang] || r.nghiVan || '' })),
+    [enriched, nghiVanByMa]
+  );
+
   const metaCount = enriched.filter((r) => r.nhom && r.nhom !== 'Chưa phân nhóm').length;
   const priceCount = enriched.filter((r) => r.giaVon != null).length;
 
@@ -216,6 +250,43 @@ export default function ReportWorkbench({ title, subtitle, children }: Props) {
     } catch {
       alert('Không đọc được file giá/nhóm.');
     }
+  };
+
+  const onNxtkFile = async (file: File | null) => {
+    if (!file) return;
+    if (!store) return alert('Chọn kho trước khi import NXTK.');
+    setBusy(true);
+    setNxtkMsg('');
+    setNxtkWarnings([]);
+    try {
+      const buf = await file.arrayBuffer();
+      const parsed = await parseNxtkWorkbook(buf, store);
+      setNxtkByMa(parsed.byMa);
+      setNxtkWarnings(parsed.warnings);
+      const flagged = Object.keys(
+        buildNghiVanMap(
+          raw.map((r) => ({
+            maHang: r.maHang,
+            dvt: r.dvt,
+            slHeThong: r.slHeThong,
+            slThucTe: r.slThucTe,
+            trangThai: r.trangThai,
+          })),
+          parsed.byMa,
+          collectEnteredDvtsByMa(counts)
+        )
+      ).length;
+      setNxtkMsg(
+        `NXTK: ${parsed.skuCount} mã · ${parsed.rowCount} dòng (${parsed.storeLabelInFile}${
+          parsed.period ? ` · ${parsed.period}` : ''
+        }) → ${flagged} mã có nghi vấn. Cột «Nghi vấn» hiện trên báo cáo Excel (không vào mẫu K9).`
+      );
+    } catch (e: unknown) {
+      setNxtkByMa({});
+      setNxtkMsg('');
+      alert(e instanceof Error ? e.message : 'Không đọc được file NXTK.');
+    }
+    setBusy(false);
   };
 
   const bienBanLocations = useMemo(() => listBienBanLocations(counts), [counts]);
@@ -380,6 +451,28 @@ export default function ReportWorkbench({ title, subtitle, children }: Props) {
             />
           </div>
         </div>
+        <div className="row g-2 align-items-end mt-1">
+          <div className="col-md-8">
+            <label className="form-label fw-bold small mb-1">
+              Import NXTK — «CHI TIẾT NHẬP XUẤT TỒN KHO THEO HÀNG HÓA» → cột Nghi vấn (không vào mẫu K9)
+            </label>
+            <input
+              type="file"
+              className="form-control form-control-sm"
+              accept=".xlsx,.xls"
+              onChange={(e) => onNxtkFile(e.target.files?.[0] || null)}
+            />
+          </div>
+          <div className="col-md-4 small text-muted">
+            Cờ: sai ĐVT vs NXTK, tồn cuối kỳ NXTK ≠ HT, ĐVT nhập đếm lệch, mã không có trong NXTK.
+          </div>
+        </div>
+        {nxtkMsg && <div className="small text-success fw-bold mt-2">{nxtkMsg}</div>}
+        {nxtkWarnings.map((w) => (
+          <div key={w} className="small text-warning fw-bold mt-1">
+            ⚠ {w}
+          </div>
+        ))}
         {raw.length > 0 && summary && (
           <div className="mt-3 pt-3 border-top">
             <div className="fw-bold small mb-2">Biên bản kiểm kê theo vị trí (in A4 để ký)</div>
@@ -526,7 +619,7 @@ export default function ReportWorkbench({ title, subtitle, children }: Props) {
         accountingEditor,
         pinOptional,
         sessionId,
-        enriched,
+        enriched: enrichedWithNghi,
         enrichedAll,
         catalogScope,
         productKind,
@@ -537,6 +630,8 @@ export default function ReportWorkbench({ title, subtitle, children }: Props) {
         metaCount,
         priceCount,
         warnings: metaWarnings,
+        nghiVanByMa,
+        nxtkSkuCount: Object.keys(nxtkByMa).length,
       })}
     </div>
   );

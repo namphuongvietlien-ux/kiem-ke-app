@@ -9,6 +9,12 @@ import SessionImportForm, { type ImportMode, type ImportPayload } from '@/compon
 import ZonePanel from '@/components/ZonePanel';
 import { buildReportWorkbook } from '@/lib/export-report';
 import { buildBienBanWorkbook } from '@/lib/bien-ban';
+import {
+  buildNghiVanMap,
+  collectEnteredDvtsByMa,
+  parseNxtkWorkbook,
+  type NxtkAgg,
+} from '@/lib/nxtk-import';
 import { canViewAllName, isFullAdminName, isKetoanName, isViewerName } from '@/lib/adjust-auth';
 import ReplaceSkuHitList from '@/components/ReplaceSkuHitList';
 
@@ -72,6 +78,8 @@ export default function Home() {
   const [progress, setProgress] = useState<any>(null);
   const [loadingProgress, setLoadingProgress] = useState<boolean>(false);
   const [isExporting, setIsExporting] = useState<boolean>(false);
+  const [nxtkByMa, setNxtkByMa] = useState<Record<string, NxtkAgg>>({});
+  const [nxtkHint, setNxtkHint] = useState('');
   const [loadError, setLoadError] = useState<string>("");
 
   const [isScanningLive, setIsScanningLive] = useState<boolean>(false);
@@ -856,6 +864,23 @@ export default function Home() {
     return result;
   };
 
+  const onHomeNxtkFile = async (file: File | null) => {
+    if (!file) return;
+    if (!store) return alert('Chọn kho trước khi import NXTK.');
+    try {
+      const buf = await file.arrayBuffer();
+      const parsed = await parseNxtkWorkbook(buf, store);
+      setNxtkByMa(parsed.byMa);
+      setNxtkHint(
+        `NXTK: ${parsed.skuCount} mã · ${parsed.rowCount} dòng (${parsed.storeLabelInFile}). Cột Nghi vấn sẽ có khi xuất Báo cáo Excel.`
+      );
+    } catch (e) {
+      setNxtkByMa({});
+      setNxtkHint('');
+      alert(e instanceof Error ? e.message : 'Không đọc được file NXTK.');
+    }
+  };
+
   const handleExportReport = async (sessionId: number | null = null) => {
     setIsExporting(true);
     try {
@@ -865,12 +890,30 @@ export default function Home() {
         return;
       }
 
+      const rows = result.data || [];
+      const counts = result.counts || [];
+      const nghiVanByMa =
+        Object.keys(nxtkByMa).length > 0
+          ? buildNghiVanMap(
+              rows.map((r: { maHang: string; dvt: string; slHeThong: number; slThucTe: number | null; trangThai: string }) => ({
+                maHang: r.maHang,
+                dvt: r.dvt,
+                slHeThong: r.slHeThong,
+                slThucTe: r.slThucTe,
+                trangThai: r.trangThai,
+              })),
+              nxtkByMa,
+              collectEnteredDvtsByMa(counts)
+            )
+          : {};
+
       const { workbook, fileName } = buildReportWorkbook({
         storeLabel: displayStoreName(store),
         session: result.session,
-        rows: result.data || [],
-        counts: result.counts || [],
+        rows,
+        counts,
         summary: result.summary,
+        nghiVanByMa,
       });
       XLSX.writeFile(workbook, fileName);
     } catch (e) {
@@ -1360,16 +1403,30 @@ export default function Home() {
                     {(canViewAll || isKetoan) && (
                       <>
                         {canViewAll && (
-                          <button
-                            className="btn btn-outline-primary w-100 fw-bold py-2 mb-2"
-                            onClick={() => handleExportReport(null)}
-                            disabled={isExporting}
-                          >
-                            {isExporting ? '⏳ ĐANG XUẤT FILE EXCEL...' : '📥 TẢI BÁO CÁO CHÊNH LỆCH (EXCEL)'}
-                          </button>
+                          <>
+                            <div className="mb-2">
+                              <label className="form-label small fw-bold mb-1">
+                                Import NXTK (tuỳ chọn) → cột Nghi vấn trên báo cáo Excel
+                              </label>
+                              <input
+                                type="file"
+                                className="form-control form-control-sm"
+                                accept=".xlsx,.xls"
+                                onChange={(e) => onHomeNxtkFile(e.target.files?.[0] || null)}
+                              />
+                              {nxtkHint && <div className="small text-success fw-bold mt-1">{nxtkHint}</div>}
+                            </div>
+                            <button
+                              className="btn btn-outline-primary w-100 fw-bold py-2 mb-2"
+                              onClick={() => handleExportReport(null)}
+                              disabled={isExporting}
+                            >
+                              {isExporting ? '⏳ ĐANG XUẤT FILE EXCEL...' : '📥 TẢI BÁO CÁO CHÊNH LỆCH (EXCEL)'}
+                            </button>
+                          </>
                         )}
                         <a className="btn btn-dark w-100 fw-bold py-2 mb-2" href="/bien-ban">
-                          📋 BIÊN BẢN MẪU K9 (GIẢI TRÌNH + XUẤT)
+                          📋 BIÊN BẢN MẪU K9 (GIẢI TRÌNH + XUẤT Excel/PDF)
                         </a>
                         <button
                           className="btn btn-outline-dark w-100 fw-bold py-2 mb-2"

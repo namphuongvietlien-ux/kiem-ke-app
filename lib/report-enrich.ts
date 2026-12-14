@@ -18,6 +18,8 @@ export type EnrichedReportRow = ExportReportRow & {
   categoryGroup: string | null;
   skuIndustry: string | null;
   productKind: ProductKindBucket;
+  /** Từ import NXTK — không đưa vào biên bản mẫu K9. */
+  nghiVan?: string;
 };
 
 const UNGROUPED = 'Chưa phân nhóm';
