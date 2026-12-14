@@ -1,4 +1,5 @@
 import * as XLSX from 'xlsx';
+import { downloadWorkbook, openHtmlPrintWindow } from '@/lib/browser-export';
 
 export type ZoneSlipMeta = {
   storeLabel: string;
@@ -77,7 +78,7 @@ export function downloadZoneSlipExcel(meta: ZoneSlipMeta, rows: ZoneSlipRow[]) {
   XLSX.utils.book_append_sheet(wb, sheet, 'PhieuRecheck');
 
   const fileName = `${slug(meta.storeLabel)}_${slug(meta.locationLabel)}_PhieuRecheck.xlsx`;
-  XLSX.writeFile(wb, fileName);
+  downloadWorkbook(wb, fileName);
 }
 
 /** Mở cửa sổ in phiếu recheck (HTML + window.print). */
@@ -151,12 +152,5 @@ export function printZoneSlip(meta: ZoneSlipMeta, rows: ZoneSlipRow[]) {
 <script>window.onload=function(){setTimeout(function(){window.print()},300)}</script>
 </body></html>`;
 
-  const w = window.open('', '_blank', 'noopener,noreferrer,width=900,height=700');
-  if (!w) {
-    alert('Trình duyệt đang chặn cửa sổ in. Hãy cho phép pop-up rồi thử lại.');
-    return;
-  }
-  w.document.open();
-  w.document.write(html);
-  w.document.close();
+  openHtmlPrintWindow(html, { width: 900, height: 700, title: 'Phiếu recheck' });
 }

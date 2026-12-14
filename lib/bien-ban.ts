@@ -1,4 +1,5 @@
 import * as XLSX from 'xlsx';
+import { openHtmlPrintWindow } from '@/lib/browser-export';
 import type { ExportCountRow, ExportReportRow, ExportSessionInfo, ExportSummary } from '@/lib/export-report';
 
 export type BienBanLine = {
@@ -687,12 +688,5 @@ export function printBienBanLocation(opts: {
 <script>window.onload=function(){setTimeout(function(){window.print()},280)}</script>
 </body></html>`;
 
-  const w = window.open('', '_blank', 'noopener,noreferrer,width=900,height=700');
-  if (!w) {
-    alert('Trình duyệt đang chặn cửa sổ in. Hãy cho phép pop-up rồi thử lại.');
-    return;
-  }
-  w.document.open();
-  w.document.write(html);
-  w.document.close();
+  openHtmlPrintWindow(html, { width: 900, height: 700, title: 'Biên bản kiểm kê' });
 }

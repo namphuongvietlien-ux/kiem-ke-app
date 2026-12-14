@@ -1,4 +1,5 @@
 import * as XLSX from 'xlsx';
+import { openHtmlPrintWindow } from '@/lib/browser-export';
 import type { ExportCountRow, ExportReportRow, ExportSessionInfo } from '@/lib/export-report';
 import {
   buildBienBanLinesForLocation,
@@ -511,14 +512,7 @@ function openBienBanPrintWindow(opts: {
   autoPrint?: boolean;
 }) {
   const html = buildBienBanPrintHtml(opts);
-  const w = window.open('', '_blank', 'noopener,noreferrer,width=960,height=720');
-  if (!w) {
-    alert('Trình duyệt đang chặn cửa sổ in/PDF. Hãy cho phép pop-up rồi thử lại.');
-    return;
-  }
-  w.document.open();
-  w.document.write(html);
-  w.document.close();
+  openHtmlPrintWindow(html, { width: 960, height: 720, title: opts.modeLabel || 'Biên bản K9' });
 }
 
 export { listBienBanLocations, filterCountsByLocation };

@@ -2,7 +2,6 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import 'bootstrap/dist/css/bootstrap.min.css';
-import * as XLSX from 'xlsx';
 import ToolNav from '@/components/ToolNav';
 import { STORE_LIST, canonicalStoreName, displayStoreName, findStore } from '@/lib/stores';
 import type { ExportCountRow, ExportReportRow, ExportSessionInfo, ExportSummary } from '@/lib/export-report';
@@ -23,6 +22,7 @@ import {
   type BienBanLineNote,
   type BienBanMetaForm,
 } from '@/lib/bien-ban-template';
+import { downloadWorkbook } from '@/lib/browser-export';
 import { listBienBanLocations } from '@/lib/bien-ban';
 import { classifyProductKind, type ProductKindBucket } from '@/lib/product-kind';
 import nhomMapDefault from '@/data/nhom-map.json';
@@ -50,6 +50,8 @@ export default function BienBanPage() {
   const [kindMetaByMa, setKindMetaByMa] = useState<
     Record<string, { categoryGroup?: string | null; skuIndustry?: string | null; nhom?: string | null }>
   >({});
+  /** Prefetch mẫu K9 để Xuất Excel không await (tránh trình duyệt chặn download mất user-gesture). */
+  const [templateBuf, setTemplateBuf] = useState<ArrayBuffer | null>(null);
 
   const [scope, setScope] = useState<string>(ALL);
   const [meta, setMeta] = useState<BienBanMetaForm>(emptyBienBanMeta());
@@ -65,6 +67,21 @@ export default function BienBanPage() {
     setUserName(localStorage.getItem('kiemke_username') || '');
     const savedStore = localStorage.getItem('kiemke_store') || '';
     if (savedStore) setStore(canonicalStoreName(savedStore) || savedStore);
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const buf = await loadBienBanTemplateBuffer();
+        if (!cancelled) setTemplateBuf(buf);
+      } catch {
+        /* sẽ thử lại khi xuất */
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   useEffect(() => {
@@ -356,7 +373,11 @@ export default function BienBanPage() {
     if (!detailsAll.length) return alert('Hãy tải báo cáo trước.');
     setBusy(true);
     try {
-      const buf = await loadBienBanTemplateBuffer();
+      let buf = templateBuf;
+      if (!buf) {
+        buf = await loadBienBanTemplateBuffer();
+        setTemplateBuf(buf);
+      }
       const { workbook, fileName } = fillBienBanTemplateWorkbook({
         template: buf,
         storeLabel: displayStoreName(store),
@@ -364,7 +385,8 @@ export default function BienBanPage() {
         meta,
         details: detailsAll,
       });
-      XLSX.writeFile(workbook, fileName);
+      // blob download — tránh writeFile sau await bị Chrome/Safari chặn
+      downloadWorkbook(workbook, fileName);
       setMsg(`Đã xuất ${fileName} (đúng cấu trúc mẫu K9).`);
     } catch (e: unknown) {
       alert(e instanceof Error ? e.message : 'Không xuất được file mẫu');

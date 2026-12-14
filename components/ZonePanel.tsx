@@ -1,13 +1,13 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
-import * as XLSX from 'xlsx';
 import {
   buildBienBanLinesForLocation,
   buildBienBanLocationWorkbook,
   printBienBanLocation,
   type BienBanLine,
 } from '@/lib/bien-ban';
+import { downloadWorkbook } from '@/lib/browser-export';
 import type { ExportCountRow, ExportSessionInfo } from '@/lib/export-report';
 import { downloadZoneSlipExcel, printZoneSlip } from '@/lib/zone-slip';
 
@@ -214,7 +214,7 @@ export default function ZonePanel({
         printBienBanLocation({ meta, lines, countsAtLocation });
       } else {
         const { workbook, fileName } = buildBienBanLocationWorkbook({ meta, lines, countsAtLocation });
-        XLSX.writeFile(workbook, fileName);
+        downloadWorkbook(workbook, fileName);
       }
     } catch {
       alert('❌ Lỗi mạng khi lấy biên bản');
