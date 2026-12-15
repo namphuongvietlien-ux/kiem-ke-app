@@ -4,8 +4,10 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   buildBienBanLinesForLocation,
   buildBienBanLocationWorkbook,
+  printBienBanAllLocations,
   printBienBanLocation,
   type BienBanLine,
+  type BienBanLocationPrintPayload,
 } from '@/lib/bien-ban';
 import { downloadWorkbook } from '@/lib/browser-export';
 import type { ExportCountRow, ExportSessionInfo } from '@/lib/export-report';
@@ -244,6 +246,82 @@ export default function ZonePanel({
     setBusy(false);
   };
 
+  /** Gom payload biên bản A4 từ kết quả /api/zones/slip. */
+  const buildBienBanPayloadFromSlip = (
+    location: string,
+    result: {
+      meta: {
+        storeLabel?: string;
+        location?: string;
+        locationLabel: string;
+        session?: ExportSessionInfo | null;
+        locked?: boolean;
+        lockedAt?: string | null;
+        lockedBy?: string | null;
+        printedAt?: string;
+      };
+      rows?: Array<{
+        maHang: string;
+        tenHang: string;
+        dvt: string;
+        slThucTe: number;
+        slHeThong?: number;
+        soLanDem: number;
+        nguoiDem: string;
+        thoiGianKiem?: string;
+        isOutside: boolean;
+      }>;
+      counts?: ExportCountRow[];
+    }
+  ): BienBanLocationPrintPayload => {
+    const rows = result.rows || [];
+    const countsAtLocation: ExportCountRow[] = ((result.counts || []) as ExportCountRow[]).map((c) => ({
+      ...c,
+      tenHang: c.tenHang || rows.find((r) => r.maHang === c.maHang)?.tenHang || '',
+      dvt: c.dvt || rows.find((r) => r.maHang === c.maHang)?.dvt || '',
+    }));
+
+    let lines: BienBanLine[];
+    if (countsAtLocation.length) {
+      lines = buildBienBanLinesForLocation(countsAtLocation);
+    } else {
+      lines = rows.map((r, i) => ({
+        stt: i + 1,
+        maHang: r.maHang,
+        tenHang: r.tenHang,
+        dvt: r.dvt,
+        tonSo: Number(r.slHeThong) || 0,
+        thucTe: r.slThucTe,
+        chenhLech: r.slThucTe - (Number(r.slHeThong) || 0),
+        trangThai: '',
+        nguoiKiem: r.nguoiDem || '',
+        viTriKiem: result.meta.locationLabel,
+        thoiGianKiem: r.thoiGianKiem || '',
+        soLanDem: r.soLanDem,
+        ghiChu: '',
+        ngoaiDanhMuc: Boolean(r.isOutside),
+      }));
+    }
+
+    const meta = {
+      storeLabel: result.meta.storeLabel || storeLabel,
+      location: result.meta.location ?? location,
+      locationLabel: result.meta.locationLabel,
+      session: (result.meta.session || null) as ExportSessionInfo | null,
+      locked: Boolean(result.meta.locked),
+      lockedAt: result.meta.lockedAt ?? null,
+      lockedBy: result.meta.lockedBy ?? null,
+      printedAt: result.meta.printedAt
+        ? new Date(result.meta.printedAt).toLocaleString('vi-VN', {
+            timeZone: 'Asia/Ho_Chi_Minh',
+            hour12: false,
+          })
+        : undefined,
+    };
+
+    return { meta, lines, countsAtLocation };
+  };
+
   /** Biên bản kiểm kê theo vị trí — in A4 hoặc Excel, chữ ký 2 bên. */
   const exportBienBan = async (location: string, mode: 'print' | 'excel') => {
     if (!canExportSlip || busy) return;
@@ -256,70 +334,55 @@ export default function ZonePanel({
         return;
       }
 
-      const rows = (result.rows || []) as Array<{
-        maHang: string;
-        tenHang: string;
-        dvt: string;
-        slThucTe: number;
-        slHeThong?: number;
-        soLanDem: number;
-        nguoiDem: string;
-        thoiGianKiem?: string;
-        isOutside: boolean;
-      }>;
-
-      const countsAtLocation: ExportCountRow[] = ((result.counts || []) as ExportCountRow[]).map((c) => ({
-        ...c,
-        tenHang: c.tenHang || rows.find((r) => r.maHang === c.maHang)?.tenHang || '',
-        dvt: c.dvt || rows.find((r) => r.maHang === c.maHang)?.dvt || '',
-      }));
-
-      let lines: BienBanLine[];
-      if (countsAtLocation.length) {
-        lines = buildBienBanLinesForLocation(countsAtLocation);
-      } else {
-        lines = rows.map((r, i) => ({
-          stt: i + 1,
-          maHang: r.maHang,
-          tenHang: r.tenHang,
-          dvt: r.dvt,
-          tonSo: Number(r.slHeThong) || 0,
-          thucTe: r.slThucTe,
-          chenhLech: r.slThucTe - (Number(r.slHeThong) || 0),
-          trangThai: '',
-          nguoiKiem: r.nguoiDem || '',
-          viTriKiem: result.meta.locationLabel,
-          thoiGianKiem: r.thoiGianKiem || '',
-          soLanDem: r.soLanDem,
-          ghiChu: '',
-          ngoaiDanhMuc: Boolean(r.isOutside),
-        }));
-      }
-
-      const meta = {
-        storeLabel: result.meta.storeLabel || storeLabel,
-        location: result.meta.location ?? location,
-        locationLabel: result.meta.locationLabel,
-        session: (result.meta.session || null) as ExportSessionInfo | null,
-        locked: Boolean(result.meta.locked),
-        lockedAt: result.meta.lockedAt ?? null,
-        lockedBy: result.meta.lockedBy ?? null,
-        printedAt: result.meta.printedAt
-          ? new Date(result.meta.printedAt).toLocaleString('vi-VN', {
-              timeZone: 'Asia/Ho_Chi_Minh',
-              hour12: false,
-            })
-          : undefined,
-      };
-
+      const payload = buildBienBanPayloadFromSlip(location, result);
       if (mode === 'print') {
-        printBienBanLocation({ meta, lines, countsAtLocation });
+        printBienBanLocation(payload);
       } else {
-        const { workbook, fileName } = buildBienBanLocationWorkbook({ meta, lines, countsAtLocation });
+        const { workbook, fileName } = buildBienBanLocationWorkbook(payload);
         downloadWorkbook(workbook, fileName);
       }
     } catch {
       alert('❌ Lỗi mạng khi lấy biên bản');
+    }
+    setBusy(false);
+  };
+
+  /** In lại biên bản A4 tất cả các khu (đợt hiện tại) — 1 cửa sổ in, mỗi khu sang trang mới. */
+  const printAllZonesBienBan = async () => {
+    if (!canExportSlip || busy) return;
+    const printable = zones.filter((z) => z.countRows > 0);
+    if (!printable.length) {
+      alert('Chưa có khu nào có lượt đếm để in biên bản.');
+      return;
+    }
+    if (
+      !confirm(
+        `In lại biên bản A4 cho ${printable.length} khu trong đợt hiện tại?\nMỗi vị trí một trang — một lệnh in.`
+      )
+    ) {
+      return;
+    }
+    setBusy(true);
+    try {
+      const results = await Promise.all(
+        printable.map(async (z) => {
+          const result = await fetchSlip(z.location);
+          return { location: z.location, locationLabel: z.locationLabel, result };
+        })
+      );
+      const failed = results.filter((r) => !r.result?.success);
+      if (failed.length) {
+        alert(
+          '❌ Không tải được biên bản cho: ' +
+            failed.map((f) => f.locationLabel || f.location || '(Không có vị trí)').join(', ')
+        );
+        setBusy(false);
+        return;
+      }
+      const locations = results.map((r) => buildBienBanPayloadFromSlip(r.location, r.result));
+      printBienBanAllLocations({ locations, storeLabel });
+    } catch {
+      alert('❌ Lỗi mạng khi lấy biên bản các khu');
     }
     setBusy(false);
   };
@@ -465,13 +528,25 @@ export default function ZonePanel({
     <div className="card p-4 shadow border-0 rounded-4 bg-white mb-4">
       <div className="d-flex justify-content-between align-items-center mb-3 gap-2 flex-wrap">
         <h5 className="text-primary fw-bold mb-0">📍 Khu / vị trí kiểm kê</h5>
-        <button className="btn btn-outline-secondary btn-sm fw-bold" onClick={load} disabled={loading || busy}>
-          {loading ? '⏳' : '↻ Làm mới'}
-        </button>
+        <div className="d-flex gap-2 flex-wrap">
+          {canExportSlip && (
+            <button
+              className="btn btn-dark btn-sm fw-bold"
+              onClick={printAllZonesBienBan}
+              disabled={loading || busy || !zones.some((z) => z.countRows > 0)}
+              title="In biên bản A4 mọi khu trong đợt hiện tại — một lệnh in"
+            >
+              🖨️ In lại tất cả các khu
+            </button>
+          )}
+          <button className="btn btn-outline-secondary btn-sm fw-bold" onClick={load} disabled={loading || busy}>
+            {loading ? '⏳' : '↻ Làm mới'}
+          </button>
+        </div>
       </div>
       <div className="small text-muted mb-3">
-        Mọi tài khoản đều xem được từng vị trí (không cần PIN). In biên bản A4 nhanh theo vị trí để ký; biên bản chính
-        thức theo mẫu K9 (có giải trình) tại{' '}
+        Mọi tài khoản đều xem được từng vị trí (không cần PIN). In biên bản A4 nhanh theo vị trí để ký; hoặc{' '}
+        <strong>In lại tất cả các khu</strong> một lần. Biên bản chính thức theo mẫu K9 (có giải trình) tại{' '}
         <a href="/bien-ban" className="fw-bold">
           /bien-ban
         </a>
