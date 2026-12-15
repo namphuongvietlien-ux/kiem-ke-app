@@ -1,0 +1,220 @@
+import { NextResponse } from 'next/server';
+import { db, fail } from '@/lib/supabase';
+import { checkAdminAccess } from '@/lib/admin-auth';
+import { isFullAdminName, isViewerName } from '@/lib/adjust-auth';
+import { parseSessionId, resolveSession, sessionPayload } from '@/lib/session';
+import { suggestRecountSampleSize } from '@/lib/recount-sample';
+
+export const dynamic = 'force-dynamic';
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** GET ?store=&sessionId=&location= — trạng thái kiểm lại (+ so sánh SKU nếu có location). */
+export async function GET(request: Request) {
+  try {
+    const params = new URL(request.url).searchParams;
+    const store = params.get('store') || '';
+    if (!store) return NextResponse.json({ success: false, error: 'Thiếu tên kho' }, { status: 400 });
+
+    const session = await resolveSession(store, parseSessionId(params.get('sessionId')));
+    if (!session) {
+      return NextResponse.json({
+        success: true,
+        session: null,
+        suggestion: suggestRecountSampleSize(0),
+        status: null,
+        compare: null,
+      });
+    }
+
+    const { data, error } = await db().rpc('recount_status', { p_session_id: session.id });
+    if (error) throw error;
+
+    const status = data as Record<string, unknown> | null;
+    const populationN = Number(status?.populationN ?? 0);
+    const suggestion = suggestRecountSampleSize(populationN);
+
+    let compare: unknown = null;
+    const location = params.get('location');
+    if (location !== null) {
+      const { data: rows, error: cmpErr } = await db().rpc('recount_zone_compare', {
+        p_session_id: session.id,
+        p_location: location,
+      });
+      if (cmpErr) throw cmpErr;
+      compare = (rows || []).map((r: Record<string, unknown>) => ({
+        maHang: r.ma_hang,
+        tenHang: r.ten_hang,
+        dvt: r.dvt,
+        isOutside: Boolean(r.is_outside),
+        originalQty: Number(r.original_qty),
+        recountQty: Number(r.recount_qty),
+        pctDiff: Number(r.pct_diff),
+        mismatched: Boolean(r.mismatched),
+      }));
+    }
+
+    return NextResponse.json({
+      success: true,
+      session: sessionPayload(session),
+      suggestion,
+      status,
+      compare,
+    });
+  } catch (error) {
+    return fail(error);
+  }
+}
+
+/**
+ * POST actions:
+ * - savePlan (Phuong + PIN): tạo/cập nhật kế hoạch mẫu
+ * - start / reset / complete: mở / đếm lại từ đầu / hoàn thành khu
+ * - save / saveOutside: ghi dòng kiểm lại (không đụng counts)
+ */
+export async function POST(request: Request) {
+  try {
+    const body = await request.json();
+    const action = String(body.action || '');
+    const store = String(body.store || '');
+    const user = String(body.user || body.userName || '').trim() || 'Không rõ';
+    const location = typeof body.location === 'string' ? body.location : '';
+
+    if (!store) return NextResponse.json({ success: false, error: 'Thiếu tên kho' }, { status: 400 });
+
+    if (isViewerName(user)) {
+      return NextResponse.json(
+        { success: false, error: 'Tên admin chỉ được xem, không ghi kiểm lại' },
+        { status: 403 }
+      );
+    }
+
+    if (action === 'savePlan') {
+      if (!isFullAdminName(user)) {
+        return NextResponse.json(
+          { success: false, error: 'Chỉ Phuong mới tạo/chỉnh kế hoạch mẫu kiểm lại' },
+          { status: 403 }
+        );
+      }
+      const auth = checkAdminAccess(request, body.pin);
+      if (!auth.ok) return NextResponse.json({ success: false, error: auth.error }, { status: auth.status });
+
+      const targetN =
+        body.targetN === undefined || body.targetN === null || body.targetN === ''
+          ? null
+          : Number(body.targetN);
+      if (targetN !== null && (!Number.isFinite(targetN) || targetN < 0)) {
+        return NextResponse.json({ success: false, error: 'Số khu mẫu không hợp lệ' }, { status: 400 });
+      }
+
+      const locations = Array.isArray(body.locations)
+        ? body.locations.map((x: unknown) => String(x ?? ''))
+        : null;
+
+      const { data, error } = await db().rpc('save_recount_plan', {
+        p_store: store,
+        p_target_n: targetN,
+        p_by: user,
+        p_locations: locations && locations.length ? locations : null,
+      });
+      if (error) throw error;
+      return NextResponse.json({ success: true, plan: data });
+    }
+
+    if (action === 'start') {
+      const { data, error } = await db().rpc('start_recount_zone', {
+        p_store: store,
+        p_location: location,
+        p_by: user,
+      });
+      if (error) throw error;
+      return NextResponse.json({ success: true, zone: data });
+    }
+
+    if (action === 'reset') {
+      // Xóa số lần 2 của khu — yêu cầu Phuong + PIN để tránh mất dữ liệu kiểm lại
+      if (!isFullAdminName(user)) {
+        return NextResponse.json(
+          { success: false, error: 'Chỉ Phuong mới được kiểm lại từ đầu (xóa số lần 2)' },
+          { status: 403 }
+        );
+      }
+      const auth = checkAdminAccess(request, body.pin);
+      if (!auth.ok) return NextResponse.json({ success: false, error: auth.error }, { status: auth.status });
+
+      const { data, error } = await db().rpc('reset_recount_zone', {
+        p_store: store,
+        p_location: location,
+        p_by: user,
+      });
+      if (error) throw error;
+      return NextResponse.json({ success: true, zone: data });
+    }
+
+    if (action === 'complete') {
+      const { data, error } = await db().rpc('complete_recount_zone', {
+        p_store: store,
+        p_location: location,
+        p_by: user,
+      });
+      if (error) throw error;
+      return NextResponse.json({ success: true, result: data });
+    }
+
+    if (action === 'save' || action === 'saveOutside') {
+      const { clientId, barcode, name, countQty, maVach, unit, enteredQty, enteredDvt, ratio } = body;
+      const qty = Number(countQty);
+      if (!Number.isFinite(qty)) {
+        return NextResponse.json({ success: false, error: 'Số lượng không hợp lệ' }, { status: 400 });
+      }
+      if (!barcode) {
+        return NextResponse.json({ success: false, error: 'Thiếu mã hàng' }, { status: 400 });
+      }
+
+      const entered =
+        enteredQty === undefined || enteredQty === null || enteredQty === ''
+          ? null
+          : Number(enteredQty);
+      const ratioNum =
+        ratio === undefined || ratio === null || ratio === '' ? null : Number(ratio);
+      if (
+        (entered !== null || ratioNum !== null) &&
+        (!Number.isFinite(entered as number) ||
+          !Number.isFinite(ratioNum as number) ||
+          (ratioNum as number) <= 0)
+      ) {
+        return NextResponse.json(
+          { success: false, error: 'Thông tin quy đổi đơn vị không hợp lệ' },
+          { status: 400 }
+        );
+      }
+
+      const { data, error } = await db().rpc('add_recount_count', {
+        p_client_id: UUID_RE.test(String(clientId || '')) ? clientId : null,
+        p_store: store,
+        p_location: location || '',
+        p_ma_hang: String(barcode),
+        p_ten: name || '',
+        p_count_qty: qty,
+        p_ma_vach: maVach || '',
+        p_dvt: unit || '-',
+        p_user: user,
+        p_is_outside: action === 'saveOutside',
+        p_entered_qty: entered,
+        p_entered_dvt: enteredDvt || null,
+        p_ratio: ratioNum,
+      });
+      if (error) throw error;
+
+      return NextResponse.json({
+        success: true,
+        duplicate: data === null,
+        message: 'Đã lưu kiểm lại thành công!',
+      });
+    }
+
+    return NextResponse.json({ success: false, error: 'Hành động không hợp lệ' }, { status: 400 });
+  } catch (error) {
+    return fail(error);
+  }
+}
