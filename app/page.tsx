@@ -103,6 +103,9 @@ export default function Home() {
   const [importMode, setImportMode] = useState<ImportMode | null>(null);
   const [viewSessionId, setViewSessionId] = useState<number | null>(null);
 
+  /** Chế độ kiểm lại khu: lưu vào recount_counts, không đụng counts lần 1. */
+  const [recountActive, setRecountActive] = useState<{ location: string; locationLabel: string } | null>(null);
+
   // Cùng nội dung => dùng lại cùng mã (an toàn khi gửi lại); nội dung khác => mã mới
   const getClientId = (fingerprint: string): string => {
     if (!saveIdRef.current || saveIdRef.current.fingerprint !== fingerprint) {
@@ -607,11 +610,22 @@ export default function Home() {
     const baseQty = useAlt ? enteredVal * Number(chosenAlt!.ratio) : enteredVal;
     if (!Number.isFinite(baseQty)) return alert('Số lượng quy đổi không hợp lệ!');
 
-    if (countRows > 0) {
+    const inRecount = Boolean(recountActive);
+    if (!inRecount && countRows > 0) {
       const ok = confirm(
         `Mã này đã có ${countRows} lượt đếm (tổng ${alreadyCounted} ${selectedProduct.unit}` +
           `${countedBy ? `, bởi ${countedBy}` : ''}).\n\n` +
           `Chọn OK = CỘNG THÊM số vừa nhập.\nChọn Cancel = KHÔNG LƯU.\n\nMuốn thay số cũ thì nhờ Admin sửa ở Lịch sử.`
+      );
+      if (!ok) return;
+    }
+    if (inRecount && countRows > 0) {
+      // Cảnh báo nhẹ: lần 1 đã có số — đây là lần kiểm lại (lưu riêng)
+      const ok = confirm(
+        `Kiểm lại khu «${recountActive!.locationLabel}».\n` +
+          `Lần 1 đã có ${alreadyCounted} ${selectedProduct.unit}` +
+          `${countedBy ? ` (${countedBy})` : ''}.\n\n` +
+          `OK = lưu vào lần kiểm lại (không sửa số lần 1).`
       );
       if (!ok) return;
     }
@@ -624,7 +638,7 @@ export default function Home() {
     }
 
     setIsSaving(true);
-    const locationTrimmed = location.trim();
+    const locationTrimmed = inRecount ? recountActive!.location.trim() : location.trim();
     const isOutside = Boolean(selectedProduct.isOutside);
     const name = String(selectedProduct.name || '').trim();
     const unit = String(selectedProduct.unit || 'Cái').trim() || 'Cái';
@@ -632,7 +646,33 @@ export default function Home() {
 
     try {
       let result: { success?: boolean; error?: string };
-      if (isOutside) {
+      if (inRecount) {
+        const payload: Record<string, unknown> = {
+          action: isOutside ? 'saveOutside' : 'save',
+          clientId: getClientId(
+            `recount|${store}|${isOutside ? code : selectedProduct.maHang}|${baseQty}|${locationTrimmed}|${userName}|${useAlt ? enteredVal : ''}`
+          ),
+          store,
+          location: locationTrimmed,
+          barcode: isOutside ? code : selectedProduct.maHang,
+          name: isOutside ? name : selectedProduct.name,
+          countQty: baseQty,
+          maVach: isOutside ? code : selectedProduct.barcode,
+          unit: isOutside ? unit : selectedProduct.unit,
+          userName,
+        };
+        if (useAlt) {
+          payload.enteredQty = enteredVal;
+          payload.enteredDvt = chosenAlt!.dvt;
+          payload.ratio = Number(chosenAlt!.ratio);
+        }
+        const res = await fetch('/api/recount', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        result = await res.json();
+      } else if (isOutside) {
         const res = await fetch('/api/save-outside', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -679,11 +719,17 @@ export default function Home() {
         const unitLabel = useAlt
           ? `${enteredVal} ${chosenAlt!.dvt} (= ${baseQty} ${unit})`
           : `${baseQty} ${unit}`;
-        const prefix = isOutside ? 'Đã lưu ngoài DM' : 'Đã lưu';
+        const prefix = inRecount
+          ? isOutside
+            ? 'Đã lưu kiểm lại (ngoài DM)'
+            : 'Đã lưu kiểm lại'
+          : isOutside
+            ? 'Đã lưu ngoài DM'
+            : 'Đã lưu';
         setLastSaved(`${prefix}: ${name} - SL: ${unitLabel}${locationTrimmed ? ` (Vị trí: ${locationTrimmed})` : ''}`);
         setRecentSavedList((prev) => [{ name, qty: baseQty, unit, time: new Date().toLocaleTimeString() }, ...prev.slice(0, 9)]);
         setStep(2);
-        loadProgress(store);
+        if (!inRecount) loadProgress(store);
       } else {
         alert('❌ Lỗi từ server: ' + (result.error || 'không rõ'));
       }
@@ -697,8 +743,14 @@ export default function Home() {
   // Chọn nhanh vị trí đã lưu trước đó cho kho hiện tại, hoặc gõ vị trí mới nếu chưa có / cần đổi
   const renderLocationField = (onEnterSave: () => void) => (
     <div className="mb-4">
-      <label className="form-label fw-bold text-dark">📍 Vị trí lưu kho (kệ/dãy/tầng) - không bắt buộc:</label>
-      {!isNewLocation && locationOptions.length > 0 ? (
+      <label className="form-label fw-bold text-dark">
+        📍 Vị trí lưu kho (kệ/dãy/tầng){recountActive ? ' — cố định khi kiểm lại' : ' - không bắt buộc'}:
+      </label>
+      {recountActive ? (
+        <div className="form-control form-control-lg bg-warning-subtle border-warning fw-bold">
+          {recountActive.locationLabel}
+        </div>
+      ) : !isNewLocation && locationOptions.length > 0 ? (
         <div className="d-flex gap-2">
           <select 
             className="form-select form-select-lg bg-light border-primary"
@@ -1150,6 +1202,22 @@ export default function Home() {
 
                 {lastSaved && <div className="alert alert-success py-2 small fw-bold shadow-sm mb-3">🔔 {lastSaved}</div>}
 
+                {recountActive && (
+                  <div className="alert alert-warning py-2 small mb-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
+                    <div>
+                      <strong>🔍 Đang kiểm lại:</strong> {recountActive.locationLabel}
+                      <span className="text-muted"> — quét mã trong khu này; số lưu riêng, không sửa lần 1.</span>
+                    </div>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-outline-dark fw-bold"
+                      onClick={() => setRecountActive(null)}
+                    >
+                      Thoát chế độ kiểm lại
+                    </button>
+                  </div>
+                )}
+
                 {!loadingSession && !sessionCurrent && (
                   <div className="alert alert-warning fw-bold mb-3">
                     ⚠️ Kho này chưa có đợt kiểm kê đang mở (hoặc đã chốt số), nên chưa thể nhập số liệu.
@@ -1372,8 +1440,21 @@ export default function Home() {
                       sessionCurrent &&
                       (!viewSessionId || viewSessionId === sessionCurrent.id)
                   )}
+                  canRecount={Boolean(
+                    !isViewer &&
+                      sessionCurrent &&
+                      (!viewSessionId || viewSessionId === sessionCurrent.id)
+                  )}
                   userName={userName}
                   suggestedLocations={locationOptions}
+                  activeRecountLocation={recountActive?.location ?? null}
+                  onStartRecount={(loc, label) => {
+                    setRecountActive({ location: loc, locationLabel: label });
+                    setLocation(loc);
+                    setIsNewLocation(false);
+                    setStep(2);
+                  }}
+                  onStopRecount={() => setRecountActive(null)}
                 />
               )}
 

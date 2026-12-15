@@ -5,6 +5,7 @@
 > **Quy tắc:** thay đổi nào chạm vào mục 3 (Bất biến) hoặc mục 5 (Báo cáo) phải cập nhật file này trong cùng commit.
 >
 > Trạng thái file: **ĐÃ DUYỆT** (03/12/2026). Báo cáo v2 đã lên `main`. Khóa khu + phiếu recheck: nhánh `feature/zone-lock-slip`.
+> Kiểm lại khu vực / mẫu spot-check: mục **4.4f** (migration `kiemke_recount`).
 > Đợt Q7 id 6 là **đợt test** — dùng **Hủy đợt**, không chốt số.
 
 ---
@@ -28,6 +29,9 @@
 | `stock` | Ảnh chụp tồn kho **của từng đợt** (kèm tên, ĐVT lúc đó) | PK `(session_id, ma_hang)` |
 | `counts` | Từng lượt đếm: `count_qty`, `sys_qty` (tồn lúc lưu), `diff`, `location`, `user_name`, `is_outside`, `client_id` | `client_id` duy nhất (chống ghi trùng khi gửi lại) |
 | `zone_locks` | Khu (vị trí) đã khóa trong đợt: không thêm/sửa/xóa `counts` thuộc khu đó | PK `(session_id, location_norm)` |
+| `recount_plans` | Kế hoạch mẫu kiểm lại theo đợt (số khu đề xuất / đã chọn) | PK `session_id` |
+| `recount_zones` | Trạng thái kiểm lại từng khu (`planned`/`open`/`completed`) + snapshot % lệch | Unique `(session_id, location_norm)` |
+| `recount_counts` | Lượt đếm **lần kiểm lại** (tách khỏi `counts`) | `client_id` duy nhất |
 
 Chuẩn hóa mã: `kiemke.norm(t)` = chữ thường, bỏ mọi ký tự không phải a-z, 0-9. Dùng để so khớp mã hàng và mã vạch.
 Quét mã (`scan_lookup`): khớp biến thể UPC-A 12 số ↔ EAN-13 (thêm/bớt `0` đầu). Nếu nhiều SP cùng mã vạch → chọn ưu tiên (có trong tồn đợt → trong danh mục → mã ngắn); không còn trả "không tìm thấy" chỉ vì trùng mã vạch.
@@ -114,6 +118,32 @@ Dùng khi kiểm cuốn chiếu theo khu (Q7) trong lúc vẫn bán hàng.
 - Giải trình persist: bảng `kiemke.bien_ban_meta` + `kiemke.bien_ban_line_notes`; API `GET/PUT /api/bien-ban/giai-trinh`. Sửa: **Phuong** (PIN) hoặc tên **admin**.
 - **Auto lý do thuốc/vật tư:** mã `productKind = thuoc_vattu` → mặc định nhóm nguyên nhân `Xuất cho dịch vụ/điều trị chưa trừ kho` + giải trình CH `Hàng có xuất vật tư; kế toán xuất sau` (không đè ô đã lưu/sửa). Lưu giải trình ghi luôn default đang hiển thị.
 - UI: `/bien-ban` — tải số liệu → (auto lý do thuốc/VT) → Lưu → **Xuất Excel theo mẫu** / **Xuất PDF** / In A4.
+
+### 4.4f Kiểm lại khu vực (recount / spot-check)
+Dùng để **kiểm lại** các vị trí đã kiểm lần 1 mà **không sửa** `counts` gốc.
+
+**Dữ liệu (tách biệt lần 1):**
+| Bảng | Vai trò |
+|---|---|
+| `recount_plans` | Kế hoạch mẫu theo đợt: `population_n`, `proposed_n`, `target_n`, ghi chú công thức |
+| `recount_zones` | Trạng thái từng khu: `planned` / `open` / `completed`; cờ `in_sample`; snapshot % lệch khi hoàn thành |
+| `recount_counts` | Dòng đếm lần 2 (`client_id` chống trùng); trigger `guard_closed_session` như `counts` |
+
+**Công thức đề xuất số khu (UI + `lib/recount-sample.ts` + RPC `recount_suggest_n`):**
+- Cochran + hiệu chỉnh tổng thể hữu hạn (FPC): \(n_0 = Z^2 p(1-p)/E^2\), \(n = n_0/(1+(n_0-1)/N)\).
+- Mặc định: \(Z \approx 1.645\) (~90% tin cậy), \(p=0.5\), \(E=0.15\) (sai số biên 15%).
+- Kẹp: tối thiểu 2 (khi \(N\ge 2\)), trần 15, và \(\le N\).
+- \(N\) = số khu đã có ≥1 lượt đếm lần 1. Phuong có thể chỉnh `target_n` rồi tạo kế hoạch (PIN) — app chọn ngẫu nhiên các khu mẫu.
+
+**Luồng:**
+1. Phuong: panel khu → xem đề xuất → chỉnh số khu → **Tạo / cập nhật kế hoạch (PIN)**.
+2. Nhân viên / Phuong: trên khu đã kiểm → **Kiểm lại khu vực** → quét/tìm + lưu (API `/api/recount` `save`/`saveOutside`) trong đúng vị trí đó.
+3. Xong khu → **Hoàn thành khu vực** → tính % lệch tổng SL khu và từng SKU vs lần 1; không đụng `counts`.
+4. Khi đủ khu mẫu hoàn thành: ước **xác suất khu lệch** = % khu mẫu lệch (lệch nếu % chênh tổng SL > 5% hoặc ≥1 mã lệch) và TB % lệch tổng SL.
+
+**Quyền:** xem trạng thái mọi tài khoản; bắt đầu/lưu/hoàn thành kiểm lại = mọi người ghi được (không phải `admin` chỉ-xem); tạo kế hoạch mẫu + «Kiểm lại từ đầu» (xóa số lần 2) = Phuong + PIN. Zone lock **không** chặn `recount_counts` (bảng riêng).
+
+API: `GET/POST /api/recount`. RPC: `start_recount_zone`, `add_recount_count`, `complete_recount_zone`, `save_recount_plan`, `recount_status`, `recount_zone_compare`, `reset_recount_zone`.
 
 ### 4.4e Import NXTK → cột Nghi vấn (không vào mẫu K9)
 - File: «CHI TIẾT NHẬP XUẤT TỒN KHO THEO HÀNG HÓA» (`lib/nxtk-import.ts`). Lọc theo kho đang chọn; lấy ĐVT + tồn cuối kỳ (dòng chứng từ mới nhất / mã).

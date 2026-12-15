@@ -23,21 +23,67 @@ type Zone = {
   lastCountedAt: string | null;
 };
 
+type RecountZone = {
+  location: string;
+  location_label?: string;
+  locationLabel?: string;
+  status: 'planned' | 'open' | 'completed' | string;
+  in_sample?: boolean;
+  inSample?: boolean;
+  started_at?: string | null;
+  completed_at?: string | null;
+  zone_pct_diff?: number | null;
+  zonePctDiff?: number | null;
+  sku_mismatch_count?: number | null;
+  skuMismatchCount?: number | null;
+  original_total_qty?: number | null;
+  recount_total_qty?: number | null;
+  recount_rows?: number;
+};
+
+type RecountEstimate = {
+  sampleCompleted: number;
+  sampleMismatched: number;
+  mismatchProbabilityPct: number | null;
+  avgZonePctDiff: number | null;
+  zoneMismatchThresholdPct: number;
+  note: string;
+};
+
 type Props = {
   store: string;
   storeLabel: string;
   sessionId: number | null;
   /** Hiển thị nút in/xuất phiếu (mọi tài khoản được xem). */
   canExportSlip?: boolean;
-  /** Khóa/mở khóa khu — chỉ Phuong; vẫn cần PIN. */
+  /** Khóa/mở khóa khu + kế hoạch mẫu — chỉ Phuong; vẫn cần PIN. */
   canEdit?: boolean;
+  /** Đợt đang mở: cho phép bắt đầu/hoàn thành kiểm lại (nhân viên + Phuong). */
+  canRecount?: boolean;
   userName: string;
   /** gợi ý vị trí từ localStorage / đang chọn */
   suggestedLocations?: string[];
+  /** Khu đang kiểm lại trên màn quét */
+  activeRecountLocation?: string | null;
+  onStartRecount?: (location: string, locationLabel: string) => void;
+  onStopRecount?: () => void;
 };
 
 const fmt = (iso: string | null | undefined) =>
   iso ? new Date(iso).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour12: false }) : '—';
+
+function normLoc(s: string) {
+  return String(s || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/[^a-z0-9]+/g, '');
+}
+
+function zoneLabel(z: { location: string; locationLabel?: string; location_label?: string }) {
+  return z.locationLabel || z.location_label || (z.location ? z.location : '(Không có vị trí)');
+}
 
 export default function ZonePanel({
   store,
@@ -45,13 +91,65 @@ export default function ZonePanel({
   sessionId,
   canExportSlip = true,
   canEdit = false,
+  canRecount = false,
   userName,
   suggestedLocations = [],
+  activeRecountLocation = null,
+  onStartRecount,
+  onStopRecount,
 }: Props) {
   const [zones, setZones] = useState<Zone[]>([]);
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [lockLocation, setLockLocation] = useState('');
+  const [recountZones, setRecountZones] = useState<RecountZone[]>([]);
+  const [estimate, setEstimate] = useState<RecountEstimate | null>(null);
+  const [formulaNote, setFormulaNote] = useState('');
+  const [proposedN, setProposedN] = useState(0);
+  const [populationN, setPopulationN] = useState(0);
+  const [targetN, setTargetN] = useState(0);
+  const [planTargetN, setPlanTargetN] = useState<number | null>(null);
+  const [skuPreview, setSkuPreview] = useState<
+    Array<{
+      maHang: string;
+      tenHang: string;
+      originalQty: number;
+      recountQty: number;
+      pctDiff: number;
+      mismatched: boolean;
+    }>
+  | null>(null);
+  const [skuPreviewLoc, setSkuPreviewLoc] = useState('');
+
+  const loadRecount = useCallback(async () => {
+    if (!store) return;
+    try {
+      const qs = sessionId ? `&sessionId=${sessionId}` : '';
+      const res = await fetch(`/api/recount?store=${encodeURIComponent(store)}${qs}`);
+      const result = await res.json();
+      if (!result.success) return;
+      const st = result.status || {};
+      setPopulationN(Number(result.suggestion?.populationN ?? st.populationN ?? 0));
+      setProposedN(Number(result.suggestion?.proposedN ?? st.proposedN ?? 0));
+      setFormulaNote(String(result.suggestion?.formulaNote || st.formulaNote || ''));
+      const plan = st.plan;
+      setPlanTargetN(plan ? Number(plan.targetN) : null);
+      setTargetN(plan ? Number(plan.targetN) : Number(result.suggestion?.proposedN ?? 0));
+      setEstimate(st.estimate || null);
+      const rawZones = Array.isArray(st.zones) ? st.zones : [];
+      setRecountZones(
+        rawZones.map((z: RecountZone) => ({
+          ...z,
+          locationLabel: zoneLabel(z),
+          inSample: Boolean(z.inSample ?? z.in_sample),
+          zonePctDiff: z.zonePctDiff ?? z.zone_pct_diff ?? null,
+          skuMismatchCount: z.skuMismatchCount ?? z.sku_mismatch_count ?? null,
+        }))
+      );
+    } catch (e) {
+      console.error(e);
+    }
+  }, [store, sessionId]);
 
   const load = useCallback(async () => {
     if (!store) return;
@@ -61,11 +159,12 @@ export default function ZonePanel({
       const res = await fetch(`/api/zones?store=${encodeURIComponent(store)}${qs}`);
       const result = await res.json();
       if (result.success) setZones(result.zones || []);
+      await loadRecount();
     } catch (e) {
       console.error(e);
     }
     setLoading(false);
-  }, [store, sessionId]);
+  }, [store, sessionId, loadRecount]);
 
   useEffect(() => {
     load();
@@ -75,6 +174,9 @@ export default function ZonePanel({
     const pin = prompt('Nhập mã PIN quản trị:');
     return pin || null;
   };
+
+  const recountByLoc = (location: string) =>
+    recountZones.find((r) => normLoc(r.location) === normLoc(location));
 
   const runLock = async (location: string, action: 'lock' | 'unlock') => {
     if (!canEdit || busy) return;
@@ -222,6 +324,140 @@ export default function ZonePanel({
     setBusy(false);
   };
 
+  const startRecount = async (location: string, locationLabel: string) => {
+    if (!canRecount || busy) return;
+    setBusy(true);
+    try {
+      const res = await fetch('/api/recount', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'start', store, location, user: userName }),
+      });
+      const result = await res.json();
+      if (!result.success) {
+        alert('❌ ' + (result.error || 'Không mở được kiểm lại'));
+      } else {
+        onStartRecount?.(location, locationLabel);
+        await loadRecount();
+      }
+    } catch {
+      alert('❌ Lỗi mạng');
+    }
+    setBusy(false);
+  };
+
+  const completeRecount = async (location: string) => {
+    if (!canRecount || busy) return;
+    const label = location.trim() ? location : '(Không có vị trí)';
+    if (!confirm(`Hoàn thành kiểm lại khu "${label}"?\nApp sẽ tính % chênh lệch so với lần kiểm đầu (không sửa số lần 1).`)) return;
+    setBusy(true);
+    try {
+      const res = await fetch('/api/recount', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'complete', store, location, user: userName }),
+      });
+      const result = await res.json();
+      if (!result.success) {
+        alert('❌ ' + (result.error || 'Không hoàn thành được'));
+      } else {
+        const r = result.result || {};
+        alert(
+          `✅ Đã hoàn thành kiểm lại «${r.locationLabel || label}»\n` +
+            `Lệch tổng SL khu: ${r.zonePctDiff ?? '—'}%\n` +
+            `Số mã lệch: ${r.skuMismatchCount ?? 0}`
+        );
+        if (activeRecountLocation != null && normLoc(activeRecountLocation) === normLoc(location)) {
+          onStopRecount?.();
+        }
+        await loadRecount();
+      }
+    } catch {
+      alert('❌ Lỗi mạng');
+    }
+    setBusy(false);
+  };
+
+  const resetRecount = async (location: string) => {
+    if (!canEdit || busy) return;
+    const pin = askPin();
+    if (!pin) return;
+    if (!confirm('Xóa toàn bộ số kiểm lại (lần 2) của khu này và mở lại? Số lần 1 không bị đụng.')) return;
+    setBusy(true);
+    try {
+      const res = await fetch('/api/recount', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'reset', store, location, user: userName, pin }),
+      });
+      const result = await res.json();
+      if (!result.success) alert('❌ ' + (result.error || 'Không reset được'));
+      else {
+        const label = location.trim() ? location : '(Không có vị trí)';
+        onStartRecount?.(location, label);
+        await loadRecount();
+      }
+    } catch {
+      alert('❌ Lỗi mạng');
+    }
+    setBusy(false);
+  };
+
+  const savePlan = async () => {
+    if (!canEdit || busy) return;
+    const pin = askPin();
+    if (!pin) return;
+    const n = Math.max(0, Math.floor(Number(targetN) || 0));
+    if (
+      !confirm(
+        `Tạo kế hoạch kiểm lại ${n} khu (đề xuất ${proposedN}/${populationN})?\n` +
+          `App sẽ chọn ngẫu nhiên ${n} khu đã kiểm. Nhân viên bấm «Kiểm lại khu vực» rồi quét mã.`
+      )
+    )
+      return;
+    setBusy(true);
+    try {
+      const res = await fetch('/api/recount', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'savePlan', store, targetN: n, user: userName, pin }),
+      });
+      const result = await res.json();
+      if (!result.success) alert('❌ ' + (result.error || 'Không lưu kế hoạch'));
+      else {
+        const picked = (result.plan?.pickedLocations || []) as string[];
+        alert(`✅ Đã chọn ${picked.length} khu mẫu:\n${picked.map((p) => (p ? p : '(Không có vị trí)')).join('\n') || '(trống)'}`);
+        await loadRecount();
+      }
+    } catch {
+      alert('❌ Lỗi mạng');
+    }
+    setBusy(false);
+  };
+
+  const showSkuDiff = async (location: string) => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const qs = new URLSearchParams({
+        store,
+        location,
+        ...(sessionId ? { sessionId: String(sessionId) } : {}),
+      });
+      const res = await fetch(`/api/recount?${qs.toString()}`);
+      const result = await res.json();
+      if (!result.success) {
+        alert('❌ ' + (result.error || 'Không tải được so sánh'));
+      } else {
+        setSkuPreviewLoc(location.trim() ? location : '(Không có vị trí)');
+        setSkuPreview(Array.isArray(result.compare) ? result.compare : []);
+      }
+    } catch {
+      alert('❌ Lỗi mạng');
+    }
+    setBusy(false);
+  };
+
   const known = new Set(zones.map((z) => z.location));
   const extraSuggestions = suggestedLocations.filter((s) => s.trim() && !known.has(s.trim()));
 
@@ -250,77 +486,275 @@ export default function ZonePanel({
         )}
       </div>
 
+      {/* Kế hoạch mẫu kiểm lại */}
+      <div className="border rounded-3 p-3 mb-3 bg-light">
+        <div className="fw-bold mb-1">🎲 Kiểm lại ngẫu nhiên (ước lượng sai số)</div>
+        <div className="small text-muted mb-2">
+          {formulaNote ||
+            'Đề xuất số khu bằng Cochran + FPC (~90% tin cậy, sai số biên 15%), kẹp 2–15 khu.'}
+        </div>
+        <div className="d-flex flex-wrap gap-3 align-items-end mb-2">
+          <div>
+            <div className="small text-muted">Khu đã kiểm (N)</div>
+            <div className="fw-bold fs-5">{populationN}</div>
+          </div>
+          <div>
+            <div className="small text-muted">Đề xuất kiểm lại</div>
+            <div className="fw-bold fs-5 text-primary">{proposedN}</div>
+          </div>
+          {planTargetN != null && (
+            <div>
+              <div className="small text-muted">Kế hoạch hiện tại</div>
+              <div className="fw-bold">{planTargetN} khu mẫu</div>
+            </div>
+          )}
+          {estimate && estimate.sampleCompleted > 0 && (
+            <>
+              <div>
+                <div className="small text-muted">Ước xác suất khu lệch</div>
+                <div className="fw-bold text-danger">{estimate.mismatchProbabilityPct ?? '—'}%</div>
+              </div>
+              <div>
+                <div className="small text-muted">TB % lệch tổng SL</div>
+                <div className="fw-bold">{estimate.avgZonePctDiff ?? '—'}%</div>
+              </div>
+            </>
+          )}
+        </div>
+        {estimate?.note && <div className="small text-muted mb-2">{estimate.note}</div>}
+        {canEdit && canRecount ? (
+          <div className="d-flex gap-2 flex-wrap align-items-center">
+            <label className="small fw-bold mb-0">Số khu cần kiểm lại</label>
+            <input
+              type="number"
+              className="form-control form-control-sm"
+              style={{ width: 88 }}
+              min={0}
+              max={Math.max(populationN, 0)}
+              value={targetN}
+              onChange={(e) => setTargetN(Number(e.target.value))}
+              disabled={busy}
+            />
+            <button className="btn btn-primary btn-sm fw-bold" disabled={busy || populationN === 0} onClick={savePlan}>
+              Tạo / cập nhật kế hoạch (PIN)
+            </button>
+            <button
+              className="btn btn-outline-secondary btn-sm"
+              disabled={busy}
+              onClick={() => setTargetN(proposedN)}
+              title="Đặt lại theo công thức"
+            >
+              Dùng đề xuất
+            </button>
+          </div>
+        ) : (
+          <div className="small text-muted">Phuong tạo kế hoạch mẫu (PIN). Nhân viên bấm «Kiểm lại khu vực» trên khu được giao / trong mẫu.</div>
+        )}
+        {recountZones.some((r) => r.inSample) && (
+          <div className="small mt-2">
+            <span className="fw-bold">Khu trong mẫu: </span>
+            {recountZones
+              .filter((r) => r.inSample)
+              .map((r) => `${zoneLabel(r)} (${r.status === 'completed' ? 'xong' : r.status === 'open' ? 'đang kiểm' : 'chờ'})`)
+              .join(' · ')}
+          </div>
+        )}
+      </div>
+
       {loading && zones.length === 0 ? (
         <div className="text-muted text-center py-2">⏳ Đang tải khu...</div>
       ) : zones.length === 0 ? (
         <div className="text-muted small">Chưa có lượt đếm theo vị trí. Khi lưu hàng, hãy chọn/ghi vị trí (vd: Kho thuốc, Sảnh).</div>
       ) : (
-        <div className="list-group list-group-flush" style={{ maxHeight: 320, overflowY: 'auto' }}>
-          {zones.map((z) => (
-            <div key={z.location || '__empty'} className="list-group-item px-0 py-3">
-              <div className="d-flex justify-content-between align-items-start gap-2 flex-wrap">
-                <div>
-                  <div className="fw-bold">
-                    {z.locationLabel}{' '}
-                    {z.locked ? (
-                      <span className="badge bg-danger">Đã khóa</span>
-                    ) : (
-                      <span className="badge bg-secondary">Đang mở</span>
+        <div className="list-group list-group-flush" style={{ maxHeight: 420, overflowY: 'auto' }}>
+          {zones.map((z) => {
+            const rc = recountByLoc(z.location);
+            const isActive =
+              activeRecountLocation != null && normLoc(activeRecountLocation) === normLoc(z.location);
+            return (
+              <div key={z.location || '__empty'} className="list-group-item px-0 py-3">
+                <div className="d-flex justify-content-between align-items-start gap-2 flex-wrap">
+                  <div>
+                    <div className="fw-bold">
+                      {z.locationLabel}{' '}
+                      {z.locked ? (
+                        <span className="badge bg-danger">Đã khóa</span>
+                      ) : (
+                        <span className="badge bg-secondary">Đang mở</span>
+                      )}
+                      {rc?.inSample && <span className="badge bg-info text-dark ms-1">Trong mẫu</span>}
+                      {rc?.status === 'open' && <span className="badge bg-warning text-dark ms-1">Đang kiểm lại</span>}
+                      {rc?.status === 'completed' && <span className="badge bg-success ms-1">Đã kiểm lại</span>}
+                      {isActive && <span className="badge bg-primary ms-1">Đang quét</span>}
+                    </div>
+                    <div className="small text-muted">
+                      {z.itemCount} mã · {z.countRows} dòng · tổng SL {z.totalQty}
+                      {z.lastCountedAt ? ` · cuối ${fmt(z.lastCountedAt)}` : ''}
+                    </div>
+                    {z.locked && (
+                      <div className="small text-danger">
+                        Khóa lúc {fmt(z.lockedAt)}
+                        {z.lockedBy ? ` · ${z.lockedBy}` : ''}
+                      </div>
+                    )}
+                    {rc?.status === 'completed' && (
+                      <div className="small mt-1">
+                        Lệch lần kiểm lại vs lần 1:{' '}
+                        <strong className={Number(rc.zonePctDiff) > 5 ? 'text-danger' : 'text-success'}>
+                          {rc.zonePctDiff ?? '—'}%
+                        </strong>
+                        {rc.skuMismatchCount != null ? ` · ${rc.skuMismatchCount} mã lệch` : ''}
+                        <button
+                          type="button"
+                          className="btn btn-link btn-sm p-0 ms-2 align-baseline"
+                          onClick={() => showSkuDiff(z.location)}
+                          disabled={busy}
+                        >
+                          Chi tiết SKU
+                        </button>
+                      </div>
                     )}
                   </div>
-                  <div className="small text-muted">
-                    {z.itemCount} mã · {z.countRows} dòng · tổng SL {z.totalQty}
-                    {z.lastCountedAt ? ` · cuối ${fmt(z.lastCountedAt)}` : ''}
-                  </div>
-                  {z.locked && (
-                    <div className="small text-danger">
-                      Khóa lúc {fmt(z.lockedAt)}
-                      {z.lockedBy ? ` · ${z.lockedBy}` : ''}
-                    </div>
-                  )}
-                </div>
-                {canExportSlip && (
                   <div className="d-flex flex-column gap-1">
-                    <div className="d-flex gap-1 flex-wrap">
-                      <button
-                        className="btn btn-dark btn-sm fw-bold"
-                        disabled={busy || z.countRows === 0}
-                        onClick={() => exportBienBan(z.location, 'print')}
-                        title="Biên bản kiểm kê khổ A4 — chữ ký 2 bên"
-                      >
-                        🖨️ In biên bản A4
-                      </button>
-                      <button
-                        className="btn btn-outline-dark btn-sm fw-bold"
-                        disabled={busy || z.countRows === 0}
-                        onClick={() => exportBienBan(z.location, 'excel')}
-                      >
-                        📄 Excel biên bản
-                      </button>
-                    </div>
-                    <div className="d-flex gap-1 flex-wrap">
-                      <button className="btn btn-outline-primary btn-sm fw-bold" disabled={busy} onClick={() => exportSlip(z.location, 'print')}>
-                        🖨️ Phiếu recheck
-                      </button>
-                      <button className="btn btn-outline-success btn-sm fw-bold" disabled={busy} onClick={() => exportSlip(z.location, 'excel')}>
-                        📥 Excel recheck
-                      </button>
-                    </div>
-                    {canEdit &&
-                      (z.locked ? (
-                        <button className="btn btn-warning btn-sm fw-bold" disabled={busy} onClick={() => runLock(z.location, 'unlock')}>
-                          🔓 Mở khóa khu
-                        </button>
-                      ) : (
-                        <button className="btn btn-danger btn-sm fw-bold" disabled={busy || z.countRows === 0} onClick={() => runLock(z.location, 'lock')}>
-                          🔒 Khóa khu
-                        </button>
-                      ))}
+                    {canRecount && z.countRows > 0 && (
+                      <div className="d-flex gap-1 flex-wrap">
+                        {rc?.status === 'open' ? (
+                          <>
+                            <button
+                              className="btn btn-warning btn-sm fw-bold"
+                              disabled={busy}
+                              onClick={() => onStartRecount?.(z.location, z.locationLabel)}
+                            >
+                              📷 Tiếp tục quét kiểm lại
+                            </button>
+                            <button
+                              className="btn btn-success btn-sm fw-bold"
+                              disabled={busy}
+                              onClick={() => completeRecount(z.location)}
+                            >
+                              ✅ Hoàn thành khu vực
+                            </button>
+                          </>
+                        ) : rc?.status === 'completed' ? (
+                          canEdit ? (
+                            <button
+                              className="btn btn-outline-warning btn-sm fw-bold"
+                              disabled={busy}
+                              onClick={() => resetRecount(z.location)}
+                            >
+                              🔁 Kiểm lại từ đầu (PIN)
+                            </button>
+                          ) : null
+                        ) : (
+                          <button
+                            className="btn btn-outline-warning btn-sm fw-bold"
+                            disabled={busy}
+                            onClick={() => startRecount(z.location, z.locationLabel)}
+                          >
+                            🔍 Kiểm lại khu vực
+                          </button>
+                        )}
+                      </div>
+                    )}
+                    {canExportSlip && (
+                      <>
+                        <div className="d-flex gap-1 flex-wrap">
+                          <button
+                            className="btn btn-dark btn-sm fw-bold"
+                            disabled={busy || z.countRows === 0}
+                            onClick={() => exportBienBan(z.location, 'print')}
+                            title="Biên bản kiểm kê khổ A4 — chữ ký 2 bên"
+                          >
+                            🖨️ In biên bản A4
+                          </button>
+                          <button
+                            className="btn btn-outline-dark btn-sm fw-bold"
+                            disabled={busy || z.countRows === 0}
+                            onClick={() => exportBienBan(z.location, 'excel')}
+                          >
+                            📄 Excel biên bản
+                          </button>
+                        </div>
+                        <div className="d-flex gap-1 flex-wrap">
+                          <button
+                            className="btn btn-outline-primary btn-sm fw-bold"
+                            disabled={busy}
+                            onClick={() => exportSlip(z.location, 'print')}
+                          >
+                            🖨️ Phiếu recheck
+                          </button>
+                          <button
+                            className="btn btn-outline-success btn-sm fw-bold"
+                            disabled={busy}
+                            onClick={() => exportSlip(z.location, 'excel')}
+                          >
+                            📥 Excel recheck
+                          </button>
+                        </div>
+                        {canEdit &&
+                          (z.locked ? (
+                            <button
+                              className="btn btn-warning btn-sm fw-bold"
+                              disabled={busy}
+                              onClick={() => runLock(z.location, 'unlock')}
+                            >
+                              🔓 Mở khóa khu
+                            </button>
+                          ) : (
+                            <button
+                              className="btn btn-danger btn-sm fw-bold"
+                              disabled={busy || z.countRows === 0}
+                              onClick={() => runLock(z.location, 'lock')}
+                            >
+                              🔒 Khóa khu
+                            </button>
+                          ))}
+                      </>
+                    )}
                   </div>
-                )}
+                </div>
               </div>
+            );
+          })}
+        </div>
+      )}
+
+      {skuPreview && (
+        <div className="mt-3 border rounded-3 p-3">
+          <div className="d-flex justify-content-between align-items-center mb-2">
+            <div className="fw-bold">% chênh lệch theo SKU — {skuPreviewLoc}</div>
+            <button className="btn btn-sm btn-outline-secondary" onClick={() => setSkuPreview(null)}>
+              Đóng
+            </button>
+          </div>
+          {skuPreview.length === 0 ? (
+            <div className="small text-muted">Chưa có dữ liệu so sánh.</div>
+          ) : (
+            <div className="table-responsive" style={{ maxHeight: 240, overflowY: 'auto' }}>
+              <table className="table table-sm mb-0">
+                <thead>
+                  <tr>
+                    <th>Mã</th>
+                    <th>Tên</th>
+                    <th className="text-end">Lần 1</th>
+                    <th className="text-end">Kiểm lại</th>
+                    <th className="text-end">% lệch</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {skuPreview.map((r) => (
+                    <tr key={r.maHang} className={r.mismatched ? 'table-warning' : undefined}>
+                      <td className="small">{r.maHang}</td>
+                      <td className="small">{r.tenHang}</td>
+                      <td className="text-end">{r.originalQty}</td>
+                      <td className="text-end">{r.recountQty}</td>
+                      <td className={`text-end fw-bold ${r.mismatched ? 'text-danger' : ''}`}>{r.pctDiff}%</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
-          ))}
+          )}
         </div>
       )}
 
