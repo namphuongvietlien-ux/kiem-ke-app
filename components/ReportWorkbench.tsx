@@ -11,6 +11,7 @@ import {
   buildBienBanWorkbook,
   filterCountsByLocation,
   listBienBanLocations,
+  printBienBanAllLocations,
   printBienBanLocation,
 } from '@/lib/bien-ban';
 import {
@@ -362,6 +363,38 @@ export default function ReportWorkbench({ title, subtitle, children }: Props) {
     downloadWorkbook(workbook, fileName);
   };
 
+  const printBienBanAllZones = () => {
+    if (!counts.length) {
+      alert('Hãy tải báo cáo trước khi in biên bản theo vị trí.');
+      return;
+    }
+    if (!bienBanLocations.length) {
+      alert('Chưa có lượt đếm theo vị trí để in.');
+      return;
+    }
+    if (
+      !confirm(
+        `In lại biên bản A4 cho ${bienBanLocations.length} vị trí?\nMỗi vị trí một trang — một lệnh in.`
+      )
+    ) {
+      return;
+    }
+    const locations = bienBanLocations.map((loc) => {
+      const atLoc = filterCountsByLocation(counts, loc.location);
+      return {
+        meta: {
+          storeLabel: displayStoreName(store),
+          location: loc.location,
+          locationLabel: loc.locationLabel,
+          session,
+        },
+        lines: buildBienBanLinesForLocation(atLoc),
+        countsAtLocation: atLoc,
+      };
+    });
+    printBienBanAllLocations({ locations, storeLabel: displayStoreName(store) });
+  };
+
   if (!isAdmin) {
     return (
       <div className="container py-5">
@@ -509,6 +542,15 @@ export default function ReportWorkbench({ title, subtitle, children }: Props) {
                   disabled={busy || !bienBanLocations.length}
                 >
                   📄 Excel vị trí này
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-dark btn-sm fw-bold"
+                  onClick={printBienBanAllZones}
+                  disabled={busy || !bienBanLocations.length}
+                  title="In biên bản A4 mọi vị trí — một lệnh in"
+                >
+                  🖨️ In lại tất cả các khu
                 </button>
                 <button
                   type="button"

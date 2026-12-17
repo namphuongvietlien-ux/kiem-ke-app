@@ -579,36 +579,7 @@ function excelSheetName(label: string, index: number) {
   return name.slice(0, 31);
 }
 
-/** In HTML khổ A4 — ưu tiên ký tay 2 bên. */
-export function printBienBanLocation(opts: {
-  meta: BienBanLocationMeta;
-  lines: BienBanLine[];
-  countsAtLocation?: ExportCountRow[];
-}) {
-  const { meta, lines } = opts;
-  const countsAtLocation = opts.countsAtLocation || [];
-  const { checkers, first, last, printedAt } = locationMetaBits(meta, lines, countsAtLocation);
-  const totalThucTe = lines.reduce((s, l) => s + (Number(l.thucTe) || 0), 0);
-
-  const trs = lines
-    .map(
-      (l) => `<tr>
-      <td class="c">${l.stt}</td>
-      <td>${escapeHtml(l.maHang)}</td>
-      <td>${escapeHtml(l.tenHang)}${l.ngoaiDanhMuc ? ' <em>(ngoài DM)</em>' : ''}</td>
-      <td class="c">${escapeHtml(l.dvt)}</td>
-      <td class="n">${escapeHtml(l.tonSo)}</td>
-      <td class="n">${escapeHtml(l.thucTe ?? '')}</td>
-      <td class="n">${escapeHtml(l.chenhLech ?? '')}</td>
-      <td>${escapeHtml(l.nguoiKiem)}</td>
-      <td class="small">${escapeHtml(l.thoiGianKiem)}</td>
-    </tr>`
-    )
-    .join('');
-
-  const html = `<!DOCTYPE html><html lang="vi"><head><meta charset="utf-8"/>
-<title>Biên bản kiểm kê — ${escapeHtml(meta.locationLabel)}</title>
-<style>
+const BIEN_BAN_LOCATION_PRINT_CSS = `
   @page { size: A4; margin: 10mm 12mm; }
   * { box-sizing: border-box; }
   body { font-family: "Times New Roman", Times, serif; font-size: 11px; color: #111; margin: 0; }
@@ -630,16 +601,47 @@ export function printBienBanLocation(opts: {
   .sign .role { font-weight: bold; text-transform: uppercase; }
   .sign .space { height: 48px; }
   .noprint { margin: 0 0 10px; }
+  .zone-section { page-break-after: always; }
+  .zone-section:last-child { page-break-after: auto; }
   @media print {
     .noprint { display: none !important; }
     body { font-size: 10.5px; }
     th, td { padding: 1px 3px; }
+    .zone-section { page-break-after: always; }
+    .zone-section:last-child { page-break-after: auto; }
   }
-</style></head><body>
-<div class="noprint">
-  <button type="button" onclick="window.print()" style="padding:8px 14px;font-weight:bold;">In biên bản A4</button>
-  <span style="margin-left:8px;color:#444;">Chọn khổ A4 · căn lề tối thiểu · tắt Headers/Footers nếu trình duyệt thêm URL.</span>
-</div>
+`;
+
+export type BienBanLocationPrintPayload = {
+  meta: BienBanLocationMeta;
+  lines: BienBanLine[];
+  countsAtLocation?: ExportCountRow[];
+};
+
+/** Nội dung một vị trí (không gồm thẻ html) — dùng ghép in nhiều khu 1 lần. */
+export function buildBienBanLocationSectionHtml(opts: BienBanLocationPrintPayload): string {
+  const { meta, lines } = opts;
+  const countsAtLocation = opts.countsAtLocation || [];
+  const { checkers, first, last, printedAt } = locationMetaBits(meta, lines, countsAtLocation);
+  const totalThucTe = lines.reduce((s, l) => s + (Number(l.thucTe) || 0), 0);
+
+  const trs = lines
+    .map(
+      (l) => `<tr>
+      <td class="c">${l.stt}</td>
+      <td>${escapeHtml(l.maHang)}</td>
+      <td>${escapeHtml(l.tenHang)}${l.ngoaiDanhMuc ? ' <em>(ngoài DM)</em>' : ''}</td>
+      <td class="c">${escapeHtml(l.dvt)}</td>
+      <td class="n">${escapeHtml(l.tonSo)}</td>
+      <td class="n">${escapeHtml(l.thucTe ?? '')}</td>
+      <td class="n">${escapeHtml(l.chenhLech ?? '')}</td>
+      <td>${escapeHtml(l.nguoiKiem)}</td>
+      <td class="small">${escapeHtml(l.thoiGianKiem)}</td>
+    </tr>`
+    )
+    .join('');
+
+  return `<section class="zone-section">
 <h1>Biên bản kiểm kê</h1>
 <div class="sub">${escapeHtml(meta.storeLabel)} — Vị trí: ${escapeHtml(meta.locationLabel)}</div>
 <div class="meta">
@@ -685,8 +687,63 @@ export function printBienBanLocation(opts: {
     <div>Ngày ...... / ...... / ..........</div>
   </div>
 </div>
+</section>`;
+}
+
+function openBienBanLocationPrintDocument(opts: {
+  title: string;
+  buttonLabel: string;
+  hint: string;
+  bodyHtml: string;
+}) {
+  const html = `<!DOCTYPE html><html lang="vi"><head><meta charset="utf-8"/>
+<title>${escapeHtml(opts.title)}</title>
+<style>${BIEN_BAN_LOCATION_PRINT_CSS}</style></head><body>
+<div class="noprint">
+  <button type="button" onclick="window.print()" style="padding:8px 14px;font-weight:bold;">${escapeHtml(opts.buttonLabel)}</button>
+  <span style="margin-left:8px;color:#444;">${escapeHtml(opts.hint)}</span>
+</div>
+${opts.bodyHtml}
 <script>window.onload=function(){setTimeout(function(){window.print()},280)}</script>
 </body></html>`;
 
-  openHtmlPrintWindow(html, { width: 900, height: 700, title: 'Biên bản kiểm kê' });
+  openHtmlPrintWindow(html, { width: 900, height: 700, title: opts.title });
+}
+
+/** In HTML khổ A4 — ưu tiên ký tay 2 bên. */
+export function printBienBanLocation(opts: BienBanLocationPrintPayload) {
+  openBienBanLocationPrintDocument({
+    title: `Biên bản kiểm kê — ${opts.meta.locationLabel}`,
+    buttonLabel: 'In biên bản A4',
+    hint: 'Chọn khổ A4 · căn lề tối thiểu · tắt Headers/Footers nếu trình duyệt thêm URL.',
+    bodyHtml: buildBienBanLocationSectionHtml(opts),
+  });
+}
+
+/**
+ * In lại tất cả các khu / vị trí trong 1 lệnh in (mỗi vị trí sang trang A4 mới).
+ * Cùng layout với «In biên bản A4» từng khu.
+ */
+export function printBienBanAllLocations(opts: {
+  locations: BienBanLocationPrintPayload[];
+  storeLabel?: string;
+}) {
+  const locations = opts.locations.filter((loc) => loc.lines.length > 0 || (loc.countsAtLocation?.length ?? 0) > 0);
+  if (!locations.length) {
+    if (typeof window !== 'undefined') {
+      alert('Chưa có khu nào có dữ liệu đếm để in biên bản.');
+    }
+    return;
+  }
+
+  const storeLabel = opts.storeLabel || locations[0]?.meta.storeLabel || '';
+  const bodyHtml = locations.map((loc) => buildBienBanLocationSectionHtml(loc)).join('\n');
+  openBienBanLocationPrintDocument({
+    title: storeLabel
+      ? `Biên bản kiểm kê — tất cả khu (${storeLabel})`
+      : 'Biên bản kiểm kê — tất cả khu',
+    buttonLabel: 'In lại tất cả các khu',
+    hint: `In ${locations.length} khu · khổ A4 · mỗi vị trí một trang mới · tắt Headers/Footers nếu trình duyệt thêm URL.`,
+    bodyHtml,
+  });
 }
