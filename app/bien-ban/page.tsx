@@ -18,10 +18,12 @@ import {
   fillBienBanTemplateWorkbook,
   loadBienBanTemplateBuffer,
   printBienBanFromTemplate,
+  khopKhoFromBienBanDetails,
   type BienBanDetailRow,
   type BienBanLineNote,
   type BienBanMetaForm,
 } from '@/lib/bien-ban-template';
+import { money, qty } from '@/lib/analysis-stats';
 import { downloadWorkbook } from '@/lib/browser-export';
 import { listBienBanLocations } from '@/lib/bien-ban';
 import { classifyProductKind, type ProductKindBucket } from '@/lib/product-kind';
@@ -144,12 +146,14 @@ export default function BienBanPage() {
     [scope, raw, counts, giaVonByMa, notes, productKindByMa]
   );
 
+  const khopKho = useMemo(() => khopKhoFromBienBanDetails(detailsAll), [detailsAll]);
+
   const detailsView = useMemo(() => {
     const q = filterQ.trim().toLowerCase();
     return detailsAll.filter((r) => {
       if (onlyLech) {
         if (r.tonThucTe == null) return false;
-        if (r.tonThucTe === r.tonHeThong) return false;
+        if (Math.abs(r.tonThucTe - r.tonHeThong) <= 0.001) return false;
       }
       if (!q) return true;
       return (
@@ -518,8 +522,8 @@ export default function BienBanPage() {
         </div>
         {summary && (
           <div className="small text-muted mt-2">
-            Báo cáo: {summary.totalRows} dòng · khớp {summary.match} · dư {summary.surplus} · thiếu {summary.shortage} ·
-            chưa kiểm {summary.uncounted}
+            Báo cáo vận hành: {summary.totalRows} dòng · khớp {summary.match} · dư {summary.surplus} · thiếu{' '}
+            {summary.shortage} · chưa kiểm {summary.uncounted} (K9 / khớp kho tính chưa kiểm = thiếu, A=0)
           </div>
         )}
         {msg && <div className="small text-success fw-bold mt-1">{msg}</div>}
@@ -528,6 +532,50 @@ export default function BienBanPage() {
 
       {raw.length > 0 && (
         <>
+          <div className="card border-0 shadow-sm rounded-4 p-3 mb-3">
+            <div className="fw-bold mb-1">Khớp kho (K9)</div>
+            <div className="small text-muted mb-2">
+              Mã chưa kiểm trong danh mục tính thiếu hàng, tồn thực tế A = 0. Tiền theo giá vốn.
+              {scope !== ALL ? ' Phạm vi vị trí chỉ gồm mã đã đếm tại vị trí đó.' : ''}
+            </div>
+            <div className="table-responsive">
+              <table className="table table-sm mb-0">
+                <thead>
+                  <tr>
+                    <th>Chỉ tiêu</th>
+                    <th className="text-end">Số SKU</th>
+                    <th className="text-end">Số lượng</th>
+                    <th className="text-end">Tiền</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td>Khớp kho</td>
+                    <td className="text-end">{khopKho.match.skus}</td>
+                    <td className="text-end">{qty(khopKho.match.qty)}</td>
+                    <td className="text-end">{money(khopKho.match.value)}</td>
+                  </tr>
+                  <tr>
+                    <td>Dư hàng</td>
+                    <td className="text-end">{khopKho.surplus.skus}</td>
+                    <td className="text-end">{qty(khopKho.surplus.qty)}</td>
+                    <td className="text-end">{money(khopKho.surplus.value)}</td>
+                  </tr>
+                  <tr>
+                    <td>Thiếu hàng (gồm chưa kiểm)</td>
+                    <td className="text-end">{khopKho.shortage.skus}</td>
+                    <td className="text-end">{qty(khopKho.shortage.qty)}</td>
+                    <td className="text-end">{money(khopKho.shortage.value)}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <div className="small text-muted mt-2">
+              Trong thiếu: {khopKho.uncountedAsShortage} mã chưa kiểm · SL {qty(khopKho.uncountedAsShortageQty)} ·{' '}
+              {money(khopKho.uncountedAsShortageValue)}. Ngoài DM: {khopKho.outside} mã.
+            </div>
+          </div>
+
           <div className="card border-0 shadow-sm rounded-4 p-3 mb-3">
             <div className="fw-bold mb-2">I. Thông tin chung &amp; thành phần (sheet Biên bản)</div>
             <div className="row g-2">
@@ -670,7 +718,10 @@ export default function BienBanPage() {
                         <td style={{ minWidth: 160 }}>{r.tenHang}</td>
                         <td>{r.dvt}</td>
                         <td className="text-end">{r.tonHeThong}</td>
-                        <td className="text-end">{r.tonThucTe ?? '—'}</td>
+                        <td className="text-end">
+                          {r.tonThucTe ?? '—'}
+                          {r.chuaKiem ? <span className="badge bg-secondary ms-1">chưa kiểm</span> : null}
+                        </td>
                         <td className="text-end">{cl == null ? '—' : cl}</td>
                         <td style={{ minWidth: 160 }}>
                           <select

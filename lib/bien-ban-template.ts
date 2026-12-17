@@ -8,6 +8,8 @@ import {
 } from '@/lib/bien-ban';
 import { classifyProductKind, type ProductKindBucket } from '@/lib/product-kind';
 import { findStore } from '@/lib/stores';
+import { buildKhopKhoTotals, type KhopKhoTotals } from '@/lib/khop-kho';
+import { CHUA_KIEM_TINH_THIEU_NOTE } from '@/lib/uncounted-shortage';
 
 /** Nhóm nguyên nhân — khớp sheet Giải trình / DanhMuc (dùng cho COUNTIF). */
 export const BIEN_BAN_NHOM_NGUYEN_NHAN = [
@@ -76,6 +78,8 @@ export type BienBanDetailRow = {
   tonThucTe: number | null;
   giaVon: number | null;
   isOutside: boolean;
+  /** Chưa kiểm trong DM — K9 điền A=0 và tính thiếu. */
+  chuaKiem?: boolean;
   note: BienBanLineNote;
 };
 
@@ -216,6 +220,7 @@ export function buildBienBanDetailRows(opts: {
         tonThucTe: l.thucTe,
         giaVon: gia[l.maHang] ?? null,
         isOutside: l.ngoaiDanhMuc,
+        chuaKiem: false,
         note: applyThuocVattuDefaultNote(n, kindOf(l.maHang)),
       };
     });
@@ -224,17 +229,50 @@ export function buildBienBanDetailRows(opts: {
   return opts.rows.map((r) => {
     const key = noteKey(r.maHang, r.ngoaiDanhMuc);
     const n = notes[key] || emptyLineNote(r.maHang, r.ngoaiDanhMuc);
+    const uncounted = !r.daKiem && !r.ngoaiDanhMuc;
+    // Toàn chi nhánh: chưa kiểm → A=0 để công thức K9 (G/I/J) tính Thiếu / GT CL.
+    const tonThucTe = uncounted ? 0 : r.slThucTe;
+    const note = applyThuocVattuDefaultNote(n, kindOf(r.maHang));
+    if (uncounted && !note.ghiChuKho.trim()) {
+      note.ghiChuKho = CHUA_KIEM_TINH_THIEU_NOTE;
+    }
     return {
       maHang: r.maHang,
       tenHang: r.tenHang,
       dvt: r.dvt,
       tonHeThong: r.slHeThong,
-      tonThucTe: r.slThucTe,
+      tonThucTe,
       giaVon: gia[r.maHang] ?? null,
       isOutside: r.ngoaiDanhMuc,
-      note: applyThuocVattuDefaultNote(n, kindOf(r.maHang)),
+      chuaKiem: uncounted,
+      note,
     };
   });
+}
+
+/** Tổng hợp khớp kho từ dòng Chi tiết K9 (A đã điền, kể cả chưa kiểm = 0). */
+export function khopKhoFromBienBanDetails(details: BienBanDetailRow[]): KhopKhoTotals {
+  return buildKhopKhoTotals(
+    details.map((d) => {
+      const uncounted = Boolean(d.chuaKiem);
+      const a = d.tonThucTe;
+      let trangThai = '';
+      if (d.isOutside) trangThai = 'Ngoài danh mục';
+      else if (uncounted || a == null) trangThai = 'Chưa kiểm';
+      else {
+        const diff = a - d.tonHeThong;
+        trangThai = Math.abs(diff) <= 0.001 ? 'Khớp' : diff > 0 ? 'Dư hàng' : 'Thiếu hàng';
+      }
+      return {
+        slHeThong: d.tonHeThong,
+        slThucTe: uncounted ? null : d.tonThucTe,
+        daKiem: !uncounted && d.tonThucTe != null,
+        ngoaiDanhMuc: d.isOutside,
+        trangThai,
+        giaVon: d.giaVon,
+      };
+    })
+  );
 }
 
 function setCell(ws: XLSX.WorkSheet, addr: string, value: string | number | null | undefined) {
@@ -293,7 +331,7 @@ export function fillBienBanTemplateWorkbook(opts: {
     setCell(ct, `D${row}`, r.dvt);
     setCell(ct, `E${row}`, r.tonHeThong);
     if (r.tonThucTe == null) {
-      // Chưa đếm — để trống F để công thức J = "Chưa đếm"
+      // Chỉ còn khi phạm vi vị trí / dòng không có A — công thức J = "Chưa đếm"
       if (ct[`F${row}`] && !(ct[`F${row}`] as XLSX.CellObject).f) delete ct[`F${row}`];
     } else {
       setCell(ct, `F${row}`, r.tonThucTe);
@@ -356,7 +394,7 @@ export function buildBienBanPrintHtml(opts: {
       const a = r.tonThucTe;
       const b = r.tonHeThong;
       const diff = a == null ? '' : a - b;
-      const ketQua = a == null ? 'Chưa đếm' : diff === 0 ? 'Khớp' : (diff as number) > 0 ? 'Thừa' : 'Thiếu';
+      const ketQua = a == null ? 'Chưa đếm' : Math.abs(diff as number) <= 0.001 ? 'Khớp' : (diff as number) > 0 ? 'Thừa' : 'Thiếu';
       const giaTri =
         a == null || r.giaVon == null || diff === '' ? '' : (diff as number) * (r.giaVon as number);
       return `<tr>
@@ -382,6 +420,13 @@ export function buildBienBanPrintHtml(opts: {
   const m = opts.meta;
   const mode = opts.modeLabel || 'In / PDF';
   const auto = opts.autoPrint !== false;
+  const recap = khopKhoFromBienBanDetails(opts.details);
+  const fmtMoney = (n: number | null | undefined) =>
+    n == null || !Number.isFinite(n) ? '—' : `${Math.round(n).toLocaleString('vi-VN')}đ`;
+  const fmtQty = (n: number | null | undefined) =>
+    n == null || !Number.isFinite(n) ? '—' : Number.isInteger(n) ? String(n) : n.toFixed(1);
+  const recapRow = (label: string, b: { skus: number; qty: number; value: number | null }) =>
+    `<tr><td>${escape(label)}</td><td class="n">${b.skus}</td><td class="n">${escape(fmtQty(b.qty))}</td><td class="n">${escape(fmtMoney(b.value))}</td></tr>`;
   return `<!DOCTYPE html><html lang="vi"><head><meta charset="utf-8"/>
 <title>Biên bản kiểm kê K9 — ${escape(opts.storeLabel)}</title>
 <style>
@@ -429,6 +474,15 @@ export function buildBienBanPrintHtml(opts: {
   <tr><td>${escape(m.tenNvKiem)}</td><td>Nhân viên cửa hàng</td><td>Kiểm đếm</td></tr>
   <tr><td>${escape(m.tenKetoan)}</td><td>Kế toán (nếu có)</td><td>Chứng kiến</td></tr>
 </table>
+<p class="section">III. KẾT QUẢ TỔNG HỢP</p>
+<p>Mã chưa kiểm trong danh mục được tính thiếu hàng (tồn thực tế A = 0). Khớp kho = giá trị tồn các mã khớp (A ≈ B).</p>
+<table class="grid" style="table-layout:auto">
+  <tr><th>Chỉ tiêu</th><th>Số SKU</th><th>Số lượng</th><th>Tiền (giá vốn)</th></tr>
+  ${recapRow('Khớp kho', recap.match)}
+  ${recapRow('Dư hàng', recap.surplus)}
+  ${recapRow('Thiếu hàng (gồm chưa kiểm)', recap.shortage)}
+</table>
+<p>Trong thiếu: ${recap.uncountedAsShortage} mã chưa kiểm · SL ${escape(fmtQty(recap.uncountedAsShortageQty))} · ${escape(fmtMoney(recap.uncountedAsShortageValue))}. Ngoài DM: ${recap.outside} mã (không vào khớp / dư / thiếu).</p>
 <p class="section">IV. XÁC NHẬN CỦA CÁC BÊN</p>
 <p>Các bên xác nhận số lượng thực tế (A) tại phụ lục Chi tiết là đúng kết quả kiểm đếm. Phụ lục in toàn bộ và ký nháy từng trang. Biên bản lập thành 02 bản. Giải trình (nhóm nguyên nhân / giải trình CH) đã điền sẵn — chỉ in và ký.</p>
 <div class="sign">

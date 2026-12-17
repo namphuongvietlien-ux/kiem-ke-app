@@ -97,7 +97,7 @@ PIN = biến môi trường `ADMIN_PIN` (≥ 4 ký tự). Không ghi PIN vào t�
 ### Biên bản theo mẫu K9 (khuyến nghị — có giải trình)
 
 1. Đăng nhập **Phuong** (PIN) hoặc **admin** → mở **/bien-ban** (nút **Biên bản mẫu K9** trên trang chủ).
-2. Chọn kho / đợt → **Tải số liệu**.
+2. Chọn kho / đợt → **Tải số liệu**. Bảng **Khớp kho** hiện tiền khớp, dư/thiếu (SKU, SL, tiền). Mã **chưa kiểm** (toàn chi nhánh) điền A = 0 và tính **thiếu**.
 3. Chọn phạm vi: **Toàn chi nhánh** hoặc **một vị trí**.
 4. Điền thông tin chung + **giải trình cửa hàng** (mục III). Với **thuốc / vật tư**, app tự điền nhóm «Xuất cho dịch vụ/điều trị chưa trừ kho» và giải trình «Hàng có xuất vật tư; kế toán xuất sau» (có thể sửa). Các mã khác vẫn nhập tay.
 5. **Lưu giải trình** (lưu DB theo đợt + phạm vi, gồm default thuốc/VT đang hiện).
@@ -231,8 +231,8 @@ Hiện trên mọi trang ReportWorkbench sau khi đã tải báo cáo.
 ### Xem nhanh
 
 1. Tải báo cáo + chọn lọc DM / loại hàng.
-2. KPI: % đã kiểm, khớp, dư/thiếu, tổng dương/âm **tiền**.
-3. Biểu đồ cơ cấu trạng thái + lệch theo nhóm.
+2. KPI: % đã kiểm, **khớp kho** (tiền / SKU / SL), dư và thiếu (SKU / SL / tiền). Mã **chưa kiểm** tính vào thiếu (A = 0).
+3. Biểu đồ cơ cấu trạng thái (SKU) + bảng **Cơ cấu theo giá trị** + lệch theo nhóm.
 4. **Bỏ nhóm**: bỏ chọn nhóm hàng → KPI/biểu đồ tính lại (xem “nếu không tính nhóm đó”).
 5. Biểu đồ top mã lệch (theo |SL|) — chỉ hỗ trợ nhìn nhanh.
 
@@ -246,8 +246,8 @@ Hiện trên mọi trang ReportWorkbench sau khi đã tải báo cáo.
 
 Nút **Xuất sheet phân tích** → Excel gồm:
 
-- `TongHop`, `TheoNhom`
-- **`ChiTietLech`**: đủ mã lệch + SL + đơn giá + lệch tiền + loại hàng
+- `TongHop`, `TheoNhom`, `CoCauGiaTri`
+- **`ChiTietLech`**: đủ mã lệch (kể cả chưa kiểm tính thiếu) + SL + đơn giá + lệch tiền + loại hàng
 
 ---
 
