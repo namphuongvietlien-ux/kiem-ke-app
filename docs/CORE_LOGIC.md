@@ -115,6 +115,8 @@ Dùng khi kiểm cuốn chiếu theo khu (Q7) trong lúc vẫn bán hàng.
 - `lib/bien-ban-template.ts` → `fillBienBanTemplateWorkbook`: ghi header Biên bản (B6–B12, A17–A20), Chi tiết A–F/H/K–O (giữ công thức G/I/J), Giải trình B5–B6 + B35–B39.
 - **PDF**: `exportBienBanPdfFromTemplate` / `printBienBanFromTemplate` — HTML A4 bám form (Biên bản + Chi tiết + Giải trình), hộp thoại in → **Lưu thành PDF**; lý do/giải trình đã điền sẵn để chỉ in và ký.
 - Phạm vi: **toàn chi nhánh** hoặc **một vị trí** (lọc dòng Chi tiết + ô Phạm vi kiểm kê).
+- **Chưa kiểm trên mẫu K9 (toàn chi nhánh):** mã trong DM chưa đếm được điền **A = 0**, công thức G/I/J tính **Thiếu** và giá trị chênh. Ghi chú kho mặc định «Chưa kiểm — tính thiếu hàng (A=0)» nếu ô còn trống. `/bien-ban` và PDF mục III hiện **khớp kho** (SKU / SL / tiền), **dư**, **thiếu** (gồm chưa kiểm). Phạm vi **một vị trí** không bịa mã chưa đếm tại vị trí đó.
+- Báo cáo vận hành (`kiemke.report`, sheet `ChuaKiem`, tiến độ) vẫn giữ trạng thái `Chưa kiểm` và A/chênh trống. Pipeline điều chuyển Q7 / MISA adjust / cấn trừ **không** lấy mã chưa kiểm.
 - Giải trình persist: bảng `kiemke.bien_ban_meta` + `kiemke.bien_ban_line_notes`; API `GET/PUT /api/bien-ban/giai-trinh`. Sửa: **Phuong** (PIN) hoặc tên **admin**.
 - **Auto lý do thuốc/vật tư:** mã `productKind = thuoc_vattu` → mặc định nhóm nguyên nhân `Xuất cho dịch vụ/điều trị chưa trừ kho` + giải trình CH `Hàng có xuất vật tư; kế toán xuất sau` (không đè ô đã lưu/sửa). Lưu giải trình ghi luôn default đang hiển thị.
 - UI: `/bien-ban` — tải số liệu → (auto lý do thuốc/VT) → Lưu → **Xuất Excel theo mẫu** / **Xuất PDF** / In A4.
@@ -258,6 +260,7 @@ Quy tắc kèm theo:
 
 ### 8.7 Phân tích & cấn trừ (trang phụ, Admin Phuong)
 - `/phan-tich` (và các trang dùng `ReportWorkbench`): lọc **Tất cả / Trong DM / Ngoài DM**; lọc loại hàng **Tất cả / Thuốc·vật tư / Hàng hóa** (từ `public.products.category_group` + `sku_industry`, fallback nhãn nhóm / `data/nhom-map.json`). Badge trên bảng. Có thể **bỏ nhóm** để xem “nếu không tính nhóm đó”. Xuất Excel sheet phân tích — sheet **ChiTietLech** gồm **toàn bộ** mã lệch (SL + đơn giá + lệch tiền), không cắt top.
+- **Phân tích / khớp kho:** mã chưa kiểm trong DM tính **thiếu** với A = 0 (SL thiếu = tồn sổ, tiền = SL × giá vốn). KPI hiện khớp kho (tiền + SKU + SL), dư và thiếu (SKU / SL / tiền). Cơ cấu trạng thái (pie SKU) gộp chưa kiểm vào Thiếu; thêm bảng **Cơ cấu theo giá trị** (SL thực tế × giá vốn). `% đã kiểm` vẫn tách đã kiểm / chưa kiểm. `/can-tru` không đổi: vẫn chỉ mã đã kiểm đang lệch.
 - `/can-tru`: chỉ làm việc trên **mã lệch**. **OK** = chọn cặp vào *báo cáo cấn trừ* (KT), không sửa `counts`, không thay file MISA. Upload **tồn thực tế** = trang `/misa-adjust` từ DB đợt. Sau OK: xuất *còn recheck* (lệch còn lại) để KT cân đối/thuế. Lưu workspace `offset_workspace`; gửi BC cấn trừ → `adjust_lines` chờ KT. Bảng lệch tiền / recheck hiện **đủ mã** trong phạm vi lọc.
 - Nguồn số kiểm kê: `kiemke.report` qua `/api/export` (PIN). **Nhóm + giá** từ `public.products` (cùng project). Excel chỉ đè khi thiếu. Fallback `data/nhom-map.json`.
 - Giá trị tiền **không** ghi vào báo cáo chốt Excel chính; chỉ trên `/phan-tich` và `/can-tru` (và sheet phân tích).
@@ -282,7 +285,7 @@ Quy tắc kèm theo:
 - [ ] Hai kho mở đợt song song không lẫn số liệu.
 - [ ] Lưu cùng `client_id` hai lần chỉ ra 1 dòng.
 - [ ] Đợt đã chốt: thêm/sửa/xóa `counts` và `stock` đều bị từ chối (409).
-- [ ] Báo cáo: hàng chưa kiểm không bị tính "Thiếu"; hàng ngoài danh mục có dòng riêng; tổng khớp với `progress`.
+- [ ] Báo cáo vận hành (`/api/export`, sheet ChuaKiem): hàng chưa kiểm vẫn trạng thái "Chưa kiểm", không đưa vào pipeline ĐC. K9 / phân tích / khớp kho: chưa kiểm tính thiếu (A=0). Hàng ngoài danh mục có dòng riêng; tổng tiến độ khớp với `progress`.
 - [ ] Quét thử mã EAN-13 trên iPhone và Android thật.
 
 ## 10. Cấu hình môi trường (tên biến, không ghi giá trị)

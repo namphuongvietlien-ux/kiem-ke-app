@@ -74,7 +74,7 @@ function PhanTichBody({
   const snap = useMemo(() => buildAnalysis(enriched, excluded), [enriched, excluded]);
   const full = useMemo(() => buildAnalysis(enriched, []), [enriched]);
   const moneyTot = useMemo(
-    () => sumMoneyVariance(buildMoneyVarRows(snap.rows)),
+    () => sumMoneyVariance(buildMoneyVarRows(snap.rows, { includeUncountedAsShortage: true })),
     [snap.rows]
   );
 
@@ -98,11 +98,16 @@ function PhanTichBody({
       ['Chưa kiểm', snap.kpis.uncounted],
       ['Khớp', snap.kpis.match],
       ['Dư (mã)', snap.kpis.surplus],
-      ['Thiếu (mã)', snap.kpis.shortage],
+      ['Thiếu (mã, gồm chưa kiểm)', snap.kpis.shortage],
       ['Tổng SL dư', snap.kpis.surplusQty],
       ['Tổng SL thiếu', snap.kpis.shortageQty],
       ['GT dư', snap.kpis.surplusValue ?? ''],
       ['GT thiếu', snap.kpis.shortageValue ?? ''],
+      ['Khớp kho — tiền', snap.khopKho.match.value ?? ''],
+      ['Khớp kho — SL', snap.khopKho.match.qty],
+      ['Chưa kiểm tính thiếu (mã)', snap.khopKho.uncountedAsShortage],
+      ['Chưa kiểm tính thiếu (SL)', snap.khopKho.uncountedAsShortageQty],
+      ['Chưa kiểm tính thiếu (tiền)', snap.khopKho.uncountedAsShortageValue ?? ''],
     ];
     XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(kpi), 'TongHop');
 
@@ -119,6 +124,15 @@ function PhanTichBody({
       'GT thiếu': g.shortageValue ?? '',
     }));
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(groupRows), 'TheoNhom');
+
+    const valueRows = snap.statusValueRows.map((s) => ({
+      'Trạng thái': s.name,
+      SKU: s.sku,
+      'SL thực tế': s.qty,
+      'Giá trị tồn': s.value ?? '',
+      '% giá trị': s.pct ?? '',
+    }));
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(valueRows), 'CoCauGiaTri');
 
     const allLech = snap.allDiffRows.map((r) => ({
       'Mã hàng': r.maHang,
@@ -141,7 +155,7 @@ function PhanTichBody({
           : (r.chenhLech || 0) < 0
             ? -Math.abs(r.giaTriLech)
             : r.giaTriLech,
-      'Trạng thái': r.trangThai,
+      'Trạng thái': r.daKiem ? r.trangThai : `${r.trangThai} (chưa kiểm)`,
       'Nghi vấn': r.nghiVan || nghiVanByMa[r.maHang] || '',
     }));
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(allLech), 'ChiTietLech');
@@ -178,12 +192,35 @@ function PhanTichBody({
     <>
       <div className="row g-3 mb-3">
         <Kpi label="% đã kiểm" value={`${snap.kpis.pctChecked}%`} hint={`${snap.kpis.counted}/${snap.kpis.counted + snap.kpis.uncounted} mã`} />
-        <Kpi label="Khớp" value={String(snap.kpis.match)} hint="mã đúng tồn" tone="success" />
-        <Kpi label="Dư / Thiếu" value={`${snap.kpis.surplus} / ${snap.kpis.shortage}`} hint={`SL ${qty(snap.kpis.surplusQty)} / ${qty(snap.kpis.shortageQty)}`} tone="danger" />
+        <Kpi
+          label="Khớp kho"
+          value={money(snap.khopKho.match.value)}
+          hint={`${snap.khopKho.match.skus} mã · SL ${qty(snap.khopKho.match.qty)}`}
+          tone="success"
+        />
+        <Kpi
+          label="Dư hàng"
+          value={`${snap.kpis.surplus} mã`}
+          hint={`SL ${qty(snap.kpis.surplusQty)} · ${money(snap.kpis.surplusValue)}`}
+        />
+        <Kpi
+          label="Thiếu hàng"
+          value={`${snap.kpis.shortage} mã`}
+          hint={`SL ${qty(snap.kpis.shortageQty)} · ${money(snap.kpis.shortageValue)} · gồm ${snap.kpis.uncounted} chưa kiểm`}
+          tone="danger"
+        />
+      </div>
+      <div className="row g-3 mb-3">
         <Kpi
           label="Σ Dương / Âm tiền"
           value={`${money(moneyTot.duongTien)} / ${money(moneyTot.amTien)}`}
-          hint={`Cấn trừ tối đa ${money(moneyTot.canTruToiDa)} · ${moneyTot.thieuGia} mã thiếu giá`}
+          hint={`Cấn trừ tối đa ${money(moneyTot.canTruToiDa)} · ${moneyTot.thieuGia} mã thiếu giá · chưa kiểm tính thiếu`}
+        />
+        <Kpi
+          label="Chưa kiểm → thiếu"
+          value={`${snap.khopKho.uncountedAsShortage} mã`}
+          hint={`SL ${qty(snap.khopKho.uncountedAsShortageQty)} · ${money(snap.khopKho.uncountedAsShortageValue)}`}
+          tone="danger"
         />
       </div>
 
@@ -201,10 +238,11 @@ function PhanTichBody({
         <div className="col-lg-4">
           <div className="card border-0 shadow-sm rounded-4 p-3 h-100">
             <div className="fw-bold mb-2">Cơ cấu trạng thái</div>
-            <div style={{ width: '100%', height: 260 }}>
+            <div className="small text-muted mb-1">Theo số SKU. Chưa kiểm được gộp vào Thiếu hàng.</div>
+            <div style={{ width: '100%', height: 220 }}>
               <ResponsiveContainer>
                 <PieChart>
-                  <Pie data={pieData} dataKey="value" nameKey="name" innerRadius={55} outerRadius={90} paddingAngle={2}>
+                  <Pie data={pieData} dataKey="value" nameKey="name" innerRadius={50} outerRadius={82} paddingAngle={2}>
                     {pieData.map((d) => (
                       <Cell key={d.name} fill={STATUS_COLORS[d.name] || '#999'} />
                     ))}
@@ -213,6 +251,38 @@ function PhanTichBody({
                   <Legend />
                 </PieChart>
               </ResponsiveContainer>
+            </div>
+            <div className="fw-bold mt-2 mb-1">Cơ cấu theo giá trị</div>
+            <div className="small text-muted mb-2">Giá trị tồn thực tế = SL thực tế × giá vốn. Chưa kiểm: A = 0.</div>
+            <div className="table-responsive">
+              <table className="table table-sm mb-0">
+                <thead>
+                  <tr>
+                    <th>Trạng thái</th>
+                    <th className="text-end">SKU</th>
+                    <th className="text-end">SL</th>
+                    <th className="text-end">Giá trị</th>
+                    <th className="text-end">%</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {snap.statusValueRows.map((s) => (
+                    <tr key={s.name}>
+                      <td>
+                        <span
+                          className="d-inline-block rounded-circle me-1"
+                          style={{ width: 8, height: 8, background: STATUS_COLORS[s.name] || STATUS_COLORS['Ngoài DM'] }}
+                        />
+                        {s.name === 'Ngoài danh mục' ? 'Ngoài DM' : s.name}
+                      </td>
+                      <td className="text-end">{s.sku}</td>
+                      <td className="text-end">{qty(s.qty)}</td>
+                      <td className="text-end">{money(s.value)}</td>
+                      <td className="text-end">{s.pct == null ? '—' : `${s.pct}%`}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
           </div>
         </div>
@@ -428,6 +498,7 @@ function DiffTable({
                   </td>
                   <td>
                     <span className="badge bg-secondary">{r.trangThai}</span>
+                    {!r.daKiem && <span className="badge bg-dark ms-1">chưa kiểm</span>}
                   </td>
                   <td className="small text-warning-emphasis" style={{ maxWidth: 220 }}>
                     {nghi || '—'}
