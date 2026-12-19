@@ -145,7 +145,22 @@ Dùng để **kiểm lại** các vị trí đã kiểm lần 1 mà **không s�
 
 **Quyền:** xem trạng thái mọi tài khoản; bắt đầu/lưu/hoàn thành kiểm lại = mọi người ghi được (không phải `admin` chỉ-xem); tạo kế hoạch mẫu + «Kiểm lại từ đầu» (xóa số lần 2) = Phuong + PIN. Zone lock **không** chặn `recount_counts` (bảng riêng).
 
-API: `GET/POST /api/recount`. RPC: `start_recount_zone`, `add_recount_count`, `complete_recount_zone`, `save_recount_plan`, `recount_status`, `recount_zone_compare`, `reset_recount_zone`.
+API: `GET/POST /api/recount`. RPC: `start_recount_zone`, `add_recount_count`, `complete_recount_zone`, `save_recount_plan`, `recount_status`, `recount_zone_compare`, `reset_recount_zone`, `admin_upsert_recount_override`, `admin_delete_recount_override`.
+
+### 4.4g Admin sửa số kiểm lại (không đụng lần 1)
+Sau khi chi nhánh kiểm / kiểm lại xong, **Phuong + PIN** có thể chỉnh theo SKU/khu:
+- **Số lượng thực tế (lần kiểm lại)** — ghi đè tổng SL kiểm lại hiện trên so sánh
+- **Tồn thực tế tại thời điểm kiểm lại** — số tồn admin ghi nhận lúc kiểm lại
+
+Dữ liệu: bảng `kiemke.recount_sku_overrides` (unique theo đợt + khu + mã). **Không** UPDATE `counts` hay `recount_counts` gốc. `recount_zone_compare` áp override nếu có; nhật ký `audit_log` (`entity_type=recount_override`). UI: `/sua-kiem-lai` + liên kết từ panel khu. Tên `admin` chỉ xem.
+
+### 4.8 Bán mã dư hàng / thiếu tồn (theo chi nhánh)
+Dùng khi nhiều mã **dư hàng** mà **tồn sổ đợt ≈ 0** (thiếu tồn) — cần «bán» phần dư để xuất điều chỉnh / MISA khớp số, không đợi xử lý tồn hệ thống xong.
+
+- Ứng viên: `daKiem` + `trangThai = Dư hàng` + `slHeThong ≤ 0.001` + chênh > 0 (`lib/surplus-sale.ts`).
+- UI: `/ban-du` (ReportWorkbench theo kho/đợt). Chọn mã, SL bán (mặc định = chênh dư), ghi chú → **Lưu** workspace `kiemke.surplus_sale_workspace` → **Đẩy sang kế toán** (`adjust_lines.loai = ban_du_thieu_ton`) hoặc Excel phiếu bán.
+- `/misa-adjust`: khi nạp DB đợt hoặc KT, **trừ SL bán** khỏi chênh lệch / SL xuất (`applySurplusSalesToAdjustRows`) — không sửa `counts`.
+- Quyền: Phuong + PIN ghi; tên `admin` chỉ xem (cùng soft-gate ReportWorkbench).
 
 ### 4.4e Import NXTK → cột Nghi vấn (không vào mẫu K9)
 - File: «CHI TIẾT NHẬP XUẤT TỒN KHO THEO HÀNG HÓA» (`lib/nxtk-import.ts`). Lọc theo kho đang chọn; lấy ĐVT + tồn cuối kỳ (dòng chứng từ mới nhất / mã).
@@ -271,6 +286,8 @@ Quy tắc kèm theo:
 - `/misa-adjust`: nạp lệch từ **DB đợt** / **KT đã xác nhận** (Excel lệch tuỳ chọn) → **bắt buộc** upload **TỔNG HỢP TỒN KHO hiện tại** đúng kho → **bắt buộc** upload danh mục MISA «Nhập khẩu cập nhật thông tin hàng hóa» → chỉ xuất mã có trong danh mục; mã thiếu hiện danh sách + tải mẫu tạo hàng trên MISA trước. `SL xuất MISA = tồn hiện tại + chênh lệch kiểm kê`. Xuất ≤ 200 SKU/file.
 - `/misa-transfer` (**đường riêng**, không thay MISA): cùng nguồn lệch → upload **TỔNG HỢP TỒN KHO** (CN + Q7) → cùng cổng danh mục MISA → xuất **tách** theo chiều: mã **trong DM** → file lệnh điều chuyển (import MISA); mã **ngoài DM** → file riêng (mẫu tạo hàng + chi tiết SL, xử lý trước). Chênh dương → Q7→CN (cap tồn Q7); chênh âm → CN→Q7 (cap tồn CN). ≤ 200 SKU/file **mỗi nhóm**. Không chọn đợt Q7 làm CN. **Xuất Excel rà soát bảng** (nút riêng): đủ cột gồm **Kết quả/còn lại** + đơn giá/tiền theo bucket Q7→CN / CN→Q7 / còn lại / tổng — không thay file lệnh điều chuyển MISA.
 - `/sua-ton`: cửa admin sửa `stock.qty` 1 mã (mục 4.7) khi sai ĐVT làm tồn phần mềm ảo — một lần cho mọi báo cáo. Hiển thị lịch sử `correct_stock` / `undo_correct_stock`; Phuong sửa lại hoặc hoàn tác (khôi phục tồn). `/ke-toan`: Phuong xóa dòng `adjust_lines` (không đụng tồn).
+- `/ban-du`: bán mã dư hàng thiếu tồn theo chi nhánh (mục 4.8) — workspace + `adjust_lines.loai=ban_du_thieu_ton`; MISA trừ SL bán khi nạp.
+- `/sua-kiem-lai`: admin sửa SL kiểm lại + tồn thực tế lúc kiểm lại qua `recount_sku_overrides` (mục 4.4g) — không đụng lần 1.
 
 ## 9. Việc phải làm mỗi khi thay đổi (quy trình)
 

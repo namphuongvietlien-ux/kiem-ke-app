@@ -12,7 +12,13 @@ export type AuditAction =
   | 'correct_stock'
   | 'undo_correct_stock';
 
-export type AuditEntity = 'count' | 'offset_workspace' | 'adjust_line' | 'stock';
+export type AuditEntity =
+  | 'count'
+  | 'offset_workspace'
+  | 'adjust_line'
+  | 'stock'
+  | 'surplus_sale_workspace'
+  | 'recount_override';
 
 export async function writeAudit(opts: {
   sessionId: number;

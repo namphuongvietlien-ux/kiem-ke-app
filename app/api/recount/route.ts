@@ -51,6 +51,11 @@ export async function GET(request: Request) {
         recountQty: Number(r.recount_qty),
         pctDiff: Number(r.pct_diff),
         mismatched: Boolean(r.mismatched),
+        actualStockQty:
+          r.actual_stock_qty == null || r.actual_stock_qty === ''
+            ? null
+            : Number(r.actual_stock_qty),
+        hasAdminOverride: Boolean(r.has_admin_override),
       }));
     }
 
@@ -71,6 +76,7 @@ export async function GET(request: Request) {
  * - savePlan (Phuong + PIN): tạo/cập nhật kế hoạch mẫu
  * - start / reset / complete: mở / đếm lại từ đầu / hoàn thành khu
  * - save / saveOutside: ghi dòng kiểm lại (không đụng counts)
+ * - adminEdit / adminClear (Phuong + PIN): ghi đè / xóa sửa admin (không đụng recount_counts)
  */
 export async function POST(request: Request) {
   try {
@@ -87,6 +93,79 @@ export async function POST(request: Request) {
         { success: false, error: 'Tên admin chỉ được xem, không ghi kiểm lại' },
         { status: 403 }
       );
+    }
+
+    if (action === 'adminEdit' || action === 'adminClear') {
+      if (!isFullAdminName(user)) {
+        return NextResponse.json(
+          { success: false, error: 'Chỉ Phuong được sửa số kiểm lại (admin)' },
+          { status: 403 }
+        );
+      }
+      const auth = checkAdminAccess(request, body.pin);
+      if (!auth.ok) return NextResponse.json({ success: false, error: auth.error }, { status: auth.status });
+
+      const session = await resolveSession(store, parseSessionId(body.sessionId));
+      if (!session) {
+        return NextResponse.json({ success: false, error: 'Không tìm thấy đợt' }, { status: 404 });
+      }
+
+      const maHang = String(body.maHang || '').trim();
+      const note = String(body.note || '').trim();
+      if (!maHang) {
+        return NextResponse.json({ success: false, error: 'Thiếu mã hàng' }, { status: 400 });
+      }
+      if (note.length < 5) {
+        return NextResponse.json({ success: false, error: 'Ghi chú lý do tối thiểu 5 ký tự' }, { status: 400 });
+      }
+
+      if (action === 'adminClear') {
+        const { data, error } = await db().rpc('admin_delete_recount_override', {
+          p_session_id: session.id,
+          p_location: location,
+          p_ma_hang: maHang,
+          p_by: user,
+          p_note: note,
+        });
+        if (error) throw error;
+        return NextResponse.json({ success: true, result: data });
+      }
+
+      const recountRaw = body.recountQty;
+      const stockRaw = body.actualStockQty;
+      const recountQty =
+        recountRaw === undefined || recountRaw === null || recountRaw === ''
+          ? null
+          : Number(recountRaw);
+      const actualStockQty =
+        stockRaw === undefined || stockRaw === null || stockRaw === ''
+          ? null
+          : Number(stockRaw);
+
+      if (recountQty != null && (!Number.isFinite(recountQty) || recountQty < 0)) {
+        return NextResponse.json({ success: false, error: 'SL kiểm lại không hợp lệ' }, { status: 400 });
+      }
+      if (actualStockQty != null && (!Number.isFinite(actualStockQty) || actualStockQty < 0)) {
+        return NextResponse.json({ success: false, error: 'Tồn thực tế không hợp lệ' }, { status: 400 });
+      }
+      if (recountQty == null && actualStockQty == null) {
+        return NextResponse.json(
+          { success: false, error: 'Cần nhập SL kiểm lại hoặc tồn thực tế' },
+          { status: 400 }
+        );
+      }
+
+      const { data, error } = await db().rpc('admin_upsert_recount_override', {
+        p_session_id: session.id,
+        p_location: location,
+        p_ma_hang: maHang,
+        p_recount_qty: recountQty,
+        p_actual_stock_qty: actualStockQty,
+        p_by: user,
+        p_note: note,
+      });
+      if (error) throw error;
+      return NextResponse.json({ success: true, override: data });
     }
 
     if (action === 'savePlan') {
