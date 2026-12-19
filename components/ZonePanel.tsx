@@ -52,10 +52,15 @@ type RecountEstimate = {
   note: string;
 };
 
+type SessionChoice = { id: number; name: string; status: string };
+
 type Props = {
   store: string;
   storeLabel: string;
   sessionId: number | null;
+  /** Mọi kỳ của kho — hiện ô chọn kỳ khi in biên bản / xem khu. */
+  sessions?: SessionChoice[];
+  onSessionChange?: (sessionId: number | null) => void;
   /** Hiển thị nút in/xuất phiếu (mọi tài khoản được xem). */
   canExportSlip?: boolean;
   /** Khóa/mở khóa khu + kế hoạch mẫu — chỉ Phuong; vẫn cần PIN. */
@@ -91,6 +96,8 @@ export default function ZonePanel({
   store,
   storeLabel,
   sessionId,
+  sessions = [],
+  onSessionChange,
   canExportSlip = true,
   canEdit = false,
   canRecount = false,
@@ -530,6 +537,23 @@ export default function ZonePanel({
     <div className="card p-4 shadow border-0 rounded-4 bg-white mb-4">
       <div className="d-flex justify-content-between align-items-center mb-3 gap-2 flex-wrap">
         <h5 className="text-primary fw-bold mb-0">📍 Khu / vị trí kiểm kê</h5>
+        {sessions.length > 0 && onSessionChange && (
+          <div className="d-flex align-items-center gap-2">
+            <label className="small fw-bold mb-0 text-nowrap">Kỳ kiểm kê</label>
+            <select
+              className="form-select form-select-sm"
+              style={{ minWidth: 180 }}
+              value={sessionId ?? ''}
+              onChange={(e) => onSessionChange(e.target.value ? Number(e.target.value) : null)}
+            >
+              {sessions.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.status === 'open' ? '🟢' : '🔒'} {s.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
         <div className="d-flex gap-2 flex-wrap">
           {canExportSlip && (
             <button

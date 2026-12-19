@@ -40,6 +40,7 @@ import {
 } from '@/lib/nxtk-import';
 import nhomMapDefault from '@/data/nhom-map.json';
 import { canViewAllName, isKetoanName, isViewerName } from '@/lib/adjust-auth';
+import { keepOrDefaultSessionId, sessionOptionLabel, sessionOptionsFromApi } from '@/lib/session-options';
 
 type MetaStats = { matched: number; withPrice: number; withNhom: number };
 
@@ -107,6 +108,7 @@ export default function ReportWorkbench({ title, subtitle, skipBanDu = false, ch
   const [nxtkWarnings, setNxtkWarnings] = useState<string[]>([]);
   const [banDuApplied, setBanDuApplied] = useState(0);
   const [banDuTotalQty, setBanDuTotalQty] = useState(0);
+  const loadSeq = React.useRef(0);
 
   /** Ưu tiên file Excel (nếu nạp) đè lên meta từ DB web */
   const meta = useMemo(() => {
@@ -146,16 +148,9 @@ export default function ReportWorkbench({ title, subtitle, skipBanDu = false, ch
         const res = await fetch(`/api/session?store=${encodeURIComponent(store)}`);
         const json = await res.json();
         if (cancelled || !json.success) return;
-        const list: SessionOpt[] = [];
-        if (json.current) list.push({ id: json.current.id, name: json.current.name, status: 'open' });
-        for (const s of json.past || []) {
-          list.push({ id: s.id, name: s.name, status: 'closed', closedAt: s.closedAt });
-        }
+        const list = sessionOptionsFromApi(json);
         setSessions(list);
-        setSessionId((prev) => {
-          if (prev && list.some((x) => x.id === prev)) return prev;
-          return list[0]?.id ?? null;
-        });
+        setSessionId((prev) => keepOrDefaultSessionId(list, prev));
       } catch {
         /* ignore */
       }
@@ -214,12 +209,18 @@ export default function ReportWorkbench({ title, subtitle, skipBanDu = false, ch
     setBusy(true);
     setErr('');
     setLoadMsg('');
+    const seq = ++loadSeq.current;
     try {
-      const qs = new URLSearchParams({ store, pin: pin.trim(), user: userName });
-      if (sessionId) qs.set('sessionId', String(sessionId));
+      if (!sessionId) {
+        setErr('Chọn kỳ kiểm kê');
+        setBusy(false);
+        return;
+      }
+      const qs = new URLSearchParams({ store, pin: pin.trim(), user: userName, sessionId: String(sessionId) });
       if (skipBanDu) qs.set('skipBanDu', '1');
       const res = await fetch(`/api/export?${qs}`);
       const json = await res.json();
+      if (seq !== loadSeq.current) return;
       if (!json.success) throw new Error(json.error || 'Không tải được báo cáo');
       setRaw(json.data || []);
       setCounts(json.counts || []);
@@ -246,6 +247,7 @@ export default function ReportWorkbench({ title, subtitle, skipBanDu = false, ch
           : `Đã tải ${n} dòng báo cáo.${banNote}`
       );
     } catch (e: any) {
+      if (seq !== loadSeq.current) return;
       setErr(e?.message || 'Lỗi tải báo cáo');
       setRaw([]);
       setCounts([]);
@@ -256,8 +258,20 @@ export default function ReportWorkbench({ title, subtitle, skipBanDu = false, ch
       setBanDuApplied(0);
       setBanDuTotalQty(0);
     }
-    setBusy(false);
+    if (seq === loadSeq.current) setBusy(false);
   }, [store, pin, pinOptional, userName, sessionId, skipBanDu]);
+
+  useEffect(() => {
+    setRaw([]);
+    setCounts([]);
+    setSummary(null);
+    setSession(null);
+    setDbMeta({});
+    setMetaStats(null);
+    setLoadMsg('');
+    setBanDuApplied(0);
+    setBanDuTotalQty(0);
+  }, [sessionId, store]);
 
   useEffect(() => {
     if (!pinOptional || !store || !sessionId || !userName) return;
@@ -465,7 +479,7 @@ export default function ReportWorkbench({ title, subtitle, skipBanDu = false, ch
             </select>
           </div>
           <div className="col-md-3">
-            <label className="form-label fw-bold small mb-1">Đợt kiểm kê</label>
+            <label className="form-label fw-bold small mb-1">Kỳ kiểm kê</label>
             <select
               className="form-select"
               value={sessionId ?? ''}
@@ -475,7 +489,7 @@ export default function ReportWorkbench({ title, subtitle, skipBanDu = false, ch
               {!sessions.length && <option value="">Chưa có đợt</option>}
               {sessions.map((s) => (
                 <option key={s.id} value={s.id}>
-                  {s.status === 'open' ? '🟢' : '🔒'} {s.name}
+                  {sessionOptionLabel(s)}
                 </option>
               ))}
             </select>

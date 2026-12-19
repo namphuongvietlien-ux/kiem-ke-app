@@ -7,6 +7,7 @@ import AuditTrailPanel from '@/components/AuditTrailPanel';
 import { canViewAllName, isFullAdminName, isViewerName } from '@/lib/adjust-auth';
 import { STORE_LIST, canonicalStoreName, displayStoreName } from '@/lib/stores';
 import { qty } from '@/lib/analysis-stats';
+import { keepOrDefaultSessionId, sessionOptionLabel, sessionOptionsFromApi } from '@/lib/session-options';
 
 type SessionOpt = { id: number; name: string; status: string; closedAt?: string | null };
 
@@ -58,6 +59,7 @@ export default function SuaKiemLaiPage() {
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
   const [auditKey, setAuditKey] = useState(0);
+  const [bootMa, setBootMa] = useState('');
 
   const admin = isFullAdminName(userName);
   const viewer = isViewerName(userName);
@@ -65,14 +67,22 @@ export default function SuaKiemLaiPage() {
 
   useEffect(() => {
     setUserName(localStorage.getItem('kiemke_username') || '');
-    const savedStore = localStorage.getItem('kiemke_store') || '';
+    const sp = new URLSearchParams(window.location.search);
+    const qStore = (sp.get('store') || '').trim();
+    const savedStore = qStore || localStorage.getItem('kiemke_store') || '';
     if (savedStore) setStore(canonicalStoreName(savedStore) || savedStore);
+    const qMa = (sp.get('ma') || sp.get('q') || '').trim();
+    if (qMa) {
+      setFilter(qMa);
+      setBootMa(qMa);
+    }
+    const qSid = Number(sp.get('sessionId'));
+    if (Number.isInteger(qSid) && qSid > 0) setSessionId(qSid);
   }, []);
 
   useEffect(() => {
     if (!store) {
       setSessions([]);
-      setSessionId(null);
       return;
     }
     let cancelled = false;
@@ -81,16 +91,9 @@ export default function SuaKiemLaiPage() {
         const res = await fetch(`/api/session?store=${encodeURIComponent(store)}`);
         const json = await res.json();
         if (cancelled || !json.success) return;
-        const list: SessionOpt[] = [];
-        if (json.current) list.push({ id: json.current.id, name: json.current.name, status: 'open' });
-        for (const s of json.past || []) {
-          list.push({ id: s.id, name: s.name, status: 'closed', closedAt: s.closedAt });
-        }
+        const list = sessionOptionsFromApi(json);
         setSessions(list);
-        setSessionId((prev) => {
-          if (prev && list.some((x) => x.id === prev)) return prev;
-          return list[0]?.id ?? null;
-        });
+        setSessionId((prev) => keepOrDefaultSessionId(list, prev));
       } catch {
         /* ignore */
       }
@@ -186,6 +189,11 @@ export default function SuaKiemLaiPage() {
     }
     setBusy(false);
   }, [store, sessionId, scope, location]);
+
+  useEffect(() => {
+    if (!bootMa || !store || !sessionId) return;
+    void loadSkus();
+  }, [bootMa, store, sessionId, loadSkus]);
 
   const filtered = useMemo(() => {
     let list = rows;
@@ -372,7 +380,7 @@ export default function SuaKiemLaiPage() {
             </select>
           </div>
           <div className="col-md-4">
-            <label className="form-label small fw-bold mb-1">Đợt</label>
+            <label className="form-label small fw-bold mb-1">Kỳ kiểm kê</label>
             <select
               className="form-select"
               value={sessionId ?? ''}
@@ -380,7 +388,7 @@ export default function SuaKiemLaiPage() {
             >
               {sessions.map((s) => (
                 <option key={s.id} value={s.id}>
-                  #{s.id} {s.name} ({s.status === 'open' ? 'đang mở' : 'đã chốt'})
+                  {sessionOptionLabel(s)}
                 </option>
               ))}
             </select>

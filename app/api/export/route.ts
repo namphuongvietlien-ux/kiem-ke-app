@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { db, fail } from '@/lib/supabase';
 import { allowReadAccess } from '@/lib/admin-auth';
-import { parseSessionId, resolveSession, sessionPayload } from '@/lib/session';
+import { parseSessionId, resolveReportSession, sessionPayload } from '@/lib/session';
 import { summarizeRows, type ExportCountRow, type ExportReportRow } from '@/lib/export-report';
 import { loadWebProductMeta } from '@/lib/web-product-meta';
 import {
@@ -58,7 +58,7 @@ export async function GET(request: Request) {
     const auth = allowReadAccess(request, params.get('pin'), params.get('user'));
     if (!auth.ok) return NextResponse.json({ success: false, error: auth.error }, { status: auth.status });
 
-    const session = await resolveSession(store, parseSessionId(params.get('sessionId')));
+    const session = await resolveReportSession(store, parseSessionId(params.get('sessionId')));
     if (!session) {
       return NextResponse.json({ success: false, error: 'Kho chưa có đợt kiểm kê nào để xuất báo cáo' }, { status: 404 });
     }

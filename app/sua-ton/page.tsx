@@ -6,6 +6,7 @@ import ToolNav from '@/components/ToolNav';
 import AuditTrailPanel, { type AuditItem } from '@/components/AuditTrailPanel';
 import { canViewAllName, isFullAdminName, isViewerName } from '@/lib/adjust-auth';
 import { STORE_LIST, canonicalStoreName, displayStoreName } from '@/lib/stores';
+import { keepOrDefaultSessionId, sessionOptionLabel, sessionOptionsFromApi } from '@/lib/session-options';
 
 type SessionOpt = { id: number; name: string; status: string; closedAt?: string | null };
 
@@ -61,16 +62,9 @@ export default function SuaTonPage() {
         const res = await fetch(`/api/session?store=${encodeURIComponent(store)}`);
         const json = await res.json();
         if (cancelled || !json.success) return;
-        const list: SessionOpt[] = [];
-        if (json.current) list.push({ id: json.current.id, name: json.current.name, status: 'open' });
-        for (const s of json.past || []) {
-          list.push({ id: s.id, name: s.name, status: 'closed', closedAt: s.closedAt });
-        }
+        const list = sessionOptionsFromApi(json);
         setSessions(list);
-        setSessionId((prev) => {
-          if (prev && list.some((x) => x.id === prev)) return prev;
-          return list[0]?.id ?? null;
-        });
+        setSessionId((prev) => keepOrDefaultSessionId(list, prev));
       } catch {
         /* ignore */
       }
@@ -280,7 +274,7 @@ export default function SuaTonPage() {
             </select>
           </div>
           <div className="col-md-6">
-            <label className="form-label fw-bold">Đợt</label>
+            <label className="form-label fw-bold">Kỳ kiểm kê</label>
             <select
               className="form-select"
               value={sessionId ?? ''}
@@ -294,7 +288,7 @@ export default function SuaTonPage() {
               {!sessions.length && <option value="">Chưa có đợt</option>}
               {sessions.map((s) => (
                 <option key={s.id} value={s.id}>
-                  #{s.id} {s.name} ({s.status === 'open' ? 'đang mở' : 'đã chốt'})
+                  {sessionOptionLabel(s)}
                 </option>
               ))}
             </select>

@@ -120,6 +120,8 @@ Dùng khi kiểm cuốn chiếu theo khu (Q7) trong lúc vẫn bán hàng.
 - Giải trình persist: bảng `kiemke.bien_ban_meta` + `kiemke.bien_ban_line_notes`; API `GET/PUT /api/bien-ban/giai-trinh`. Sửa: **Phuong** (PIN) hoặc tên **admin**.
 - **Auto lý do thuốc/vật tư:** mã `productKind = thuoc_vattu` → mặc định nhóm nguyên nhân `Xuất cho dịch vụ/điều trị chưa trừ kho` + giải trình CH `Hàng có xuất vật tư; kế toán xuất sau` (không đè ô đã lưu/sửa). Lưu giải trình ghi luôn default đang hiển thị.
 - UI: `/bien-ban` — tải số liệu → (auto lý do thuốc/VT) → Lưu → **Xuất Excel theo mẫu** / **Xuất PDF** / In A4.
+- Bảng Chi tiết mặc định **Chỉ mã lệch**. Ô tìm **luôn gồm mã khớp kho** (A ≈ B) để Phuong/admin mở dòng và sửa giải trình. Phuong sửa số lượng tại `/sua-kiem-lai` (PIN, mọi mã trong đợt, kể cả khớp). Tên `admin` chỉ xem số; quyền vai trò khác giữ nguyên.
+- Mọi trang báo cáo (trang chủ xuất Excel/biên bản, `/bien-ban`, ReportWorkbench: phân tích / cấn trừ / bán dư / kế toán / MISA / điều chuyển, `/sua-kiem-lai`, `/sua-ton`) chọn được **mọi kỳ** của kho (đang mở + đã chốt). `/api/export` khi không gửi `sessionId`: đợt đang mở, hoặc đợt đã chốt mới nhất nếu kho không còn đợt mở.
 
 ### 4.4f Kiểm lại khu vực (recount / spot-check)
 Dùng để **kiểm lại** các vị trí đã kiểm lần 1 mà **không sửa** `counts` gốc.

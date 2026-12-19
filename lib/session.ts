@@ -34,6 +34,30 @@ export async function resolveSession(store: string, sessionId?: number | null): 
   return (data as SessionRow | null) ?? null;
 }
 
+/**
+ * Báo cáo: sessionId đúng đợt đó; không gửi id thì đợt đang mở, hoặc đợt đã chốt mới nhất nếu kho không còn đợt mở.
+ * Không dùng cho ghi đếm / khóa khu — các luồng đó vẫn chỉ đợt đang mở.
+ */
+export async function resolveReportSession(store: string, sessionId?: number | null): Promise<SessionRow | null> {
+  if (sessionId) return resolveSession(store, sessionId);
+  const open = await resolveSession(store, null);
+  if (open) return open;
+
+  const storeId = await getStoreId(store);
+  if (!storeId) return null;
+  const { data, error } = await db()
+    .from('sessions')
+    .select(COLUMNS)
+    .eq('store_id', storeId)
+    .eq('status', 'closed')
+    .order('opened_at', { ascending: false })
+    .order('id', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (error) throw error;
+  return (data as SessionRow | null) ?? null;
+}
+
 export function sessionPayload(s: SessionRow | null) {
   if (!s) return null;
   return {

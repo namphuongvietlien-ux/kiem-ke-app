@@ -77,6 +77,7 @@ PIN = biến môi trường `ADMIN_PIN` (≥ 4 ký tự). Không ghi PIN vào t�
 - **Chốt số kho** — khóa đợt vĩnh viễn (cần xác nhận tóm tắt).
 - **Hủy đợt** — chỉ đợt đang mở; đợt test nên **Hủy**, không chốt.
 - **Nạp lại tồn** / **Cập nhật danh mục** / **Tồn lúc chốt** (tuỳ chọn).
+- **Kỳ kiểm kê cho báo cáo / biên bản** — chọn kỳ đang mở hoặc bất kỳ kỳ đã chốt; Excel, biên bản cả CN và panel khu dùng kỳ đó.
 - **Xuất báo cáo Excel** — nhiều sheet (mục 4).
 - **Biên bản theo vị trí (A4)** — panel Khu / vị trí: **In biên bản A4** hoặc Excel từng khu để hai bên ký (ưu tiên dùng cái này).
 - **Biên bản cả chi nhánh** — Excel tổng (có thể rất dài); chỉ khi cần file lưu trữ cả kho.
@@ -97,7 +98,8 @@ PIN = biến môi trường `ADMIN_PIN` (≥ 4 ký tự). Không ghi PIN vào t�
 ### Biên bản theo mẫu K9 (khuyến nghị — có giải trình)
 
 1. Đăng nhập **Phuong** (PIN) hoặc **admin** → mở **/bien-ban** (nút **Biên bản mẫu K9** trên trang chủ).
-2. Chọn kho / đợt → **Tải số liệu**. Bảng **Khớp kho** hiện tiền khớp, dư/thiếu (SKU, SL, tiền). Mã **chưa kiểm** (toàn chi nhánh) điền A = 0 và tính **thiếu**.
+2. Chọn kho / **kỳ kiểm kê** (🟢 mở hoặc 🔒 đã chốt) → **Tải số liệu**. Bảng **Khớp kho** hiện tiền khớp, dư/thiếu (SKU, SL, tiền). Mã **chưa kiểm** (toàn chi nhánh) điền A = 0 và tính **thiếu**.
+   - Bảng Chi tiết mặc định lọc **Chỉ mã lệch**. Gõ mã/tên vào ô tìm để **vẫn thấy mã khớp kho**, rồi sửa giải trình. Phuong bấm **Sửa số** để sang `/sua-kiem-lai`.
 3. Chọn phạm vi: **Toàn chi nhánh** hoặc **một vị trí**.
 4. Điền thông tin chung + **giải trình cửa hàng** (mục III). Với **thuốc / vật tư**, app tự điền nhóm «Xuất cho dịch vụ/điều trị chưa trừ kho» và giải trình «Hàng có xuất vật tư; kế toán xuất sau» (có thể sửa). Các mã khác vẫn nhập tay.
 5. **Lưu giải trình** (lưu DB theo đợt + phạm vi, gồm default thuốc/VT đang hiện).
@@ -186,12 +188,12 @@ Giá trị **tiền** không nằm trong Excel chốt này — xem ở `/phan-ti
 
 Các trang sau dùng chung khung tải báo cáo:
 
-`/phan-tich` · `/can-tru` · `/ke-toan` · `/misa-adjust` · `/misa-transfer` · (điều hướng từ ToolNav)
+`/phan-tich` · `/can-tru` · `/ban-du` · `/ke-toan` · `/misa-adjust` · `/misa-transfer` · (điều hướng từ ToolNav)
 
 ### Cách tải số
 
 1. Vào trang (vd. **Phân tích**).
-2. Chọn **kho** + **đợt** (🟢 mở hoặc 🔒 đã chốt).
+2. Chọn **kho** + **kỳ kiểm kê** (🟢 mở hoặc 🔒 đã chốt — mọi kỳ của kho, không chỉ kỳ đang mở).
 3. **Phuong**: nhập PIN → **Tải báo cáo**.  
    **admin / Ketoan**: báo cáo thường **tự tải** khi đã chọn kho + đợt.
 4. (Tuỳ chọn) Đè Excel nhóm/giá nếu thiếu meta web.
@@ -301,7 +303,7 @@ Dùng khi **sai ĐVT / tồn ảo** trên ảnh chụp đợt (ví dụ chuyển
 ### Sửa mới
 
 1. Đăng nhập **Phuong** → `/sua-ton`.
-2. Chọn kho + đợt → nhập PIN khi được hỏi.
+2. Chọn kho + **kỳ kiểm kê** (mở hoặc đã chốt) → nhập PIN khi được hỏi.
 3. Tra mã → xem tồn PM hiện tại.
 4. Nhập **tồn đúng** + **ghi chú** (≥ 5 ký tự) → lưu.
 5. Hệ thống cập nhật `stock.qty`, đồng bộ `sys_qty` lịch sử đếm trong DM, ghi audit `correct_stock`.
