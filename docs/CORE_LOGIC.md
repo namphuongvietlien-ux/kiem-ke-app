@@ -84,6 +84,7 @@ Quy tắc đọc file danh mục:
 ### 4.2 Đếm hàng (nhân viên)
 - Quét mã vạch (`components/BarcodeScanner.tsx`, `lib/barcode-scanner.ts`) hoặc tìm theo tên/mã.
 - Camera liên tục: quét xong thì nhập số lượng. **OK** lưu rồi mở lại camera. **Bỏ qua** bỏ mã vừa quét và quét tiếp. **Hủy scan** kết thúc phiên quét và về nhập tay. Mã `Ngừng theo dõi` bị từ chối trong vòng quét này, không mở form số lượng.
+- Mã trong danh mục (`catalog_kind` không phải `out`) và `sysQty` > 0 của đợt hiện tại: vào thẳng nhập số lượng, không hỏi thêm. Mã không thấy, hàng `catalog_kind = out`, hoặc tồn đợt bằng 0 / không có dòng tồn (`scan_lookup` trả `sysQty` 0 cho cả hai): hiện **Xác nhận**, **Quét lại**, **Nhập tay**. Chưa xác nhận thì không mở form ngoài danh mục và không lưu.
 - `GET /api/product?code=` tra mã: trước hết `lookup_alt_barcode` (mã đơn vị phụ), kèm `scannedUnit {dvt, ratio}`.
 - `POST /api/save` (hàng trong danh mục) hoặc `POST /api/save-outside` (hàng ngoài danh mục, `is_outside = true`) → `add_count`.
 - Hàng ngoài danh mục: không có tồn, `sys_qty = 0`.
