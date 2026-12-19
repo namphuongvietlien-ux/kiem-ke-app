@@ -28,7 +28,7 @@ export type SurplusSaleLine = {
   slHeThong: number;
   slThucTe: number;
   chenhLech: number;
-  /** SL sẽ bán để khớp (mặc định = chênh dư A−B) */
+  /** SL bán: 0 khi chưa chọn; khi tick mặc định = chênh dư A−B */
   qtyBan: number;
   selected: boolean;
   note: string;
@@ -51,7 +51,8 @@ export function buildSurplusSaleCandidates(rows: EnrichedReportRow[]): SurplusSa
         slHeThong: b,
         slThucTe: a,
         chenhLech: chenh,
-        qtyBan: chenh > 0 ? chenh : 0,
+        // Chỉ điền SL bán khi user chọn / đã lưu — không tự điền = toàn bộ dư
+        qtyBan: 0,
         selected: false,
         note: '',
         ngoaiDanhMuc: r.ngoaiDanhMuc,
@@ -71,7 +72,7 @@ export type SurplusSaleWorkspacePayload = {
   savedAt?: string;
 };
 
-/** Ghép lựa chọn đã lưu vào danh sách ứng viên. */
+/** Ghép lựa chọn đã lưu vào danh sách ứng viên. Chỉ hiện SL bán khi đã chọn/lưu bán. */
 export function mergeSurplusSaleWorkspace(
   candidates: SurplusSaleLine[],
   payload: SurplusSaleWorkspacePayload | null | undefined
@@ -80,15 +81,101 @@ export function mergeSurplusSaleWorkspace(
   const byMa = new Map(payload.lines.map((l) => [l.maHang.trim(), l]));
   return candidates.map((c) => {
     const saved = byMa.get(c.maHang.trim());
-    if (!saved) return c;
+    if (!saved) return { ...c, selected: false, qtyBan: 0 };
+    const selected = Boolean(saved.selected);
     const qty = Number(saved.qtyBan);
     return {
       ...c,
-      selected: Boolean(saved.selected),
-      qtyBan: Number.isFinite(qty) && qty >= 0 ? qty : c.qtyBan,
+      selected,
+      // Unsold: luôn trống/0 — không giữ số dư cũ từ lần lưu trước
+      qtyBan: selected && Number.isFinite(qty) && qty > 0 ? qty : 0,
       note: typeof saved.note === 'string' ? saved.note : c.note,
     };
   });
+}
+
+/** Khi tick chọn bán: mặc định SL bán = dư nếu chưa nhập. */
+export function qtyBanOnSelect(chenhLech: number, currentQtyBan: number): number {
+  const cur = Number(currentQtyBan);
+  if (Number.isFinite(cur) && cur > 0) return cur;
+  const chenh = Number(chenhLech);
+  return Number.isFinite(chenh) && chenh > 0 ? chenh : 0;
+}
+
+/** Map mã → SL bán từ workspace (chỉ dòng selected > 0). */
+export function selectedBanDuMap(
+  sales: { maHang: string; qtyBan: number; selected?: boolean }[] | SurplusSaleWorkspacePayload | null | undefined
+): Map<string, number> {
+  const map = new Map<string, number>();
+  const lines = Array.isArray(sales)
+    ? sales
+    : sales && typeof sales === 'object' && Array.isArray((sales as SurplusSaleWorkspacePayload).lines)
+      ? (sales as SurplusSaleWorkspacePayload).lines
+      : [];
+  for (const s of lines) {
+    if (s.selected === false) continue;
+    const ma = String(s.maHang || '').trim();
+    const q = Number(s.qtyBan);
+    if (!ma || !Number.isFinite(q) || q <= 0) continue;
+    map.set(ma, (map.get(ma) || 0) + q);
+  }
+  return map;
+}
+
+function statusAfterDiff(
+  r: Pick<ExportReportRow, 'ngoaiDanhMuc' | 'daKiem'>,
+  chenh: number
+): string {
+  if (r.ngoaiDanhMuc) return 'Ngoài danh mục';
+  if (!r.daKiem) return 'Chưa kiểm';
+  if (chenh > 0.001) return 'Dư hàng';
+  if (chenh < -0.001) return 'Thiếu hàng';
+  return 'Khớp';
+}
+
+/**
+ * Áp SL bán dư vào dòng báo cáo kiểm kê (export / phân tích / K9 / cấn trừ…).
+ * Giảm `slThucTe` theo SL bán → chênh lệch và trạng thái tính lại. Không đụng DB counts.
+ */
+export function applySurplusSalesToReportRows(
+  rows: ExportReportRow[],
+  sales: { maHang: string; qtyBan: number; selected?: boolean }[] | SurplusSaleWorkspacePayload | null | undefined,
+  opts?: { absRecount?: number; pctRecount?: number }
+): { rows: ExportReportRow[]; applied: number; totalQty: number } {
+  const map = selectedBanDuMap(sales);
+  if (map.size === 0) return { rows, applied: 0, totalQty: 0 };
+
+  const abs = opts?.absRecount ?? 10;
+  const pct = opts?.pctRecount ?? 0.2;
+  let applied = 0;
+  let totalQty = 0;
+
+  const next = rows.map((r) => {
+    const sell = map.get(r.maHang.trim()) || 0;
+    if (sell <= 0 || !r.daKiem || r.slThucTe == null || !Number.isFinite(r.slThucTe)) return r;
+    const a0 = Number(r.slThucTe);
+    const b = Number(r.slHeThong) || 0;
+    const a1 = a0 - sell;
+    const chenh = a1 - b;
+    const noteExtra = `Đã bán dư ${sell}`;
+    const ghiChu = r.ghiChu ? `${r.ghiChu}; ${noteExtra}` : noteExtra;
+    const canDemLai =
+      !r.ngoaiDanhMuc &&
+      (Math.abs(chenh) >= abs || (b > 0.001 && Math.abs(chenh) >= pct * b));
+    applied++;
+    totalQty += sell;
+    return {
+      ...r,
+      slThucTe: a1,
+      chenhLech: chenh,
+      trangThai: statusAfterDiff(r, chenh),
+      ghiChu,
+      canDemLai,
+      chenhLechSoVoiChot:
+        r.tonLucChot != null && Number.isFinite(r.tonLucChot) ? a1 - Number(r.tonLucChot) : r.chenhLechSoVoiChot,
+    };
+  });
+  return { rows: next, applied, totalQty };
 }
 
 /**

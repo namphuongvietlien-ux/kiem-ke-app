@@ -4,6 +4,10 @@ import { allowReadAccess } from '@/lib/admin-auth';
 import { parseSessionId, resolveSession, sessionPayload } from '@/lib/session';
 import { summarizeRows, type ExportCountRow, type ExportReportRow } from '@/lib/export-report';
 import { loadWebProductMeta } from '@/lib/web-product-meta';
+import {
+  applySurplusSalesToReportRows,
+  type SurplusSaleWorkspacePayload,
+} from '@/lib/surplus-sale';
 
 export const dynamic = 'force-dynamic';
 
@@ -157,18 +161,42 @@ export async function GET(request: Request) {
       console.error('web product meta:', e);
     }
 
+    // Áp SL bán dư đã lưu (/ban-du) vào báo cáo — trừ khi skipBanDu=1 (trang chọn bán cần số gốc).
+    const skipBanDu =
+      params.get('skipBanDu') === '1' ||
+      params.get('skipBanDu') === 'true' ||
+      params.get('rawBanDu') === '1';
+    let banDu = { applied: 0, totalQty: 0, skipped: skipBanDu };
+    let outRows = rows;
+    if (!skipBanDu) {
+      try {
+        const { data: ws } = await db()
+          .from('surplus_sale_workspace')
+          .select('payload')
+          .eq('session_id', session.id)
+          .maybeSingle();
+        const payload = (ws?.payload || null) as SurplusSaleWorkspacePayload | null;
+        const adj = applySurplusSalesToReportRows(rows, payload);
+        outRows = adj.rows;
+        banDu = { applied: adj.applied, totalQty: adj.totalQty, skipped: false };
+      } catch (e) {
+        console.error('ban-du apply on export:', e);
+      }
+    }
+
     return NextResponse.json({
       success: true,
       session: {
         ...sessionPayload(session),
         closeStockTakenAt: (sessExtra as { close_stock_taken_at?: string | null } | null)?.close_stock_taken_at ?? null,
       },
-      data: rows,
+      data: outRows,
       counts,
-      summary: summarizeRows(rows),
+      summary: summarizeRows(outRows),
       productMeta,
       metaStats,
       metaSource: 'public.products (web)',
+      banDu,
     });
   } catch (error) {
     return fail(error);

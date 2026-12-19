@@ -259,6 +259,11 @@ export default function BienBanPage() {
       const res = await fetch(`/api/export?${qs}`);
       const json = await res.json();
       if (!json.success) throw new Error(json.error || 'Không tải được báo cáo');
+      const bd = json.banDu as { applied?: number; totalQty?: number } | undefined;
+      const banNote =
+        bd && Number(bd.applied) > 0
+          ? ` · đã trừ bán dư ${bd.applied} mã (SL ${bd.totalQty})`
+          : '';
 
       const nextRaw: ExportReportRow[] = json.data || [];
       const nextCounts: ExportCountRow[] = json.counts || [];
@@ -295,7 +300,7 @@ export default function BienBanPage() {
 
       await loadGiaiTrinh(sessionId, locationParam, nextCounts, nextSession);
       setMsg(
-        `Đã tải ${nextRaw.length} dòng · ${nextCounts.length} lượt đếm. Thuốc/vật tư tự điền lý do «${THUOC_VATTU_DEFAULT_GIAI_TRINH}». Lưu / Xuất Excel hoặc PDF.`
+        `Đã tải ${nextRaw.length} dòng · ${nextCounts.length} lượt đếm${banNote}. Thuốc/vật tư tự điền lý do «${THUOC_VATTU_DEFAULT_GIAI_TRINH}». Lưu / Xuất Excel hoặc PDF.`
       );
     } catch (e: unknown) {
       setErr(e instanceof Error ? e.message : 'Lỗi tải');

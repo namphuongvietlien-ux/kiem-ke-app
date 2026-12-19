@@ -13,6 +13,7 @@ import type { ExportSessionInfo } from '@/lib/export-report';
 import {
   buildSurplusSaleCandidates,
   mergeSurplusSaleWorkspace,
+  qtyBanOnSelect,
   type SurplusSaleLine,
   type SurplusSaleWorkspacePayload,
 } from '@/lib/surplus-sale';
@@ -24,6 +25,7 @@ export default function BanDuPage() {
     <ReportWorkbench
       title="Bán mã dư hàng (A > B)"
       subtitle="Theo chi nhánh: mọi mã đã kiểm có thực tế (A) > tồn sổ (B). Bán hết tồn cũ rồi bán tiếp phần dư — xuất điều chỉnh / MISA khớp số."
+      skipBanDu
     >
       {({ store, session, sessionId, pin, userName, readOnly, accountingEditor, pinOptional, enriched }) => (
         <>
@@ -122,16 +124,35 @@ function BanDuBody({
   };
 
   const selectAll = (on: boolean) => {
-    setLines((prev) => prev.map((l) => ({ ...l, selected: on })));
+    setLines((prev) =>
+      prev.map((l) =>
+        on
+          ? { ...l, selected: true, qtyBan: qtyBanOnSelect(l.chenhLech, l.qtyBan) }
+          : { ...l, selected: false, qtyBan: 0 }
+      )
+    );
   };
 
+  const toggleSelect = (maHang: string, on: boolean) => {
+    setLines((prev) =>
+      prev.map((l) => {
+        if (l.maHang !== maHang) return l;
+        if (!on) return { ...l, selected: false, qtyBan: 0 };
+        return { ...l, selected: true, qtyBan: qtyBanOnSelect(l.chenhLech, l.qtyBan) };
+      })
+    );
+  };
+
+  /** Chỉ lưu mã đã chọn bán — tránh workspace chứa qtyBan=dư cho mọi dòng chưa bán. */
   const buildPayload = (): SurplusSaleWorkspacePayload => ({
-    lines: lines.map((l) => ({
-      maHang: l.maHang,
-      qtyBan: Number(l.qtyBan) || 0,
-      selected: Boolean(l.selected),
-      note: l.note || '',
-    })),
+    lines: lines
+      .filter((l) => l.selected && Number(l.qtyBan) > 0)
+      .map((l) => ({
+        maHang: l.maHang,
+        qtyBan: Number(l.qtyBan) || 0,
+        selected: true,
+        note: l.note || '',
+      })),
     savedAt: new Date().toISOString(),
   });
 
@@ -236,10 +257,10 @@ function BanDuBody({
   return (
     <div className="card border-0 shadow-sm rounded-4 p-3 p-md-4 mb-4">
       <div className="alert alert-info small mb-3">
-        <strong>Ứng viên</strong> = đã kiểm và <em>thực tế (A) &gt; tồn sổ (B)</em> — kể cả còn tồn sổ &gt; 0 (bán hết tồn
-        cũ rồi bán tiếp phần dư / thiếu tồn). Mặc định SL bán = chênh dư. → <strong>Lưu</strong> → đẩy KT hoặc Excel.
-        Trang <a href="/misa-adjust">MISA</a> trừ SL bán khỏi chênh lệch khi nạp workspace / dòng KT{' '}
-        <code>ban_du_thieu_ton</code>. Không sửa số đếm gốc.
+        <strong>Ứng viên</strong> = đã kiểm và <em>thực tế (A) &gt; tồn sổ (B)</em> — kể cả còn tồn sổ &gt; 0.
+        Tick mã cần bán → SL bán mới điền (mặc định = dư). <strong>Chưa tick = chưa bán</strong> (ô SL bán trống «—»).
+        Sau <strong>Lưu</strong>, báo cáo / phân tích / cấn trừ / K9 / Excel / MISA trừ đúng mã đã chọn. Trang này tải{' '}
+        <em>số gốc</em>. Không sửa số đếm gốc.
       </div>
 
       <div className="d-flex flex-wrap gap-2 align-items-center mb-3">
@@ -303,19 +324,25 @@ function BanDuBody({
             </thead>
             <tbody>
               {filtered.map((l) => (
-                <tr key={l.maHang} className={l.selected ? 'table-success' : undefined}>
+                <tr key={l.maHang} className={l.selected ? 'table-success' : 'table-light text-muted'}>
                   <td>
                     <input
                       type="checkbox"
                       className="form-check-input"
                       checked={l.selected}
                       disabled={readOnly}
-                      onChange={(e) => patchLine(l.maHang, { selected: e.target.checked })}
+                      onChange={(e) => toggleSelect(l.maHang, e.target.checked)}
+                      title={l.selected ? 'Bỏ bán' : 'Chọn bán'}
                     />
                   </td>
                   <td className="small">
-                    <strong>{l.maHang}</strong>
+                    <strong className={l.selected ? '' : 'text-muted'}>{l.maHang}</strong>
                     <div className="d-flex flex-wrap gap-1 mt-1">
+                      {l.selected ? (
+                        <span className="badge text-bg-success">Đã chọn bán</span>
+                      ) : (
+                        <span className="badge text-bg-light border">Chưa bán</span>
+                      )}
                       {l.thieuTon ? (
                         <span className="badge text-bg-warning">Thiếu tồn</span>
                       ) : (
@@ -331,27 +358,36 @@ function BanDuBody({
                   <td className="text-end">{qty(l.slThucTe)}</td>
                   <td className="text-end text-primary fw-bold">+{qty(l.chenhLech)}</td>
                   <td>
-                    <input
-                      type="number"
-                      className="form-control form-control-sm text-end"
-                      min={0}
-                      step="any"
-                      disabled={readOnly}
-                      value={l.qtyBan}
-                      onChange={(e) =>
-                        patchLine(l.maHang, {
-                          qtyBan: Number(String(e.target.value).replace(',', '.')),
-                          selected: true,
-                        })
-                      }
-                    />
+                    {l.selected ? (
+                      <input
+                        type="number"
+                        className="form-control form-control-sm text-end"
+                        min={0}
+                        step="any"
+                        disabled={readOnly}
+                        value={l.qtyBan || ''}
+                        placeholder="SL bán"
+                        onChange={(e) => {
+                          const raw = e.target.value.trim();
+                          const n = raw === '' ? 0 : Number(String(raw).replace(',', '.'));
+                          patchLine(l.maHang, {
+                            qtyBan: Number.isFinite(n) ? n : 0,
+                            selected: true,
+                          });
+                        }}
+                      />
+                    ) : (
+                      <span className="form-control form-control-sm text-end text-muted bg-light border-0 user-select-none">
+                        —
+                      </span>
+                    )}
                   </td>
                   <td>
                     <input
                       className="form-control form-control-sm"
-                      disabled={readOnly}
-                      placeholder="Lý do bán…"
-                      value={l.note}
+                      disabled={readOnly || !l.selected}
+                      placeholder={l.selected ? 'Lý do bán…' : '—'}
+                      value={l.selected ? l.note : ''}
                       onChange={(e) => patchLine(l.maHang, { note: e.target.value })}
                     />
                   </td>
