@@ -7,7 +7,7 @@ const LINKS = [
   { href: '/bien-ban', label: 'Biên bản K9' },
   { href: '/phan-tich', label: 'Phân tích' },
   { href: '/can-tru', label: 'Cấn trừ' },
-  { href: '/ban-du', label: 'Bán dư thiếu tồn' },
+  { href: '/ban-du', label: 'Bán dư (A>B)' },
   { href: '/ke-toan', label: 'Kế toán xác nhận' },
   { href: '/misa-adjust', label: 'MISA' },
   { href: '/misa-transfer', label: 'Điều chuyển Q7' },

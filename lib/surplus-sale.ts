@@ -2,15 +2,24 @@ import type { EnrichedReportRow } from '@/lib/report-enrich';
 import type { ExportReportRow } from '@/lib/export-report';
 import type { AdjustRow } from '@/lib/misa-kiem-ke';
 
-/** Mã dư hàng + thiếu tồn sổ (tồn đợt ≈ 0) — ứng viên bán để khớp điều chỉnh. */
-export function isDuHangThieuTon(r: Pick<ExportReportRow, 'trangThai' | 'slHeThong' | 'daKiem' | 'chenhLech'>): boolean {
+/**
+ * Ứng viên bán dư: đã kiểm và thực tế (A) > tồn sổ đợt (B).
+ * Gồm cả mã còn tồn sổ > 0 — bán hết tồn cũ rồi bán tiếp phần dư (không còn tồn sổ).
+ */
+export function isSurplusForSale(
+  r: Pick<ExportReportRow, 'trangThai' | 'slHeThong' | 'slThucTe' | 'daKiem' | 'chenhLech'>
+): boolean {
   if (!r.daKiem) return false;
-  if (r.trangThai !== 'Dư hàng') return false;
-  const ton = Number(r.slHeThong) || 0;
-  if (ton > 0.001) return false;
+  const a = Number(r.slThucTe);
+  const b = Number(r.slHeThong) || 0;
+  if (Number.isFinite(a) && a - b > 0.001) return true;
   const chenh = Number(r.chenhLech);
-  return Number.isFinite(chenh) && chenh > 0.001;
+  if (Number.isFinite(chenh) && chenh > 0.001) return true;
+  return r.trangThai === 'Dư hàng';
 }
+
+/** @deprecated Dùng isSurplusForSale — giữ alias để smoke/import cũ không gãy. */
+export const isDuHangThieuTon = isSurplusForSale;
 
 export type SurplusSaleLine = {
   maHang: string;
@@ -19,29 +28,34 @@ export type SurplusSaleLine = {
   slHeThong: number;
   slThucTe: number;
   chenhLech: number;
-  /** SL sẽ bán để khớp (mặc định = chênh dư) */
+  /** SL sẽ bán để khớp (mặc định = chênh dư A−B) */
   qtyBan: number;
   selected: boolean;
   note: string;
   ngoaiDanhMuc?: boolean;
+  /** true khi tồn sổ ≈ 0 (thiếu tồn) — vẫn cùng danh sách A>B */
+  thieuTon?: boolean;
 };
 
 export function buildSurplusSaleCandidates(rows: EnrichedReportRow[]): SurplusSaleLine[] {
   return rows
-    .filter(isDuHangThieuTon)
+    .filter(isSurplusForSale)
     .map((r) => {
-      const chenh = Number(r.chenhLech) || 0;
+      const a = Number(r.slThucTe) || 0;
+      const b = Number(r.slHeThong) || 0;
+      const chenh = Number.isFinite(Number(r.chenhLech)) ? Number(r.chenhLech) : a - b;
       return {
         maHang: r.maHang,
         tenHang: r.tenHang,
         dvt: r.dvt || '-',
-        slHeThong: Number(r.slHeThong) || 0,
-        slThucTe: Number(r.slThucTe) || 0,
+        slHeThong: b,
+        slThucTe: a,
         chenhLech: chenh,
-        qtyBan: chenh,
+        qtyBan: chenh > 0 ? chenh : 0,
         selected: false,
         note: '',
         ngoaiDanhMuc: r.ngoaiDanhMuc,
+        thieuTon: b <= 0.001,
       };
     })
     .sort((a, b) => b.chenhLech - a.chenhLech || a.maHang.localeCompare(b.maHang, 'vi'));
@@ -79,7 +93,7 @@ export function mergeSurplusSaleWorkspace(
 
 /**
  * Áp SL đã chọn bán vào dòng MISA: giảm chênh lệch kiểm kê / SL xuất tương ứng.
- * Không xóa mã khỏi danh sách — chỉ giảm phần đã bán.
+ * Không xóa mã khỏi danh sách — chỉ giảm phần đã bán (phần dư A−B).
  */
 export function applySurplusSalesToAdjustRows(
   rows: AdjustRow[],

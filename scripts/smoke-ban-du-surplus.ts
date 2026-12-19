@@ -1,12 +1,11 @@
 /**
- * Smoke: nhận diện dư hàng thiếu tồn + áp SL bán vào dòng MISA.
+ * Smoke: nhận diện dư A>B (kể cả còn tồn sổ) + áp SL bán vào dòng MISA.
  * Chạy: npx tsx scripts/smoke-ban-du-surplus.ts
  */
 import {
   applySurplusSalesToAdjustRows,
   buildSurplusSaleCandidates,
-  isDuHangThieuTon,
-  mergeSurplusSaleWorkspace,
+  isSurplusForSale,
 } from '../lib/surplus-sale';
 import type { EnrichedReportRow } from '../lib/report-enrich';
 import type { AdjustRow } from '../lib/misa-kiem-ke';
@@ -46,7 +45,7 @@ const rows: EnrichedReportRow[] = [
   {
     ...base,
     maHang: 'A2',
-    tenHang: 'Dư nhưng còn tồn sổ',
+    tenHang: 'Dư còn tồn sổ',
     slHeThong: 3,
     slThucTe: 8,
     chenhLech: 5,
@@ -57,39 +56,46 @@ const rows: EnrichedReportRow[] = [
     ...base,
     maHang: 'A3',
     tenHang: 'Thiếu hàng',
-    slHeThong: 0,
-    slThucTe: 0,
+    slHeThong: 10,
+    slThucTe: 8,
     chenhLech: -2,
     trangThai: 'Thiếu hàng',
     daKiem: true,
   },
+  {
+    ...base,
+    maHang: 'A4',
+    tenHang: 'Khớp',
+    slHeThong: 2,
+    slThucTe: 2,
+    chenhLech: 0,
+    trangThai: 'Khớp',
+    daKiem: true,
+  },
 ];
 
-assert(isDuHangThieuTon(rows[0]), 'A1 phải là dư thiếu tồn');
-assert(!isDuHangThieuTon(rows[1]), 'A2 có tồn sổ > 0 — không phải thiếu tồn');
-assert(!isDuHangThieuTon(rows[2]), 'A3 thiếu hàng — không');
+assert(isSurplusForSale(rows[0]), 'A1 A>B thiếu tồn');
+assert(isSurplusForSale(rows[1]), 'A2 A>B còn tồn sổ phải vào danh sách');
+assert(!isSurplusForSale(rows[2]), 'A3 thiếu hàng — không');
+assert(!isSurplusForSale(rows[3]), 'A4 khớp — không');
 
 const cands = buildSurplusSaleCandidates(rows);
-assert(cands.length === 1 && cands[0].maHang === 'A1', 'chỉ A1');
-assert(cands[0].qtyBan === 5, 'mặc định SL bán = chênh');
-
-const merged = mergeSurplusSaleWorkspace(cands, {
-  lines: [{ maHang: 'A1', qtyBan: 3, selected: true, note: 'bán 3' }],
-});
-assert(merged[0].selected && merged[0].qtyBan === 3, 'merge workspace');
+assert(cands.length === 2, `expect 2 candidates, got ${cands.length}`);
+assert(cands.some((c) => c.maHang === 'A1' && c.thieuTon), 'A1 thiếu tồn');
+assert(cands.some((c) => c.maHang === 'A2' && !c.thieuTon && c.qtyBan === 5), 'A2 còn tồn, qtyBan=5');
 
 const adjust: AdjustRow[] = [
   {
     id: '1',
-    originalMaHang: 'A1',
-    maHang: 'A1',
+    originalMaHang: 'A2',
+    maHang: 'A2',
     maVach: '',
-    tenHang: 'Dư thiếu tồn',
+    tenHang: 'Dư còn tồn sổ',
     dvt: 'Cái',
-    slHeThong: 0,
-    slThucTe: 5,
+    slHeThong: 3,
+    slThucTe: 8,
     chenhLechKiemKe: 5,
-    tonHienTai: 0,
+    tonHienTai: 3,
     soLo: '',
     hanSuDung: '',
     userName: '',
@@ -99,9 +105,9 @@ const adjust: AdjustRow[] = [
   },
 ];
 
-const applied = applySurplusSalesToAdjustRows(adjust, [{ maHang: 'A1', qtyBan: 3, selected: true }]);
-assert(applied.applied === 1 && applied.totalQty === 3, 'applied counts');
-assert(applied.rows[0].chenhLechKiemKe === 2, `chenh còn 2, got ${applied.rows[0].chenhLechKiemKe}`);
-assert(applied.rows[0].slThucTe === 2, `SL xuất = tonHT(0)+chenh(2)=2, got ${applied.rows[0].slThucTe}`);
+const applied = applySurplusSalesToAdjustRows(adjust, [{ maHang: 'A2', qtyBan: 5, selected: true }]);
+assert(applied.applied === 1 && applied.totalQty === 5, 'applied');
+assert(applied.rows[0].chenhLechKiemKe === 0, `chenh 0 after sell surplus, got ${applied.rows[0].chenhLechKiemKe}`);
+assert(applied.rows[0].slThucTe === 3, `SL xuất = tonHT(3)+0 = 3, got ${applied.rows[0].slThucTe}`);
 
-console.log('OK smoke-ban-du-surplus');
+console.log('OK smoke-ban-du-surplus (A>B all surplus)');

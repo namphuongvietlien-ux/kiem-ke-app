@@ -22,8 +22,8 @@ import { displayStoreName } from '@/lib/stores';
 export default function BanDuPage() {
   return (
     <ReportWorkbench
-      title="Bán mã dư hàng / thiếu tồn"
-      subtitle="Theo chi nhánh: chọn mã dư hàng mà tồn sổ ≈ 0 (thiếu tồn), ghi SL bán để xuất điều chỉnh / MISA khớp số."
+      title="Bán mã dư hàng (A > B)"
+      subtitle="Theo chi nhánh: mọi mã đã kiểm có thực tế (A) > tồn sổ (B). Bán hết tồn cũ rồi bán tiếp phần dư — xuất điều chỉnh / MISA khớp số."
     >
       {({ store, session, sessionId, pin, userName, readOnly, accountingEditor, pinOptional, enriched }) => (
         <>
@@ -170,8 +170,8 @@ function BanDuBody({
     if (bad) return alert(`SL bán không hợp lệ: ${bad.maHang}`);
     if (
       !confirm(
-        `Đẩy ${selected.length} mã bán dư thiếu tồn sang kế toán?\nTổng SL bán: ${qty(totalBanQty)}\n` +
-          `KT xác nhận → MISA / điều chỉnh dùng số này.`
+        `Đẩy ${selected.length} mã bán dư (A>B) sang kế toán?\nTổng SL bán: ${qty(totalBanQty)}\n` +
+          `KT xác nhận → MISA / điều chỉnh trừ phần dư đã bán.`
       )
     )
       return;
@@ -191,7 +191,7 @@ function BanDuBody({
         source: 'ban_du',
         note:
           l.note.trim() ||
-          `Bán dư thiếu tồn: dư ${qty(l.chenhLech)}, tồn sổ ${qty(l.slHeThong)}, SL bán ${qty(l.qtyBan)}`,
+          `Bán dư A>B: dư ${qty(l.chenhLech)}, tồn sổ ${qty(l.slHeThong)}, thực tế ${qty(l.slThucTe)}, SL bán ${qty(l.qtyBan)}`,
       }));
       const res = await fetch('/api/adjustments', {
         method: 'POST',
@@ -225,7 +225,7 @@ function BanDuBody({
       'SL thực tế': l.slThucTe,
       'Chênh dư': l.chenhLech,
       'SL bán': l.qtyBan,
-      'Ghi chú': l.note || 'Bán dư hàng thiếu tồn để khớp điều chỉnh',
+      'Ghi chú': l.note || 'Bán phần dư (A>B) để khớp điều chỉnh',
     }));
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), 'BanDuThieuTon');
@@ -236,9 +236,9 @@ function BanDuBody({
   return (
     <div className="card border-0 shadow-sm rounded-4 p-3 p-md-4 mb-4">
       <div className="alert alert-info small mb-3">
-        <strong>Mã dư hàng thiếu tồn</strong> = đã kiểm, trạng thái <em>Dư hàng</em>, tồn sổ đợt ≈ 0. Chọn mã → nhập SL
-        bán (mặc định = chênh dư) → <strong>Lưu</strong> → đẩy KT hoặc xuất Excel. Trang{' '}
-        <a href="/misa-adjust">MISA</a> sẽ trừ SL bán khỏi chênh lệch khi nạp workspace / dòng KT loại{' '}
+        <strong>Ứng viên</strong> = đã kiểm và <em>thực tế (A) &gt; tồn sổ (B)</em> — kể cả còn tồn sổ &gt; 0 (bán hết tồn
+        cũ rồi bán tiếp phần dư / thiếu tồn). Mặc định SL bán = chênh dư. → <strong>Lưu</strong> → đẩy KT hoặc Excel.
+        Trang <a href="/misa-adjust">MISA</a> trừ SL bán khỏi chênh lệch khi nạp workspace / dòng KT{' '}
         <code>ban_du_thieu_ton</code>. Không sửa số đếm gốc.
       </div>
 
@@ -283,7 +283,7 @@ function BanDuBody({
       {saveMsg && <div className="small mb-2">{saveMsg}</div>}
 
       {lines.length === 0 ? (
-        <div className="text-muted">Không có mã dư hàng thiếu tồn trong phạm vi lọc hiện tại.</div>
+        <div className="text-muted">Không có mã A &gt; B (dư hàng) trong phạm vi lọc hiện tại.</div>
       ) : (
         <div className="table-responsive" style={{ maxHeight: 480, overflowY: 'auto' }}>
           <table className="table table-sm table-hover align-middle mb-0">
@@ -315,11 +315,16 @@ function BanDuBody({
                   </td>
                   <td className="small">
                     <strong>{l.maHang}</strong>
-                    {l.ngoaiDanhMuc ? (
-                      <div>
+                    <div className="d-flex flex-wrap gap-1 mt-1">
+                      {l.thieuTon ? (
+                        <span className="badge text-bg-warning">Thiếu tồn</span>
+                      ) : (
+                        <span className="badge text-bg-secondary">Còn tồn sổ</span>
+                      )}
+                      {l.ngoaiDanhMuc ? (
                         <span className={`badge ${catalogBadge(true).className}`}>{catalogBadge(true).label}</span>
-                      </div>
-                    ) : null}
+                      ) : null}
+                    </div>
                   </td>
                   <td className="small">{l.tenHang}</td>
                   <td className="text-end text-muted">{qty(l.slHeThong)}</td>

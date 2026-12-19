@@ -165,7 +165,7 @@ function MisaBody({
     if (!storeLabel && store) setStoreLabel(displayStoreName(store));
   };
 
-  /** Trừ SL bán dư thiếu tồn (workspace hoặc dòng KT) khỏi chênh lệch trước khi xuất. */
+  /** Trừ SL bán dư A>B (workspace hoặc dòng KT) khỏi chênh lệch trước khi xuất. */
   const fetchAndApplyBanDu = async (base: AdjustRow[], w: string[]): Promise<{ rows: AdjustRow[]; warnings: string[] }> => {
     if (!store || !sessionId) return { rows: base, warnings: w };
     try {
@@ -186,7 +186,7 @@ function MisaBody({
         rows: next,
         warnings: [
           ...w,
-          `Đã trừ bán dư thiếu tồn: ${applied} mã · tổng SL bán ${totalQty} (từ /ban-du).`,
+          `Đã trừ bán dư (A>B): ${applied} mã · tổng SL bán ${totalQty} (từ /ban-du).`,
         ],
       };
     } catch {

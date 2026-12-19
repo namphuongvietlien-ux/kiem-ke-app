@@ -114,7 +114,7 @@ export async function PUT(request: Request) {
         updatedAt: data?.updated_at,
         selectedCount,
       },
-      note: `Lưu bán dư thiếu tồn: ${selectedCount} mã chọn`,
+      note: `Lưu bán dư A>B: ${selectedCount} mã chọn`,
     });
 
     return NextResponse.json({

@@ -35,7 +35,7 @@ const ENTITY_LABEL: Record<string, string> = {
   adjust_line: 'Điều chỉnh',
   offset_workspace: 'Cấn trừ',
   stock: 'Tồn phần mềm',
-  surplus_sale_workspace: 'Bán dư thiếu tồn',
+  surplus_sale_workspace: 'Bán dư (A>B)',
   recount_override: 'Sửa kiểm lại',
 };
 
