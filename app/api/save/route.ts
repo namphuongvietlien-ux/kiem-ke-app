@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { db, fail } from '@/lib/supabase';
 import { isViewerName } from '@/lib/adjust-auth';
+import { catalogEntryBlock } from '@/lib/catalog-active';
 
 export const dynamic = 'force-dynamic';
 
@@ -22,6 +23,11 @@ export async function POST(request: Request) {
     }
     if (!store || !barcode) {
       return NextResponse.json({ success: false, error: 'Thiếu kho hoặc mã hàng' }, { status: 400 });
+    }
+
+    const blocked = await catalogEntryBlock([String(barcode), String(maVach || '')]);
+    if (blocked) {
+      return NextResponse.json({ success: false, error: blocked.message, stopped: true }, { status: 409 });
     }
 
     const entered = enteredQty === undefined || enteredQty === null || enteredQty === '' ? null : Number(enteredQty);

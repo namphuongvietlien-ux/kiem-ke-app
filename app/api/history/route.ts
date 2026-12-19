@@ -4,6 +4,7 @@ import { isFullAdminName } from '@/lib/adjust-auth';
 import { parseQty } from '@/lib/qty';
 import { parseSessionId, resolveSession } from '@/lib/session';
 import { actorRoleFromName, writeAudit } from '@/lib/audit';
+import { catalogCodeKey, catalogEntryBlock } from '@/lib/catalog-active';
 
 export const dynamic = 'force-dynamic';
 
@@ -143,6 +144,12 @@ export async function PUT(request: Request) {
 
     if (typeof body.maHang === 'string' && body.maHang.trim()) {
       const maHang = body.maHang.trim();
+      if (catalogCodeKey(maHang) !== catalogCodeKey(existing.ma_hang || '')) {
+        const blocked = await catalogEntryBlock([maHang]);
+        if (blocked) {
+          return NextResponse.json({ success: false, error: blocked.message, stopped: true }, { status: 409 });
+        }
+      }
       patch.ma_hang = maHang;
 
       // Tên / ĐVT / mã vạch: ưu tiên body, rồi products, rồi giữ cũ

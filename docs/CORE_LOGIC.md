@@ -49,6 +49,8 @@ Tồn ngoài DM lấy từ Google Sheet LichSu (+ map mã trong DM nếu khớp)
 
 `tracked = false` (**Ngừng theo dõi**): ẩn khỏi `scan_lookup` / `search_products` / `lookup_product`; quét mã trả `stopped: true` (không mở form ngoài DM). Nạp lại danh mục (`import_catalog`) **không** reset cờ này. Đánh dấu bằng `mark_untracked`.
 
+Cùng Supabase với app đơn hàng: mã kiểm kê khớp `public.products.slug` chỉ được quét, tìm, gõ và ghi khi `is_active` không phải `false`. App đơn lọc danh mục bằng `is_active = true` và chặn mã `is_active = false`. API `/api/search`, `/api/product`, `/api/save`, `/api/save-outside` và đổi mã trên lịch sử áp dụng cổng này (`lib/catalog-active.ts`). Mã không có dòng web khớp vẫn theo `tracked`. Không xóa `counts` / báo cáo cũ; sửa số của dòng đã ghi vẫn được.
+
 ## 3. Bất biến, KHÔNG ĐƯỢC phá vỡ
 
 1. **Đợt đã chốt là bất biến.** Trigger `sessions_guard`, `counts_guard`, `stock_guard` chặn thêm, sửa, xóa ở tầng database (lỗi `55000` → HTTP 409). Không viết code hay migration nào vô hiệu hóa các trigger này. Ngoại lệ: `import_legacy` bật cờ `kiemke.importing` (INSERT dữ liệu cũ); `correct_stock_qty` bật `kiemke.correct_stock` (UPDATE tồn 1 mã — mục 4.7).
