@@ -7,6 +7,8 @@ import {
   applySurplusSalesToReportRows,
   buildSurplusSaleCandidates,
   isSurplusForSale,
+  mergeSurplusSaleWorkspace,
+  qtyBanOnSelect,
 } from '../lib/surplus-sale';
 import type { EnrichedReportRow } from '../lib/report-enrich';
 import type { ExportReportRow } from '../lib/export-report';
@@ -83,8 +85,20 @@ assert(!isSurplusForSale(rows[3]), 'A4 khớp — không');
 
 const cands = buildSurplusSaleCandidates(rows);
 assert(cands.length === 2, `expect 2 candidates, got ${cands.length}`);
+assert(cands.every((c) => !c.selected && c.qtyBan === 0), 'mặc định chưa bán, qtyBan=0');
 assert(cands.some((c) => c.maHang === 'A1' && c.thieuTon), 'A1 thiếu tồn');
-assert(cands.some((c) => c.maHang === 'A2' && !c.thieuTon && c.qtyBan === 5), 'A2 còn tồn, qtyBan=5');
+assert(cands.some((c) => c.maHang === 'A2' && !c.thieuTon && c.chenhLech === 5), 'A2 còn tồn, dư=5');
+
+assert(qtyBanOnSelect(5, 0) === 5, 'tick → mặc định = dư');
+assert(qtyBanOnSelect(5, 2) === 2, 'giữ SL đã nhập');
+const merged = mergeSurplusSaleWorkspace(cands, {
+  lines: [
+    { maHang: 'A1', qtyBan: 5, selected: true },
+    { maHang: 'A2', qtyBan: 5, selected: false },
+  ],
+});
+assert(merged.find((c) => c.maHang === 'A1')?.qtyBan === 5 && merged.find((c) => c.maHang === 'A1')?.selected, 'A1 đã bán');
+assert(merged.find((c) => c.maHang === 'A2')?.qtyBan === 0 && !merged.find((c) => c.maHang === 'A2')?.selected, 'A2 chưa bán → 0');
 
 const adjust: AdjustRow[] = [
   {
