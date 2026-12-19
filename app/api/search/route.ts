@@ -3,6 +3,7 @@ import { db, fail } from '@/lib/supabase';
 import { parseSessionId } from '@/lib/session';
 import { enrichReplaceSearchHits } from '@/lib/search-replace-enrich';
 import type { SearchHitBase } from '@/lib/search-replace-labels';
+import { catalogCodeKey, filterPickableMaHang } from '@/lib/catalog-active';
 
 export const dynamic = 'force-dynamic';
 
@@ -18,18 +19,28 @@ export async function GET(request: Request) {
     const sessionId = parseSessionId(params.get('sessionId'));
     const enrich = store.length > 0 || params.get('enrich') === '1';
 
-    const { data, error } = await db().rpc('search_products', { p_query: q.slice(0, 80), p_limit: 20 });
+    // Lấy dư rồi lọc mã Ngừng theo dõi, để danh sách gõ vẫn đủ mã đang theo dõi.
+    const { data, error } = await db().rpc('search_products', { p_query: q.slice(0, 80), p_limit: 50 });
     if (error) throw error;
 
-    const base: SearchHitBase[] = (data || []).map(
-      (p: { ma_hang: string; ma_vach: string; ten: string; dvt: string; catalog_kind?: string }) => ({
+    const raw = (data || []) as {
+      ma_hang: string;
+      ma_vach: string;
+      ten: string;
+      dvt: string;
+      catalog_kind?: string;
+    }[];
+    const allowed = await filterPickableMaHang(raw.map((p) => p.ma_hang));
+    const base: SearchHitBase[] = raw
+      .filter((p) => allowed.has(catalogCodeKey(p.ma_hang)))
+      .slice(0, 20)
+      .map((p) => ({
         maHang: p.ma_hang,
         maVach: p.ma_vach,
         ten: p.ten,
         dvt: p.dvt,
         catalogKind: p.catalog_kind === 'out' ? 'out' : 'in',
-      })
-    );
+      }));
 
     if (!enrich || !store) {
       return NextResponse.json({ success: true, data: base });

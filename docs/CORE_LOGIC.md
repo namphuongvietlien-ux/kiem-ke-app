@@ -49,6 +49,8 @@ Tồn ngoài DM lấy từ Google Sheet LichSu (+ map mã trong DM nếu khớp)
 
 `tracked = false` (**Ngừng theo dõi**): ẩn khỏi `scan_lookup` / `search_products` / `lookup_product`; quét mã trả `stopped: true` (không mở form ngoài DM). Nạp lại danh mục (`import_catalog`) **không** reset cờ này. Đánh dấu bằng `mark_untracked`.
 
+Cột **Trạng thái** trên sheet `Danh sách hàng hóa` (khớp `Mã hàng hóa`) là cổng chọn mã. Chỉ `Đang theo dõi` được quét, tìm, gõ và ghi. `Ngừng theo dõi` bị chặn dù `tracked` còn true. Mã không có trên file đó giữ `tracked`. API `/api/search`, `/api/product`, `/api/save`, `/api/save-outside` và đổi mã trên lịch sử áp dụng cổng này (`lib/catalog-active.ts`, bản trạng thái `lib/product-list-status.json`). Không dùng `public.products.is_active` để chặn mã vắng mặt trên file. App chưa nạp file Excel này; sau deploy, nguồn bền là bản trạng thái đi kèm app. Không xóa `counts` / báo cáo cũ; sửa số của dòng đã ghi vẫn được.
+
 ## 3. Bất biến, KHÔNG ĐƯỢC phá vỡ
 
 1. **Đợt đã chốt là bất biến.** Trigger `sessions_guard`, `counts_guard`, `stock_guard` chặn thêm, sửa, xóa ở tầng database (lỗi `55000` → HTTP 409). Không viết code hay migration nào vô hiệu hóa các trigger này. Ngoại lệ: `import_legacy` bật cờ `kiemke.importing` (INSERT dữ liệu cũ); `correct_stock_qty` bật `kiemke.correct_stock` (UPDATE tồn 1 mã — mục 4.7).
@@ -81,6 +83,8 @@ Quy tắc đọc file danh mục:
 
 ### 4.2 Đếm hàng (nhân viên)
 - Quét mã vạch (`components/BarcodeScanner.tsx`, `lib/barcode-scanner.ts`) hoặc tìm theo tên/mã.
+- Camera liên tục: quét xong thì nhập số lượng. **OK** lưu rồi mở lại camera. **Bỏ qua** bỏ mã vừa quét và quét tiếp. **Hủy scan** kết thúc phiên quét và về nhập tay. Mã `Ngừng theo dõi` bị từ chối trong vòng quét này, không mở form số lượng.
+- Mã trong danh mục (`catalog_kind` không phải `out`) và `sysQty` > 0 của đợt hiện tại: vào thẳng nhập số lượng, không hỏi thêm. Mã không thấy, hàng `catalog_kind = out`, hoặc tồn đợt bằng 0 / không có dòng tồn (`scan_lookup` trả `sysQty` 0 cho cả hai): hiện **Xác nhận**, **Quét lại**, **Nhập tay**. Chưa xác nhận thì không mở form ngoài danh mục và không lưu.
 - `GET /api/product?code=` tra mã: trước hết `lookup_alt_barcode` (mã đơn vị phụ), kèm `scannedUnit {dvt, ratio}`.
 - `POST /api/save` (hàng trong danh mục) hoặc `POST /api/save-outside` (hàng ngoài danh mục, `is_outside = true`) → `add_count`.
 - Hàng ngoài danh mục: không có tồn, `sys_qty = 0`.
@@ -217,6 +221,7 @@ Cách tính:
 - Mã yếu (`code_128`, `code_39`, `itf`) phải đọc trùng 2 lần liên tiếp trong 1,5 giây mới nhận.
 - Vùng ngắm `GUIDE` (`lib/barcode-scanner.ts`) phải khớp khung vẽ trong `BarcodeScanner.tsx`.
 - Không dùng điều kiện `document.hidden` để dừng vòng quét (đã gây lỗi khi thử nghiệm).
+- Phiên camera: sau khi đọc mã, màn nhập số lượng có **OK** (lưu rồi mở lại camera), **Bỏ qua** (không lưu, quét tiếp), **Hủy scan** (về nhập tay). Mã `Ngừng theo dõi` không được nhận trong vòng này.
 
 ## 8. Kế hoạch triển khai (ĐÃ DUYỆT 03/12/2026)
 

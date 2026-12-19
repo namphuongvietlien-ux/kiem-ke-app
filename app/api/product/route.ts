@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { db, fail } from '@/lib/supabase';
+import { catalogCodeKey, catalogEntryBlock, filterPickableMaHang, stoppedCatalogMessage } from '@/lib/catalog-active';
 
 export const dynamic = 'force-dynamic';
 
@@ -76,8 +77,30 @@ export async function GET(request: Request) {
       });
     }
 
+    const blocked = await catalogEntryBlock([result.product.maHang]);
+    if (blocked) {
+      return NextResponse.json({
+        success: true,
+        found: false,
+        stopped: true,
+        message: blocked.message || stoppedCatalogMessage(result.product.maHang, result.product.name),
+        sessionId: result.sessionId ?? null,
+      });
+    }
+
     const su = result.product.scannedUnit;
-    const candidates = Array.isArray(result.candidates) ? result.candidates : [];
+    const rawCandidates = Array.isArray(result.candidates) ? result.candidates : [];
+    const allowedCandidates = await filterPickableMaHang(rawCandidates.map((c) => c.maHang));
+    const candidates = rawCandidates.filter((c) => allowedCandidates.has(catalogCodeKey(c.maHang)));
+    if (rawCandidates.length > 0 && candidates.length === 0) {
+      return NextResponse.json({
+        success: true,
+        found: false,
+        stopped: true,
+        message: stoppedCatalogMessage(result.product.maHang, result.product.name),
+        sessionId: result.sessionId ?? null,
+      });
+    }
     const altUnits = (Array.isArray(result.product.altUnits) ? result.product.altUnits : [])
       .map((u) => ({
         dvt: String(u.dvt || '').trim(),

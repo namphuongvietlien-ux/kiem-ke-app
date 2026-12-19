@@ -86,6 +86,8 @@ PIN = biến môi trường `ADMIN_PIN` (≥ 4 ký tự). Không ghi PIN vào t�
 ### Nhân viên đang đếm
 
 - Quét mã / tìm tên → nhập SL → lưu theo vị trí (vd. `Kho thuốc`, `Sảnh`).
+- Camera liên tục: quét → nhập SL → **OK** để quét mã tiếp. **Bỏ qua** không lưu mã vừa quét. **Hủy scan** về nhập tay. Mã ngừng theo dõi không được nhận.
+- Mã trong danh mục và có tồn kho đợt này: vào thẳng nhập số lượng. Không thấy mã, hàng ngoài danh mục, hoặc tồn 0: **Xác nhận**, **Quét lại**, hoặc **Nhập tay**. Chưa xác nhận thì không lưu.
 - Cảnh báo đếm trùng: chọn **Cộng thêm** hoặc **Không lưu**. Muốn **thay số** → Phuong sửa ở **Lịch sử**.
 - **Xem khu / vị trí:** mọi tài khoản đều thấy panel vị trí (không cần PIN); in/tải phiếu recheck không cần PIN.
 

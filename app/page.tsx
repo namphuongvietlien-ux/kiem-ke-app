@@ -90,11 +90,19 @@ export default function Home() {
   const [loadError, setLoadError] = useState<string>("");
 
   const [isScanningLive, setIsScanningLive] = useState<boolean>(false);
+  const [scanSession, setScanSession] = useState<boolean>(false);
+  const [pendingConfirm, setPendingConfirm] = useState<null | {
+    code: string;
+    kind: 'missing' | 'no-stock' | 'catalog-out';
+    product?: any;
+    counted?: any;
+  }>(null);
   const [barcodeCandidates, setBarcodeCandidates] = useState<any[]>([]);
   const [locationOptions, setLocationOptions] = useState<string[]>([]);
   const [isNewLocation, setIsNewLocation] = useState<boolean>(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const scanLockRef = useRef<boolean>(false);
+  const scanSessionRef = useRef<boolean>(false);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const searchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const searchSeqRef = useRef<number>(0);
@@ -426,8 +434,9 @@ export default function Home() {
   };
 
   // Lấy thông tin sản phẩm + tồn hệ thống từ database rồi sang bước nhập số lượng.
-  // Truyền maHang (chọn từ danh sách) hoặc code (kết quả quét). Trả về true nếu tìm thấy.
-  const openProduct = async (ref: { maHang?: string; code?: string }): Promise<boolean> => {
+  // Truyền maHang (chọn từ danh sách) hoặc code (kết quả quét).
+  type OpenProductResult = 'found' | 'choose' | 'confirm' | 'stopped' | 'missing' | 'error';
+  const openProduct = async (ref: { maHang?: string; code?: string }): Promise<OpenProductResult> => {
     const qs = new URLSearchParams({ store });
     if (ref.maHang) qs.set('maHang', ref.maHang);
     else if (ref.code) qs.set('code', ref.code);
@@ -436,15 +445,15 @@ export default function Home() {
       const result = await res.json();
       if (!result.success) {
         alert("❌ Lỗi tải sản phẩm: " + (result.error || "không rõ"));
-        return true; // đã báo lỗi, không chuyển sang form hàng ngoài danh mục
+        return 'error'; // đã báo lỗi, không chuyển sang form hàng ngoài danh mục
       }
       if (!result.found) {
         setBarcodeCandidates([]);
         if (result.stopped) {
           alert(result.message || "Mã ngừng theo dõi — không kiểm kê.");
-          return true; // đã xử lý: không mở form ngoài danh mục
+          return 'stopped'; // không mở form ngoài danh mục
         }
-        return false;
+        return 'missing';
       }
 
       // Nhiều mã hàng cùng mã vạch + tên khác nhau → cho user chọn, không đẩy ra ngoài DM
@@ -464,11 +473,29 @@ export default function Home() {
           setSearchResults([]);
           setSelectedProduct(null);
           setStep(2);
-          return true;
+          return 'choose';
         }
       }
 
       setBarcodeCandidates([]);
+      const stockQty = Number(result.product.sysQty);
+      const stocked = Number.isFinite(stockQty) && stockQty > 0;
+      const inCatalog = result.product.catalogKind !== 'out';
+      // Trong danh mục và có tồn đợt: vào thẳng nhập số lượng. Còn lại phải xác nhận.
+      if (!inCatalog || !stocked) {
+        setSelectedProduct(null);
+        setSearchQuery("");
+        setSearchResults([]);
+        setPendingConfirm({
+          code: String(result.product.maHang || result.product.barcode || ''),
+          kind: inCatalog ? 'no-stock' : 'catalog-out',
+          product: result.product,
+          counted: result.counted || null,
+        });
+        setStep(2);
+        return 'confirm';
+      }
+      setPendingConfirm(null);
       setSelectedProduct(result.product);
       setSearchQuery("");
       setSearchResults([]);
@@ -496,16 +523,29 @@ export default function Home() {
         checkCounted(result.product.maHang);
       }
       setStep(3);
-      return true;
+      return 'found';
     } catch (err) {
       console.error("Lỗi tải sản phẩm:", err);
       alert("❌ Lỗi mạng, không thể tải sản phẩm!");
-      return true;
+      return 'error';
     }
   };
 
   const selectProduct = (item: { maHang: string }) => {
-    openProduct({ maHang: item.maHang });
+    openProduct({ maHang: item.maHang }).then((result) => {
+      if ((result === 'stopped' || result === 'error') && scanSessionRef.current) {
+        resumeCameraScan();
+      }
+    });
+  };
+
+  const askMissingCode = (code: string) => {
+    const c = String(code || '').trim();
+    if (!c) return;
+    setSelectedProduct(null);
+    setBarcodeCandidates([]);
+    setPendingConfirm({ code: c, kind: 'missing' });
+    setStep(2);
   };
 
   // AudioContext phải được tạo/resume ngay trong thao tác chạm của người dùng (iOS chặn nếu không), nên mở khóa khi bấm nút quét.
@@ -534,7 +574,38 @@ export default function Home() {
     } catch (e) {}
   };
 
-  const stopScanner = () => setIsScanningLive(false);
+  const beginScanSession = () => {
+    scanSessionRef.current = true;
+    setScanSession(true);
+  };
+
+  const resumeCameraScan = () => {
+    setSelectedProduct(null);
+    setPendingConfirm(null);
+    setBarcodeCandidates([]);
+    setCountQty("");
+    setStep(2);
+    scanLockRef.current = false;
+    setIsScanningLive(true);
+  };
+
+  // Hủy scan: kết thúc phiên camera, về nhập tay. Không lưu mã đang mở.
+  const stopScanSession = () => {
+    scanSessionRef.current = false;
+    setScanSession(false);
+    setIsScanningLive(false);
+    setSelectedProduct(null);
+    setPendingConfirm(null);
+    setBarcodeCandidates([]);
+    setCountQty("");
+    setStep(2);
+    setTimeout(() => searchInputRef.current?.focus(), 0);
+  };
+
+  const stopScanner = () => {
+    if (scanSessionRef.current) stopScanSession();
+    else setIsScanningLive(false);
+  };
 
   const toggleLiveCamera = () => {
     if (isScanningLive) {
@@ -543,6 +614,7 @@ export default function Home() {
     }
     unlockAudio();
     scanLockRef.current = false;
+    beginScanSession();
     setIsScanningLive(true);
   };
 
@@ -550,25 +622,106 @@ export default function Home() {
   const handleScanDetected = (code: string) => {
     if (scanLockRef.current) return;
     scanLockRef.current = true;
+    beginScanSession();
 
     if (navigator.vibrate) navigator.vibrate(120);
     playBeep();
     setIsScanningLive(false);
 
-    // Tra mã trong database; không thấy → cùng màn nhập SL (ngoài DM)
-    openProduct({ code }).then((found) => {
-      if (found) return;
-      openOutsideDraft(code);
+    // Tra mã trong database. Không thấy, hoặc không phải hàng trong DM có tồn: hỏi xác nhận.
+    // Mã ngừng theo dõi: báo rồi mở lại camera, không nhận mã đó.
+    openProduct({ code }).then((result) => {
+      if (result === 'missing') {
+        askMissingCode(code);
+        return;
+      }
+      if ((result === 'stopped' || result === 'error') && scanSessionRef.current) {
+        resumeCameraScan();
+      }
     });
   };
 
   const handleScanManual = () => {
-    setIsScanningLive(false);
+    stopScanSession();
+  };
+
+  const acceptPendingConfirm = () => {
+    const pending = pendingConfirm;
+    if (!pending) return;
+    setPendingConfirm(null);
+    if (pending.kind === 'missing') {
+      openOutsideDraft(pending.code);
+      return;
+    }
+    const product = pending.product;
+    if (!product) return;
+    setSelectedProduct(product);
+    setSearchQuery("");
+    setSearchResults([]);
+    setCountQty("");
+    const su = product.scannedUnit;
+    const alts = Array.isArray(product.altUnits) ? product.altUnits : [];
+    if (su?.ratio && su.dvt && su.dvt !== product.unit) {
+      setQtyUnitMode(String(su.dvt));
+      setQtyUnitRatio(Number(su.ratio));
+    } else if (alts.length === 1 && alts[0].ratio && alts[0].dvt) {
+      setQtyUnitMode('base');
+      setQtyUnitRatio(null);
+    } else {
+      setQtyUnitMode('base');
+      setQtyUnitRatio(null);
+    }
+    if (pending.counted) {
+      setAlreadyCounted(Number(pending.counted.totalCounted || 0));
+      setCountedBy(pending.counted.countedBy || "");
+      setCountRows(Number(pending.counted.countRows || 0));
+      setLoadingCounted(false);
+    } else {
+      checkCounted(product.maHang);
+    }
+    setStep(3);
+  };
+
+  const rescanPendingCode = () => {
+    setPendingConfirm(null);
+    unlockAudio();
+    beginScanSession();
+    scanLockRef.current = false;
+    setIsScanningLive(true);
+  };
+
+  const typePendingCodeByHand = () => {
+    const code = pendingConfirm?.code || '';
+    setPendingConfirm(null);
+    if (scanSessionRef.current) {
+      scanSessionRef.current = false;
+      setScanSession(false);
+      setIsScanningLive(false);
+    }
+    setSearchQuery(code);
+    setSearchResults([]);
     setStep(2);
+    if (code.trim().length >= 2) {
+      setIsSearching(true);
+      const seq = ++searchSeqRef.current;
+      fetch(`/api/search?q=${encodeURIComponent(code.trim())}`)
+        .then((res) => res.json())
+        .then((result) => {
+          if (seq !== searchSeqRef.current) return;
+          if (result.success) setSearchResults(result.data || []);
+          else setLoadError(result.error || "Không tìm kiếm được.");
+        })
+        .catch(() => {
+          if (seq === searchSeqRef.current) setLoadError("Không kết nối được máy chủ.");
+        })
+        .finally(() => {
+          if (seq === searchSeqRef.current) setIsSearching(false);
+        });
+    }
     setTimeout(() => searchInputRef.current?.focus(), 0);
   };
 
-  /** Quét/tìm không khớp → cùng màn nhập SL (ngoài DM), không tách bước 4. */
+  /** Chỉ gọi sau khi người dùng xác nhận mã không thấy hoặc hàng ngoài danh mục. */
   const openOutsideDraft = (code: string) => {
     const c = String(code || '').trim();
     if (!c) return;
@@ -581,6 +734,7 @@ export default function Home() {
       sysQty: 0,
       catalogKind: 'out',
       isOutside: true,
+      outsideConfirmed: true,
       scannedUnit: null,
       altUnits: [],
     });
@@ -597,6 +751,7 @@ export default function Home() {
     if (isViewer) return alert('Tài khoản admin chỉ được xem, không ghi số kiểm kê.');
     if (!selectedProduct) return;
     if (selectedProduct.isOutside) {
+      if (!selectedProduct.outsideConfirmed) return alert('Mã ngoài danh mục cần xác nhận, quét lại hoặc nhập tay trước khi lưu.');
       if (!String(selectedProduct.name || '').trim()) return alert('Vui lòng nhập tên sản phẩm!');
       if (!String(selectedProduct.unit || '').trim()) return alert('Vui lòng nhập đơn vị tính!');
     }
@@ -737,7 +892,8 @@ export default function Home() {
             : 'Đã lưu';
         setLastSaved(`${prefix}: ${name} - SL: ${unitLabel}${locationTrimmed ? ` (Vị trí: ${locationTrimmed})` : ''}`);
         setRecentSavedList((prev) => [{ name, qty: baseQty, unit, time: new Date().toLocaleTimeString() }, ...prev.slice(0, 9)]);
-        setStep(2);
+        if (scanSessionRef.current) resumeCameraScan();
+        else setStep(2);
         if (!inRecount) loadProgress(store);
       } else {
         alert('❌ Lỗi từ server: ' + (result.error || 'không rõ'));
@@ -1269,10 +1425,37 @@ export default function Home() {
                       type="button"
                       className="btn btn-outline-warning btn-sm fw-bold"
                       disabled={!sessionCurrent}
-                      onClick={() => openOutsideDraft(searchQuery.trim())}
+                      onClick={() => askMissingCode(searchQuery.trim())}
                     >
                       Nhập ngoài danh mục với mã này
                     </button>
+                  </div>
+                )}
+
+                {pendingConfirm && (
+                  <div className="alert alert-warning border-warning mb-3">
+                    <div className="fw-bold mb-2">
+                      {pendingConfirm.kind === 'missing'
+                        ? `Không thấy mã ${pendingConfirm.code} trong danh mục.`
+                        : pendingConfirm.kind === 'catalog-out'
+                          ? `Mã ${pendingConfirm.code} là hàng ngoài danh mục.`
+                          : `Mã ${pendingConfirm.code} có trong danh mục nhưng tồn kho đợt này là 0 hoặc không có dòng tồn.`}
+                    </div>
+                    <div className="small mb-2">
+                      Xác nhận để nhập tiếp, hoặc quét lại, hoặc nhập tay. Chưa lưu mã này.
+                    </div>
+                    <div className="d-flex flex-wrap gap-2">
+                      <button type="button" className="btn btn-warning fw-bold" onClick={acceptPendingConfirm}>Xác nhận</button>
+                      <button type="button" className="btn btn-outline-primary fw-bold" onClick={rescanPendingCode}>Quét lại</button>
+                      <button type="button" className="btn btn-outline-secondary fw-bold" onClick={typePendingCodeByHand}>Nhập tay</button>
+                    </div>
+                  </div>
+                )}
+
+                {scanSession && barcodeCandidates.length > 0 && (
+                  <div className="d-flex gap-2 mb-2">
+                    <button type="button" className="btn btn-outline-secondary fw-bold" onClick={stopScanSession}>Hủy scan</button>
+                    <button type="button" className="btn btn-outline-primary fw-bold" onClick={resumeCameraScan}>Bỏ qua</button>
                   </div>
                 )}
 
@@ -1337,6 +1520,9 @@ export default function Home() {
                   >
                     {isScanningLive ? "Tắt camera" : "📷 Quét mã vạch"}
                   </button>
+                  <div className="small text-muted text-center">
+                    Camera: quét → nhập SL → OK để quét tiếp. Bỏ qua để không lưu mã vừa quét. Hủy scan để nhập tay.
+                  </div>
                 </div>
               </div>
             </div>
@@ -1793,16 +1979,35 @@ export default function Home() {
 
                 {renderLocationField(handleSave)}
                 
-                <div className="d-flex gap-2 gap-md-3">
-                  <button className="btn btn-outline-secondary btn-lg flex-grow-1 fw-bold" onClick={() => setStep(2)} disabled={isSaving}>Hủy</button>
-                  <button
-                    className={`btn btn-lg flex-grow-1 fw-bold shadow-sm ${selectedProduct.isOutside ? 'btn-warning text-dark' : 'btn-success'}`}
-                    onClick={handleSave}
-                    disabled={isSaving || isViewer}
-                  >
-                    {isSaving ? '⏳ ĐANG LƯU...' : selectedProduct.isOutside ? '💾 Lưu ngoài DM' : '💾 Lưu (Enter)'}
-                  </button>
-                </div>
+                {scanSession ? (
+                  <div className="d-flex flex-column gap-2">
+                    <div className="small text-muted">
+                      Quét xong thì nhập SL rồi OK để quét mã tiếp. Bỏ qua thì không lưu mã này. Hủy scan để quay lại nhập tay.
+                    </div>
+                    <div className="d-flex gap-2 gap-md-3">
+                      <button className="btn btn-outline-secondary btn-lg flex-grow-1 fw-bold" onClick={stopScanSession} disabled={isSaving}>Hủy scan</button>
+                      <button className="btn btn-outline-primary btn-lg flex-grow-1 fw-bold" onClick={resumeCameraScan} disabled={isSaving}>Bỏ qua</button>
+                      <button
+                        className={`btn btn-lg flex-grow-1 fw-bold shadow-sm ${selectedProduct.isOutside ? 'btn-warning text-dark' : 'btn-success'}`}
+                        onClick={handleSave}
+                        disabled={isSaving || isViewer}
+                      >
+                        {isSaving ? '⏳ ĐANG LƯU...' : 'OK'}
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="d-flex gap-2 gap-md-3">
+                    <button className="btn btn-outline-secondary btn-lg flex-grow-1 fw-bold" onClick={() => setStep(2)} disabled={isSaving}>Hủy</button>
+                    <button
+                      className={`btn btn-lg flex-grow-1 fw-bold shadow-sm ${selectedProduct.isOutside ? 'btn-warning text-dark' : 'btn-success'}`}
+                      onClick={handleSave}
+                      disabled={isSaving || isViewer}
+                    >
+                      {isSaving ? '⏳ ĐANG LƯU...' : selectedProduct.isOutside ? '💾 Lưu ngoài DM' : '💾 Lưu (Enter)'}
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
           </div>
