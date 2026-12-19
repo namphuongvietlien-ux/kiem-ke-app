@@ -26,6 +26,8 @@ import {
 import { money, qty } from '@/lib/analysis-stats';
 import { downloadWorkbook } from '@/lib/browser-export';
 import { listBienBanLocations } from '@/lib/bien-ban';
+import { bienBanRowStatusLabel, filterBienBanDetails } from '@/lib/bien-ban-filter';
+import { keepOrDefaultSessionId, sessionOptionLabel, sessionOptionsFromApi } from '@/lib/session-options';
 import { classifyProductKind, type ProductKindBucket } from '@/lib/product-kind';
 import nhomMapDefault from '@/data/nhom-map.json';
 
@@ -98,11 +100,9 @@ export default function BienBanPage() {
         const res = await fetch(`/api/session?store=${encodeURIComponent(store)}`);
         const json = await res.json();
         if (cancelled || !json.success) return;
-        const list: SessionOpt[] = [];
-        if (json.current) list.push({ id: json.current.id, name: json.current.name, status: 'open' });
-        for (const s of json.past || []) list.push({ id: s.id, name: s.name, status: 'closed' });
+        const list = sessionOptionsFromApi(json);
         setSessions(list);
-        setSessionId((prev) => (prev && list.some((x) => x.id === prev) ? prev : list[0]?.id ?? null));
+        setSessionId((prev) => keepOrDefaultSessionId(list, prev));
       } catch {
         /* ignore */
       }
@@ -148,22 +148,19 @@ export default function BienBanPage() {
 
   const khopKho = useMemo(() => khopKhoFromBienBanDetails(detailsAll), [detailsAll]);
 
-  const detailsView = useMemo(() => {
-    const q = filterQ.trim().toLowerCase();
-    return detailsAll.filter((r) => {
-      if (onlyLech) {
-        if (r.tonThucTe == null) return false;
-        if (Math.abs(r.tonThucTe - r.tonHeThong) <= 0.001) return false;
-      }
-      if (!q) return true;
-      return (
-        r.maHang.toLowerCase().includes(q) ||
-        r.tenHang.toLowerCase().includes(q) ||
-        r.note.nhomNguyenNhan.toLowerCase().includes(q) ||
-        r.note.giaiTrinhCh.toLowerCase().includes(q)
-      );
-    });
-  }, [detailsAll, onlyLech, filterQ]);
+  const detailsView = useMemo(
+    () => filterBienBanDetails(detailsAll, { onlyLech, query: filterQ }),
+    [detailsAll, onlyLech, filterQ]
+  );
+
+  useEffect(() => {
+    setRaw([]);
+    setCounts([]);
+    setSummary(null);
+    setSession(null);
+    setNotes({});
+    setFilterQ('');
+  }, [sessionId]);
 
   const applyDefaults = useCallback(
     (nextScope: string, nextCounts: ExportCountRow[], nextSession: ExportSessionInfo | null) => {
@@ -476,7 +473,7 @@ export default function BienBanPage() {
             </select>
           </div>
           <div className="col-md-3">
-            <label className="form-label fw-bold small mb-1">Đợt kiểm kê</label>
+            <label className="form-label fw-bold small mb-1">Kỳ kiểm kê</label>
             <select
               className="form-select"
               value={sessionId ?? ''}
@@ -486,7 +483,7 @@ export default function BienBanPage() {
               {!sessions.length && <option value="">Chưa có đợt</option>}
               {sessions.map((s) => (
                 <option key={s.id} value={s.id}>
-                  {s.status === 'open' ? '🟢' : '🔒'} {s.name}
+                  {sessionOptionLabel(s)}
                 </option>
               ))}
             </select>
@@ -686,12 +683,16 @@ export default function BienBanPage() {
                 <input
                   className="form-control form-control-sm"
                   style={{ width: 220 }}
-                  placeholder="Lọc mã / tên / giải trình"
+                  placeholder="Tìm mã / tên / giải trình (kể cả khớp kho)"
                   value={filterQ}
                   onChange={(e) => setFilterQ(e.target.value)}
                 />
                 <span className="small text-muted">
                   Hiện {detailsView.length} / {detailsAll.length} (xuất đủ {detailsAll.length} dòng)
+                </span>
+                <span className="small text-muted">
+                  Tìm luôn thấy mã khớp kho để sửa giải trình
+                  {isFullAdminName(userName) ? ' hoặc số kiểm' : ''}.
                 </span>
               </div>
             </div>
@@ -706,6 +707,7 @@ export default function BienBanPage() {
                     <th>HT (B)</th>
                     <th>TT (A)</th>
                     <th>CL</th>
+                    <th>TT</th>
                     <th>Nhóm nguyên nhân</th>
                     <th>Giải trình CH</th>
                     <th>Phương án</th>
@@ -728,6 +730,19 @@ export default function BienBanPage() {
                           {r.chuaKiem ? <span className="badge bg-secondary ms-1">chưa kiểm</span> : null}
                         </td>
                         <td className="text-end">{cl == null ? '—' : cl}</td>
+                        <td className="text-nowrap">
+                          {bienBanRowStatusLabel(r)}
+                          {isFullAdminName(userName) && sessionId ? (
+                            <div>
+                              <a
+                                className="small"
+                                href={`/sua-kiem-lai?store=${encodeURIComponent(store)}&sessionId=${sessionId}&ma=${encodeURIComponent(r.maHang)}`}
+                              >
+                                Sửa số
+                              </a>
+                            </div>
+                          ) : null}
+                        </td>
                         <td style={{ minWidth: 160 }}>
                           <select
                             className="form-select form-select-sm"
@@ -787,7 +802,7 @@ export default function BienBanPage() {
                   })}
                   {!detailsView.length && (
                     <tr>
-                      <td colSpan={12} className="text-center text-muted">
+                      <td colSpan={14} className="text-center text-muted">
                         Không có dòng phù hợp bộ lọc
                       </td>
                     </tr>

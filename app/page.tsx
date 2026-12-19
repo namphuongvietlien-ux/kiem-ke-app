@@ -18,6 +18,12 @@ import {
 } from '@/lib/nxtk-import';
 import { canViewAllName, isFullAdminName, isKetoanName, isViewerName } from '@/lib/adjust-auth';
 import ReplaceSkuHitList from '@/components/ReplaceSkuHitList';
+import {
+  keepOrDefaultSessionId,
+  sessionOptionLabel,
+  sessionOptionsFromApi,
+  type SessionOpt,
+} from '@/lib/session-options';
 
 // Giá trị `store` trong app luôn là TÊN GỐC (khóa trong DB/Sheets); chỉ khi hiển thị mới đổi sang tên ngắn.
 const STORES: string[] = STORE_LIST.map((s) => s.name);
@@ -102,6 +108,7 @@ export default function Home() {
   const [sessionBusy, setSessionBusy] = useState<boolean>(false);
   const [importMode, setImportMode] = useState<ImportMode | null>(null);
   const [viewSessionId, setViewSessionId] = useState<number | null>(null);
+  const [reportSessionId, setReportSessionId] = useState<number | null>(null);
 
   /** Chế độ kiểm lại khu: lưu vào recount_counts, không đụng counts lần 1. */
   const [recountActive, setRecountActive] = useState<{ location: string; locationLabel: string } | null>(null);
@@ -195,6 +202,8 @@ export default function Home() {
       if (result.success) {
         setSessionCurrent(result.current);
         setSessionPast(result.past || []);
+        const list = sessionOptionsFromApi(result);
+        setReportSessionId((prev) => keepOrDefaultSessionId(list, prev));
       } else {
         setLoadError(result.error || "Không tải được đợt kiểm kê.");
       }
@@ -1011,6 +1020,12 @@ export default function Home() {
   // Đợt đã chốt chỉ để xem (database cũng chặn ghi); chỉ đợt đang mở mới sửa/xóa được
   const viewingClosed = viewSessionId !== null && sessionPast.some((s: any) => s.id === viewSessionId);
   const canEditHistory = isAdmin && !viewingClosed;
+  const reportSessions: SessionOpt[] = sessionOptionsFromApi({
+    current: sessionCurrent,
+    past: sessionPast,
+  });
+  const reportSessionIsOpen = Boolean(sessionCurrent && reportSessionId === sessionCurrent.id);
+  const exportSessionId = reportSessionId || viewSessionId || sessionCurrent?.id || sessionPast[0]?.id || null;
 
   const displayedHistory = historyList.filter((item) => {
     if (historyCatalogScope === 'in' && item.ngoaiDanhMuc) return false;
@@ -1083,9 +1098,7 @@ export default function Home() {
                 className="btn btn-outline-primary fw-bold"
                 disabled={isExporting || !store}
                 onClick={() => {
-                  if (viewSessionId) handleExportReport(viewSessionId);
-                  else if (sessionCurrent) handleExportReport(null);
-                  else if (sessionPast[0]) handleExportReport(sessionPast[0].id);
+                  if (exportSessionId) handleExportReport(exportSessionId);
                   else alert('Chưa có đợt kiểm kê để xuất báo cáo.');
                 }}
               >
@@ -1100,9 +1113,7 @@ export default function Home() {
               className="btn btn-outline-dark fw-bold"
               disabled={isExporting || !store}
               onClick={() => {
-                if (viewSessionId) handleExportBienBan(viewSessionId);
-                else if (sessionCurrent) handleExportBienBan(null);
-                else if (sessionPast[0]) handleExportBienBan(sessionPast[0].id);
+                if (exportSessionId) handleExportBienBan(exportSessionId);
                 else alert('Chưa có đợt kiểm kê để xuất biên bản.');
               }}
             >
@@ -1168,6 +1179,8 @@ export default function Home() {
                       setStep(2); 
                       setSessionCurrent(null);
                       setSessionPast([]);
+                      setReportSessionId(null);
+                      setViewSessionId(null);
                       setProgress(null);
                       setLastSaved("");
                       setRecentSavedList([]);
@@ -1195,7 +1208,14 @@ export default function Home() {
                 <div className="d-flex justify-content-between align-items-center mb-3 gap-2 flex-wrap">
                   <h5 className="text-primary fw-bold m-0">🔍 Quét / tìm hàng</h5>
                   <div className="d-flex gap-2">
-                    <button className="btn btn-sm btn-outline-info fw-bold" onClick={() => { setViewSessionId(null); setStep(5); fetchHistory(null); setHistorySearchTerm(""); setHistoryUserFilter(""); }}>Lịch sử</button>
+                    <button className="btn btn-sm btn-outline-info fw-bold" onClick={() => {
+                      const sid = sessionCurrent ? null : exportSessionId;
+                      setViewSessionId(sid);
+                      setStep(5);
+                      fetchHistory(sid);
+                      setHistorySearchTerm("");
+                      setHistoryUserFilter("");
+                    }}>Lịch sử</button>
                     <button className="btn btn-sm btn-outline-secondary" onClick={() => setStep(1)}>Đổi kho</button>
                   </div>
                 </div>
@@ -1425,26 +1445,20 @@ export default function Home() {
                 )}
               </div>
 
-              {(sessionCurrent || viewSessionId || sessionPast[0]) && (
+              {(sessionCurrent || viewSessionId || sessionPast[0] || reportSessionId) && (
                 <ZonePanel
                   store={store}
                   storeLabel={displayStoreName(store)}
-                  sessionId={
-                    sessionCurrent && (!viewSessionId || viewSessionId === sessionCurrent.id)
-                      ? sessionCurrent.id
-                      : viewSessionId || sessionPast[0]?.id || null
-                  }
+                  sessionId={exportSessionId}
+                  sessions={reportSessions}
+                  onSessionChange={(id) => {
+                    setReportSessionId(id);
+                    if (id && sessionCurrent && id === sessionCurrent.id) setViewSessionId(null);
+                    else if (id) setViewSessionId(id);
+                  }}
                   canExportSlip
-                  canEdit={Boolean(
-                    isAdmin &&
-                      sessionCurrent &&
-                      (!viewSessionId || viewSessionId === sessionCurrent.id)
-                  )}
-                  canRecount={Boolean(
-                    !isViewer &&
-                      sessionCurrent &&
-                      (!viewSessionId || viewSessionId === sessionCurrent.id)
-                  )}
+                  canEdit={Boolean(isAdmin && reportSessionIsOpen)}
+                  canRecount={Boolean(!isViewer && reportSessionIsOpen)}
                   userName={userName}
                   suggestedLocations={locationOptions}
                   activeRecountLocation={recountActive?.location ?? null}
@@ -1460,6 +1474,28 @@ export default function Home() {
 
               <div className="card p-3 p-md-4 shadow border-0 rounded-4 bg-white mb-3 mb-md-4">
                 <h5 className="text-success fw-bold mb-3">📊 Tiến độ đợt đang kiểm</h5>
+                {(canViewAll || isKetoan) && reportSessions.length > 0 && (
+                  <div className="mb-3">
+                    <label className="form-label fw-bold small mb-1">Kỳ kiểm kê cho báo cáo / biên bản</label>
+                    <select
+                      className="form-select"
+                      value={exportSessionId ?? ''}
+                      onChange={(e) => {
+                        const id = e.target.value ? Number(e.target.value) : null;
+                        setReportSessionId(id);
+                        if (id && sessionCurrent && id === sessionCurrent.id) setViewSessionId(null);
+                        else if (id && sessionPast.some((s: { id: number }) => s.id === id)) setViewSessionId(id);
+                      }}
+                    >
+                      {reportSessions.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {sessionOptionLabel(s)}
+                        </option>
+                      ))}
+                    </select>
+                    <div className="form-text">Chọn kỳ đang mở hoặc kỳ đã chốt — mọi báo cáo / biên bản dùng kỳ này.</div>
+                  </div>
+                )}
                 {loadingProgress ? (
                   <div className="text-center text-muted py-3">⏳ Đang tải dữ liệu tiến độ...</div>
                 ) : progress ? (
@@ -1500,7 +1536,7 @@ export default function Home() {
                             </div>
                             <button
                               className="btn btn-outline-primary w-100 fw-bold py-2 mb-2"
-                              onClick={() => handleExportReport(null)}
+                              onClick={() => handleExportReport(exportSessionId)}
                               disabled={isExporting}
                             >
                               {isExporting ? '⏳ ĐANG XUẤT FILE EXCEL...' : '📥 TẢI BÁO CÁO CHÊNH LỆCH (EXCEL)'}
@@ -1512,7 +1548,7 @@ export default function Home() {
                         </a>
                         <button
                           className="btn btn-outline-dark w-100 fw-bold py-2 mb-2"
-                          onClick={() => handleExportBienBan(null)}
+                          onClick={() => handleExportBienBan(exportSessionId)}
                           disabled={isExporting}
                         >
                           {isExporting ? '⏳ ĐANG XUẤT BIÊN BẢN...' : '📄 BIÊN BẢN CẢ CHI NHÁNH (EXCEL CŨ)'}
@@ -1541,7 +1577,44 @@ export default function Home() {
                     )}
                   </>
                 ) : (
-                  <div className="text-center text-muted small">{sessionCurrent ? "Chưa có dữ liệu tiến độ." : "Chưa có đợt kiểm kê đang mở."}</div>
+                  <>
+                    <div className="text-center text-muted small mb-3">
+                      {sessionCurrent ? 'Chưa có dữ liệu tiến độ.' : 'Chưa có đợt kiểm kê đang mở.'}
+                    </div>
+                    {(canViewAll || isKetoan) && exportSessionId && (
+                      <>
+                        {canViewAll && (
+                          <button
+                            className="btn btn-outline-primary w-100 fw-bold py-2 mb-2"
+                            onClick={() => handleExportReport(exportSessionId)}
+                            disabled={isExporting}
+                          >
+                            {isExporting ? '⏳ ĐANG XUẤT FILE EXCEL...' : '📥 TẢI BÁO CÁO CHÊNH LỆCH (EXCEL)'}
+                          </button>
+                        )}
+                        <a className="btn btn-dark w-100 fw-bold py-2 mb-2" href="/bien-ban">
+                          📋 BIÊN BẢN MẪU K9 (GIẢI TRÌNH + XUẤT Excel/PDF)
+                        </a>
+                        <button
+                          className="btn btn-outline-dark w-100 fw-bold py-2 mb-2"
+                          onClick={() => handleExportBienBan(exportSessionId)}
+                          disabled={isExporting}
+                        >
+                          {isExporting ? '⏳ ĐANG XUẤT BIÊN BẢN...' : '📄 BIÊN BẢN CẢ CHI NHÁNH (EXCEL CŨ)'}
+                        </button>
+                        {canViewAll && (
+                          <>
+                            <a className="btn btn-outline-info w-100 fw-bold py-2 mb-2" href="/phan-tich">
+                              📊 Phân tích báo cáo kiểm kê
+                            </a>
+                            <a className="btn btn-outline-warning w-100 fw-bold py-2 mb-2 text-dark" href="/can-tru">
+                              ⚖️ Cấn trừ / nghi bán nhầm mã
+                            </a>
+                          </>
+                        )}
+                      </>
+                    )}
+                  </>
                 )}
               </div>
 
