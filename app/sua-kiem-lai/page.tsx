@@ -17,18 +17,23 @@ type RecountZone = {
   inSample?: boolean;
 };
 
-type CompareRow = {
+type SkuRow = {
   maHang: string;
   tenHang: string;
   dvt: string;
   isOutside: boolean;
+  daKiem?: boolean;
   originalQty: number;
+  bookQty?: number;
   recountQty: number;
   pctDiff: number;
   mismatched: boolean;
   actualStockQty: number | null;
   hasAdminOverride: boolean;
+  trangThai?: string;
 };
+
+type ScopeMode = 'session' | 'zone';
 
 const fmt = (n: number | null | undefined) =>
   n == null || !Number.isFinite(n) ? '—' : Number(n).toLocaleString('vi-VN', { maximumFractionDigits: 3 });
@@ -39,10 +44,12 @@ export default function SuaKiemLaiPage() {
   const [sessions, setSessions] = useState<SessionOpt[]>([]);
   const [sessionId, setSessionId] = useState<number | null>(null);
   const [pin, setPin] = useState('');
+  const [scope, setScope] = useState<ScopeMode>('session');
   const [zones, setZones] = useState<RecountZone[]>([]);
   const [location, setLocation] = useState('');
-  const [compare, setCompare] = useState<CompareRow[]>([]);
+  const [rows, setRows] = useState<SkuRow[]>([]);
   const [filter, setFilter] = useState('');
+  const [onlyOverride, setOnlyOverride] = useState(false);
   const [editMa, setEditMa] = useState<string | null>(null);
   const [editRecount, setEditRecount] = useState('');
   const [editStock, setEditStock] = useState('');
@@ -121,58 +128,79 @@ export default function SuaKiemLaiPage() {
     void loadZones();
   }, [loadZones]);
 
-  const loadCompare = useCallback(async () => {
+  const mapRow = (r: Record<string, unknown>): SkuRow => ({
+    maHang: String(r.maHang || ''),
+    tenHang: String(r.tenHang || ''),
+    dvt: String(r.dvt || '-'),
+    isOutside: Boolean(r.isOutside),
+    daKiem: r.daKiem == null ? true : Boolean(r.daKiem),
+    originalQty: Number(r.originalQty) || 0,
+    bookQty: r.bookQty == null ? undefined : Number(r.bookQty) || 0,
+    recountQty: Number(r.recountQty) || 0,
+    pctDiff: Number(r.pctDiff) || 0,
+    mismatched: Boolean(r.mismatched),
+    actualStockQty:
+      r.actualStockQty == null || r.actualStockQty === '' ? null : Number(r.actualStockQty),
+    hasAdminOverride: Boolean(r.hasAdminOverride),
+    trangThai: r.trangThai == null ? undefined : String(r.trangThai),
+  });
+
+  const loadSkus = useCallback(async () => {
     if (!store || !sessionId) {
-      setCompare([]);
+      setRows([]);
       return;
     }
     setBusy(true);
     setErr('');
     try {
-      const qs = new URLSearchParams({
-        store,
-        sessionId: String(sessionId),
-        location,
-      });
+      const qs = new URLSearchParams({ store, sessionId: String(sessionId) });
+      if (scope === 'session') {
+        qs.set('scope', 'session');
+      } else {
+        qs.set('location', location);
+      }
       const res = await fetch(`/api/recount?${qs}`);
       const json = await res.json();
       if (!json.success) {
-        setErr(json.error || 'Không tải so sánh');
-        setCompare([]);
+        setErr(json.error || 'Không tải danh sách mã');
+        setRows([]);
         return;
       }
-      const rows = (Array.isArray(json.compare) ? json.compare : []).map((r: Record<string, unknown>) => ({
-        maHang: String(r.maHang || ''),
-        tenHang: String(r.tenHang || ''),
-        dvt: String(r.dvt || '-'),
-        isOutside: Boolean(r.isOutside),
-        originalQty: Number(r.originalQty) || 0,
-        recountQty: Number(r.recountQty) || 0,
-        pctDiff: Number(r.pctDiff) || 0,
-        mismatched: Boolean(r.mismatched),
-        actualStockQty:
-          r.actualStockQty == null || r.actualStockQty === ''
-            ? null
-            : Number(r.actualStockQty),
-        hasAdminOverride: Boolean(r.hasAdminOverride),
-      })) as CompareRow[];
-      setCompare(rows);
-      setMsg(`Đã tải ${rows.length} mã — khu «${location.trim() || '(Không có vị trí)'}».`);
+      const raw =
+        scope === 'session'
+          ? Array.isArray(json.sessionSkus)
+            ? json.sessionSkus
+            : []
+          : Array.isArray(json.compare)
+            ? json.compare
+            : [];
+      const mapped = raw.map((r: Record<string, unknown>) => mapRow(r));
+      setRows(mapped);
+      setMsg(
+        scope === 'session'
+          ? `Đã tải ${mapped.length} mã toàn đợt (mọi SKU trong báo cáo).`
+          : `Đã tải ${mapped.length} mã — khu «${location.trim() || '(Không có vị trí)'}».`
+      );
     } catch {
-      setErr('Lỗi mạng khi tải so sánh');
+      setErr('Lỗi mạng khi tải danh sách');
     }
     setBusy(false);
-  }, [store, sessionId, location]);
+  }, [store, sessionId, scope, location]);
 
   const filtered = useMemo(() => {
+    let list = rows;
+    if (onlyOverride) list = list.filter((r) => r.hasAdminOverride);
     const t = filter.trim().toLowerCase();
-    if (!t) return compare;
-    return compare.filter(
-      (r) => r.maHang.toLowerCase().includes(t) || r.tenHang.toLowerCase().includes(t)
+    if (!t) return list;
+    return list.filter(
+      (r) =>
+        r.maHang.toLowerCase().includes(t) ||
+        r.tenHang.toLowerCase().includes(t) ||
+        (r.trangThai || '').toLowerCase().includes(t)
     );
-  }, [compare, filter]);
+  }, [rows, filter, onlyOverride]);
 
-  const startEdit = (r: CompareRow) => {
+  const startEdit = (r: SkuRow) => {
     setEditMa(r.maHang);
     setEditRecount(String(r.recountQty));
     setEditStock(r.actualStockQty == null ? '' : String(r.actualStockQty));
@@ -204,7 +232,7 @@ export default function SuaKiemLaiPage() {
     const actualStockQty =
       editStock.trim() === '' ? null : Number(String(editStock).replace(',', '.'));
     if (recountQty != null && (!Number.isFinite(recountQty) || recountQty < 0)) {
-      setErr('SL kiểm lại không hợp lệ.');
+      setErr('SL thực tế không hợp lệ.');
       return;
     }
     if (actualStockQty != null && (!Number.isFinite(actualStockQty) || actualStockQty < 0)) {
@@ -212,17 +240,19 @@ export default function SuaKiemLaiPage() {
       return;
     }
     if (recountQty == null && actualStockQty == null) {
-      setErr('Nhập SL kiểm lại hoặc tồn thực tế.');
+      setErr('Nhập SL thực tế hoặc tồn thực tế.');
       return;
     }
+    const scopeLabel =
+      scope === 'session' ? 'Toàn đợt' : `Khu: ${location.trim() || '(Không có vị trí)'}`;
     if (
       !confirm(
-        `Sửa kiểm lại mã ${editMa}\n` +
-          `Khu: ${location.trim() || '(Không có vị trí)'}\n` +
-          `SL kiểm lại: ${recountQty == null ? '(giữ)' : fmt(recountQty)}\n` +
+        `Sửa admin mã ${editMa}\n` +
+          `${scopeLabel}\n` +
+          `SL thực tế: ${recountQty == null ? '(giữ)' : fmt(recountQty)}\n` +
           `Tồn thực tế lúc kiểm lại: ${actualStockQty == null ? '(giữ/trống)' : fmt(actualStockQty)}\n` +
           `Lý do: ${editNote.trim()}\n\n` +
-          `Số lần 1 (counts) và dòng recount_counts gốc KHÔNG bị sửa — chỉ ghi đè admin.`
+          `Số đếm gốc (counts / recount_counts) KHÔNG bị sửa — chỉ ghi đè admin.`
       )
     )
       return;
@@ -238,7 +268,8 @@ export default function SuaKiemLaiPage() {
           action: 'adminEdit',
           store,
           sessionId,
-          location,
+          scope,
+          location: scope === 'zone' ? location : undefined,
           maHang: editMa,
           recountQty,
           actualStockQty,
@@ -256,7 +287,7 @@ export default function SuaKiemLaiPage() {
       setMsg(`✅ Đã lưu sửa admin cho ${editMa}.`);
       setEditMa(null);
       setAuditKey((k) => k + 1);
-      await loadCompare();
+      await loadSkus();
     } catch {
       setErr('Lỗi mạng');
     }
@@ -266,9 +297,9 @@ export default function SuaKiemLaiPage() {
   const clearOverride = async (maHang: string) => {
     if (!admin) return;
     if (!pin.trim()) return alert('Nhập PIN.');
-    const note = prompt('Lý do xóa bản sửa admin (≥ 5 ký tự):', 'Hủy sửa kiểm lại');
+    const note = prompt('Lý do xóa bản sửa admin (≥ 5 ký tự):', 'Hủy sửa admin');
     if (!note || note.trim().length < 5) return;
-    if (!confirm(`Xóa override admin mã ${maHang}? Số kiểm lại gốc sẽ hiện lại.`)) return;
+    if (!confirm(`Xóa override admin mã ${maHang}?`)) return;
     setBusy(true);
     try {
       const res = await fetch('/api/recount', {
@@ -278,7 +309,8 @@ export default function SuaKiemLaiPage() {
           action: 'adminClear',
           store,
           sessionId,
-          location,
+          scope,
+          location: scope === 'zone' ? location : undefined,
           maHang,
           note: note.trim(),
           pin: pin.trim(),
@@ -289,7 +321,7 @@ export default function SuaKiemLaiPage() {
       if (!json.success) alert(json.error || 'Không xóa được');
       else {
         setAuditKey((k) => k + 1);
-        await loadCompare();
+        await loadSkus();
       }
     } catch {
       alert('Lỗi mạng');
@@ -313,9 +345,9 @@ export default function SuaKiemLaiPage() {
       <ToolNav current="/sua-kiem-lai" />
       <h1 className="h3 fw-bold mb-2">Sửa số kiểm lại (admin)</h1>
       <p className="text-muted small mb-3">
-        Sau khi chi nhánh kiểm kê / kiểm lại xong, Phuong chỉnh <strong>số lượng thực tế (lần kiểm lại)</strong> và{' '}
-        <strong>tồn thực tế tại thời điểm kiểm lại</strong>. Ghi đè có lý do + nhật ký —{' '}
-        <em>không sửa</em> lượt đếm lần 1 (<code>counts</code>) hay dòng <code>recount_counts</code> gốc.
+        Phuong chỉnh <strong>số lượng thực tế</strong> và <strong>tồn thực tế tại thời điểm kiểm lại</strong> cho{' '}
+        <strong>mọi mã trong đợt</strong> (mặc định), hoặc theo từng khu kiểm lại. Ghi đè có lý do + nhật ký —{' '}
+        <em>không sửa</em> <code>counts</code> / <code>recount_counts</code> gốc.
       </p>
 
       <div className="card border-0 shadow-sm rounded-4 p-3 p-md-4 mb-3">
@@ -364,25 +396,44 @@ export default function SuaKiemLaiPage() {
               placeholder={viewer ? '—' : 'PIN quản trị'}
             />
           </div>
-          <div className="col-md-6">
-            <label className="form-label small fw-bold mb-1">Khu / vị trí kiểm lại</label>
-            <select className="form-select" value={location} onChange={(e) => setLocation(e.target.value)}>
-              <option value="">(Không có vị trí / để trống)</option>
-              {zones.map((z) => (
-                <option key={z.location || '_empty'} value={z.location}>
-                  {z.locationLabel || z.location || '(Không có vị trí)'} — {z.status}
-                  {z.inSample ? ' · mẫu' : ''}
-                </option>
-              ))}
+          <div className="col-md-4">
+            <label className="form-label small fw-bold mb-1">Phạm vi</label>
+            <select
+              className="form-select"
+              value={scope}
+              onChange={(e) => {
+                setScope(e.target.value as ScopeMode);
+                setRows([]);
+                setMsg('');
+              }}
+            >
+              <option value="session">Toàn đợt — mọi mã</option>
+              <option value="zone">Theo khu kiểm lại</option>
             </select>
           </div>
-          <div className="col-md-6 d-flex gap-2">
-            <button className="btn btn-primary fw-bold" disabled={busy || !sessionId} onClick={loadCompare}>
-              Tải so sánh SKU
+          {scope === 'zone' && (
+            <div className="col-md-4">
+              <label className="form-label small fw-bold mb-1">Khu / vị trí</label>
+              <select className="form-select" value={location} onChange={(e) => setLocation(e.target.value)}>
+                <option value="">(Không có vị trí / để trống)</option>
+                {zones.map((z) => (
+                  <option key={z.location || '_empty'} value={z.location}>
+                    {z.locationLabel || z.location || '(Không có vị trí)'} — {z.status}
+                    {z.inSample ? ' · mẫu' : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+          <div className="col-md-4 d-flex gap-2">
+            <button className="btn btn-primary fw-bold" disabled={busy || !sessionId} onClick={loadSkus}>
+              {scope === 'session' ? 'Tải mọi mã đợt' : 'Tải so sánh khu'}
             </button>
-            <button className="btn btn-outline-secondary" disabled={busy} onClick={loadZones}>
-              Làm mới khu
-            </button>
+            {scope === 'zone' && (
+              <button className="btn btn-outline-secondary" disabled={busy} onClick={loadZones}>
+                Làm mới khu
+              </button>
+            )}
           </div>
         </div>
         {err && <div className="alert alert-danger mt-3 mb-0 py-2 small">{err}</div>}
@@ -391,10 +442,13 @@ export default function SuaKiemLaiPage() {
 
       {editMa && admin && (
         <div className="card border-warning shadow-sm rounded-4 p-3 mb-3">
-          <div className="fw-bold mb-2">Sửa mã {editMa}</div>
+          <div className="fw-bold mb-2">
+            Sửa mã {editMa}{' '}
+            <span className="badge text-bg-secondary">{scope === 'session' ? 'Toàn đợt' : 'Theo khu'}</span>
+          </div>
           <div className="row g-2">
             <div className="col-md-3">
-              <label className="form-label small mb-1">SL kiểm lại (thực tế)</label>
+              <label className="form-label small mb-1">SL thực tế (admin)</label>
               <input
                 className="form-control"
                 value={editRecount}
@@ -417,7 +471,7 @@ export default function SuaKiemLaiPage() {
                 className="form-control"
                 value={editNote}
                 onChange={(e) => setEditNote(e.target.value)}
-                placeholder="VD: Đếm lại tay sau khi đóng khu"
+                placeholder="VD: Đối chiếu lại sau khi chi nhánh xong"
               />
             </div>
             <div className="col-md-2 d-flex align-items-end gap-2">
@@ -437,14 +491,24 @@ export default function SuaKiemLaiPage() {
           <input
             className="form-control form-control-sm"
             style={{ maxWidth: 260 }}
-            placeholder="Lọc mã / tên…"
+            placeholder="Lọc mã / tên / trạng thái…"
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
           />
-          <span className="small text-muted">{filtered.length}/{compare.length} mã</span>
+          <label className="small mb-0 d-flex align-items-center gap-1">
+            <input type="checkbox" checked={onlyOverride} onChange={(e) => setOnlyOverride(e.target.checked)} />
+            Chỉ đã sửa admin
+          </label>
+          <span className="small text-muted">
+            {filtered.length}/{rows.length} mã
+          </span>
         </div>
-        {compare.length === 0 ? (
-          <div className="text-muted small">Chọn khu và bấm «Tải so sánh SKU».</div>
+        {rows.length === 0 ? (
+          <div className="text-muted small">
+            {scope === 'session'
+              ? 'Bấm «Tải mọi mã đợt» để xem toàn bộ SKU trong báo cáo đợt.'
+              : 'Chọn khu và bấm «Tải so sánh khu».'}
+          </div>
         ) : (
           <div className="table-responsive" style={{ maxHeight: 520, overflowY: 'auto' }}>
             <table className="table table-sm table-hover align-middle mb-0">
@@ -452,8 +516,9 @@ export default function SuaKiemLaiPage() {
                 <tr>
                   <th>Mã</th>
                   <th>Tên</th>
-                  <th className="text-end">Lần 1</th>
-                  <th className="text-end">Kiểm lại</th>
+                  {scope === 'session' && <th className="text-end">Tồn sổ</th>}
+                  <th className="text-end">{scope === 'session' ? 'Thực tế gốc' : 'Lần 1'}</th>
+                  <th className="text-end">{scope === 'session' ? 'Thực tế (admin)' : 'Kiểm lại'}</th>
                   <th className="text-end">Tồn TT kiểm lại</th>
                   <th className="text-end">% lệch</th>
                   <th></th>
@@ -463,13 +528,22 @@ export default function SuaKiemLaiPage() {
                 {filtered.map((r) => (
                   <tr
                     key={r.maHang}
-                    className={r.hasAdminOverride ? 'table-info' : r.mismatched ? 'table-warning' : undefined}
+                    className={
+                      r.hasAdminOverride ? 'table-info' : r.mismatched ? 'table-warning' : undefined
+                    }
                   >
                     <td className="small">
                       <strong>{r.maHang}</strong>
                       {r.hasAdminOverride && <div className="badge text-bg-info">Đã sửa admin</div>}
+                      {scope === 'session' && r.daKiem === false && (
+                        <div className="badge text-bg-secondary">Chưa kiểm</div>
+                      )}
+                      {r.trangThai && scope === 'session' && (
+                        <div className="small text-muted">{r.trangThai}</div>
+                      )}
                     </td>
                     <td className="small">{r.tenHang}</td>
+                    {scope === 'session' && <td className="text-end">{qty(r.bookQty ?? 0)}</td>}
                     <td className="text-end">{qty(r.originalQty)}</td>
                     <td className="text-end fw-bold">{qty(r.recountQty)}</td>
                     <td className="text-end">{fmt(r.actualStockQty)}</td>
@@ -511,7 +585,7 @@ export default function SuaKiemLaiPage() {
           userName={userName}
           sessionId={sessionId}
           entityType="recount_override"
-          title="Nhật ký sửa kiểm lại"
+          title="Nhật ký sửa admin (toàn đợt / khu)"
           refreshKey={auditKey}
         />
       )}

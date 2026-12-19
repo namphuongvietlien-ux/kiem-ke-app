@@ -9,7 +9,10 @@ export const dynamic = 'force-dynamic';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** GET ?store=&sessionId=&location= — trạng thái kiểm lại (+ so sánh SKU nếu có location). */
+/** Location sentinel for session-wide admin overrides (toàn đợt). */
+export const SESSION_ADMIN_LOCATION = '__SESSION__';
+
+/** GET ?store=&sessionId=&location= | &scope=session — trạng thái kiểm lại / mọi mã đợt. */
 export async function GET(request: Request) {
   try {
     const params = new URL(request.url).searchParams;
@@ -24,6 +27,7 @@ export async function GET(request: Request) {
         suggestion: suggestRecountSampleSize(0),
         status: null,
         compare: null,
+        sessionSkus: null,
       });
     }
 
@@ -35,8 +39,45 @@ export async function GET(request: Request) {
     const suggestion = suggestRecountSampleSize(populationN);
 
     let compare: unknown = null;
+    let sessionSkus: unknown = null;
+    const scope = (params.get('scope') || '').trim().toLowerCase();
     const location = params.get('location');
-    if (location !== null) {
+
+    if (scope === 'session' || scope === 'all') {
+      const { data: rows, error: listErr } = await db().rpc('session_admin_sku_list', {
+        p_session_id: session.id,
+      });
+      if (listErr) throw listErr;
+      sessionSkus = (rows || []).map((r: Record<string, unknown>) => {
+        const originalQty = Number(r.original_qty) || 0;
+        const adminQty = Number(r.admin_qty);
+        const effective = Number.isFinite(adminQty) ? adminQty : originalQty;
+        const pct =
+          Math.round(
+            (Math.abs(effective - originalQty) / Math.max(Math.abs(originalQty), 0.001)) * 10000
+          ) / 100;
+        return {
+          maHang: r.ma_hang,
+          tenHang: r.ten_hang,
+          dvt: r.dvt,
+          isOutside: Boolean(r.is_outside),
+          daKiem: Boolean(r.da_kiem),
+          originalQty,
+          bookQty: Number(r.book_qty) || 0,
+          /** SL thực tế hiệu lực (override admin nếu có) */
+          recountQty: effective,
+          pctDiff: pct,
+          mismatched: Math.abs(effective - originalQty) > 0.001,
+          actualStockQty:
+            r.actual_stock_qty == null || r.actual_stock_qty === ''
+              ? null
+              : Number(r.actual_stock_qty),
+          hasAdminOverride: Boolean(r.has_admin_override),
+          trangThai: String(r.trang_thai || ''),
+          scope: 'session',
+        };
+      });
+    } else if (location !== null) {
       const { data: rows, error: cmpErr } = await db().rpc('recount_zone_compare', {
         p_session_id: session.id,
         p_location: location,
@@ -56,6 +97,7 @@ export async function GET(request: Request) {
             ? null
             : Number(r.actual_stock_qty),
         hasAdminOverride: Boolean(r.has_admin_override),
+        scope: 'zone',
       }));
     }
 
@@ -65,6 +107,8 @@ export async function GET(request: Request) {
       suggestion,
       status,
       compare,
+      sessionSkus,
+      sessionAdminLocation: SESSION_ADMIN_LOCATION,
     });
   } catch (error) {
     return fail(error);
@@ -112,6 +156,11 @@ export async function POST(request: Request) {
 
       const maHang = String(body.maHang || '').trim();
       const note = String(body.note || '').trim();
+      const scope = String(body.scope || '').trim().toLowerCase();
+      const overrideLocation =
+        scope === 'session' || scope === 'all' || location === SESSION_ADMIN_LOCATION
+          ? SESSION_ADMIN_LOCATION
+          : location;
       if (!maHang) {
         return NextResponse.json({ success: false, error: 'Thiếu mã hàng' }, { status: 400 });
       }
@@ -122,7 +171,7 @@ export async function POST(request: Request) {
       if (action === 'adminClear') {
         const { data, error } = await db().rpc('admin_delete_recount_override', {
           p_session_id: session.id,
-          p_location: location,
+          p_location: overrideLocation,
           p_ma_hang: maHang,
           p_by: user,
           p_note: note,
@@ -157,7 +206,7 @@ export async function POST(request: Request) {
 
       const { data, error } = await db().rpc('admin_upsert_recount_override', {
         p_session_id: session.id,
-        p_location: location,
+        p_location: overrideLocation,
         p_ma_hang: maHang,
         p_recount_qty: recountQty,
         p_actual_stock_qty: actualStockQty,
@@ -165,7 +214,7 @@ export async function POST(request: Request) {
         p_note: note,
       });
       if (error) throw error;
-      return NextResponse.json({ success: true, override: data });
+      return NextResponse.json({ success: true, override: data, scope: overrideLocation === SESSION_ADMIN_LOCATION ? 'session' : 'zone' });
     }
 
     if (action === 'savePlan') {
