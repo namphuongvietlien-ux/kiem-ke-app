@@ -161,7 +161,8 @@ Dùng khi cần «bán» phần dư để xuất điều chỉnh / MISA khớp s
 
 - Ứng viên: `daKiem` và **thực tế (A) > tồn sổ đợt (B)** — tức mọi mã dư (`chenhLech > 0` / `trangThai = Dư hàng`). **Không** giới hạn `slHeThong ≈ 0` (`lib/surplus-sale.ts` → `isSurplusForSale`).
 - UI: `/ban-du`. Badge «Thiếu tồn» (B≈0) vs «Còn tồn sổ». SL bán mặc định = chênh dư A−B → **Lưu** `surplus_sale_workspace` → đẩy KT (`loai = ban_du_thieu_ton`) hoặc Excel.
-- `/misa-adjust`: nạp DB/KT → **trừ SL bán** khỏi chênh lệch / SL xuất — không sửa `counts`.
+- **Áp vào báo cáo:** `GET /api/export` (mặc định) đọc workspace đã chọn → `applySurplusSalesToReportRows` (giảm `slThucTe` / chênh / trạng thái). Nguồn cho `/phan-tich`, `/can-tru`, Excel chênh lệch, `/bien-ban` K9, MISA/điều chuyển khi nạp DB. `?skipBanDu=1` = số gốc (trang `/ban-du`). Không sửa `counts`.
+- `/misa-adjust`: nạp DB dùng báo cáo đã trừ bán dư (không trừ lần 2); nạp KT vẫn trừ dòng `ban_du_thieu_ton` nếu có.
 - Quyền: Phuong + PIN ghi; tên `admin` chỉ xem.
 
 ### 4.4e Import NXTK → cột Nghi vấn (không vào mẫu K9)

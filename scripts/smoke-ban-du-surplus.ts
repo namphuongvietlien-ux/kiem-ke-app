@@ -4,10 +4,12 @@
  */
 import {
   applySurplusSalesToAdjustRows,
+  applySurplusSalesToReportRows,
   buildSurplusSaleCandidates,
   isSurplusForSale,
 } from '../lib/surplus-sale';
 import type { EnrichedReportRow } from '../lib/report-enrich';
+import type { ExportReportRow } from '../lib/export-report';
 import type { AdjustRow } from '../lib/misa-kiem-ke';
 
 function assert(cond: unknown, msg: string) {
@@ -110,4 +112,30 @@ assert(applied.applied === 1 && applied.totalQty === 5, 'applied');
 assert(applied.rows[0].chenhLechKiemKe === 0, `chenh 0 after sell surplus, got ${applied.rows[0].chenhLechKiemKe}`);
 assert(applied.rows[0].slThucTe === 3, `SL xuất = tonHT(3)+0 = 3, got ${applied.rows[0].slThucTe}`);
 
-console.log('OK smoke-ban-du-surplus (A>B all surplus)');
+const reportRows: ExportReportRow[] = [
+  {
+    maHang: 'A2',
+    tenHang: 'Dư còn tồn sổ',
+    dvt: 'Cái',
+    slHeThong: 3,
+    slThucTe: 8,
+    chenhLech: 5,
+    trangThai: 'Dư hàng',
+    daKiem: true,
+    ngoaiDanhMuc: false,
+    soLanDem: 1,
+    soNguoiDem: 1,
+    ghiChu: '',
+    tonLucChot: null,
+    chenhLechSoVoiChot: null,
+    canDemLai: true,
+  },
+];
+const rep = applySurplusSalesToReportRows(reportRows, {
+  lines: [{ maHang: 'A2', qtyBan: 5, selected: true }],
+});
+assert(rep.applied === 1, 'report applied');
+assert(rep.rows[0].slThucTe === 3 && rep.rows[0].chenhLech === 0, 'report A after sell');
+assert(rep.rows[0].trangThai === 'Khớp', `expect Khớp got ${rep.rows[0].trangThai}`);
+
+console.log('OK smoke-ban-du-surplus (A>B + report apply)');

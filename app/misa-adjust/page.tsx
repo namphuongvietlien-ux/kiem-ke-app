@@ -19,7 +19,7 @@ import {
   rowsFromAdjustLines,
   rowsFromExportData,
 } from '@/lib/misa-kiem-ke';
-import { applySurplusSalesToAdjustRows, type SurplusSaleWorkspacePayload } from '@/lib/surplus-sale';
+import { applySurplusSalesToAdjustRows } from '@/lib/surplus-sale';
 import { partitionAdjustByMisaCatalog, type MisaCatalogParse } from '@/lib/misa-catalog-gate';
 import { parseStockFile } from '@/lib/import-excel';
 import { displayStoreName } from '@/lib/stores';
@@ -165,35 +165,6 @@ function MisaBody({
     if (!storeLabel && store) setStoreLabel(displayStoreName(store));
   };
 
-  /** Trừ SL bán dư A>B (workspace hoặc dòng KT) khỏi chênh lệch trước khi xuất. */
-  const fetchAndApplyBanDu = async (base: AdjustRow[], w: string[]): Promise<{ rows: AdjustRow[]; warnings: string[] }> => {
-    if (!store || !sessionId) return { rows: base, warnings: w };
-    try {
-      const qs = new URLSearchParams({
-        store,
-        sessionId: String(sessionId),
-        pin: pin.trim(),
-        user: userName,
-      });
-      const res = await fetch(`/api/surplus-sale-workspace?${qs}`);
-      const json = await res.json();
-      if (!json.success) return { rows: base, warnings: w };
-      const payload = json.payload as SurplusSaleWorkspacePayload;
-      const sales = (payload?.lines || []).filter((l) => l.selected && Number(l.qtyBan) > 0);
-      if (!sales.length) return { rows: base, warnings: w };
-      const { rows: next, applied, totalQty } = applySurplusSalesToAdjustRows(base, sales);
-      return {
-        rows: next,
-        warnings: [
-          ...w,
-          `Đã trừ bán dư (A>B): ${applied} mã · tổng SL bán ${totalQty} (từ /ban-du).`,
-        ],
-      };
-    } catch {
-      return { rows: base, warnings: [...w, 'Không tải được workspace bán dư (bỏ qua).'] };
-    }
-  };
-
   const loadFromDbReport = async () => {
     if (!hasDbData) {
       alert('Hãy bấm «Tải báo cáo» phía trên (kho + PIN) trước.');
@@ -201,21 +172,22 @@ function MisaBody({
     }
     setBusy(true);
     try {
+      // `report` từ ReportWorkbench đã trừ SL bán dư (/api/export) — không trừ lần 2.
       const scopedReport = report.filter((r) => allowedMaHang.has(r.maHang));
       const scopedCounts = counts.filter((c) => allowedMaHang.has(c.maHang));
       const { rows: parsed, warnings: w } = rowsFromExportData(scopedReport, scopedCounts, {
         onlyDiff,
         catalogScope: 'all',
       });
-      const withBan = await fetchAndApplyBanDu(parsed, [
-        ...w,
-        `Phạm vi DM: ${CATALOG_SCOPE_LABEL[catalogScope]}`,
-        `Loại hàng: ${PRODUCT_KIND_SCOPE_LABEL[productKind]}`,
-      ]);
       applyParsed(
-        withBan.rows,
-        withBan.warnings,
-        `Đã nạp ${withBan.rows.length} mã từ DB đợt «${session?.name || ''}» (${CATALOG_SCOPE_LABEL[catalogScope]} · ${PRODUCT_KIND_SCOPE_LABEL[productKind]}). Tiếp theo: upload tồn hiện tại.`
+        parsed,
+        [
+          ...w,
+          `Phạm vi DM: ${CATALOG_SCOPE_LABEL[catalogScope]}`,
+          `Loại hàng: ${PRODUCT_KIND_SCOPE_LABEL[productKind]}`,
+          'Bán dư (nếu đã lưu /ban-du) đã nằm trong báo cáo tải phía trên.',
+        ],
+        `Đã nạp ${parsed.length} mã từ DB đợt «${session?.name || ''}» (${CATALOG_SCOPE_LABEL[catalogScope]} · ${PRODUCT_KIND_SCOPE_LABEL[productKind]}). Tiếp theo: upload tồn hiện tại.`
       );
     } catch (e) {
       console.error(e);
@@ -267,10 +239,6 @@ function MisaBody({
         warnings.push(
           `Đã trừ ${applied.applied} mã bán dư từ KT (loại ban_du_thieu_ton) · SL ${applied.totalQty}.`
         );
-      } else {
-        const withWs = await fetchAndApplyBanDu(next, warnings);
-        next = withWs.rows;
-        warnings = withWs.warnings;
       }
       applyParsed(next, warnings, `Đã nạp ${next.length} mã từ dòng kế toán. Tiếp theo: upload tồn hiện tại.`);
     } catch (e: any) {

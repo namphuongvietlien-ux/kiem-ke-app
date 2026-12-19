@@ -48,6 +48,11 @@ type SessionOpt = { id: number; name: string; status: string; closedAt?: string 
 type Props = {
   title: string;
   subtitle: string;
+  /**
+   * true = tải số gốc chưa trừ bán dư (trang /ban-du chọn SL bán).
+   * Mặc định false: báo cáo đã trừ SL bán đã lưu.
+   */
+  skipBanDu?: boolean;
   children: (ctx: {
     store: string;
     pin: string;
@@ -72,10 +77,12 @@ type Props = {
     /** Cột nghi vấn từ file NXTK (không áp vào biên bản mẫu K9). */
     nghiVanByMa: Record<string, string>;
     nxtkSkuCount: number;
+    banDuApplied: number;
+    banDuTotalQty: number;
   }) => React.ReactNode;
 };
 
-export default function ReportWorkbench({ title, subtitle, children }: Props) {
+export default function ReportWorkbench({ title, subtitle, skipBanDu = false, children }: Props) {
   const [userName, setUserName] = useState('');
   const [store, setStore] = useState('');
   const [sessions, setSessions] = useState<SessionOpt[]>([]);
@@ -98,6 +105,8 @@ export default function ReportWorkbench({ title, subtitle, children }: Props) {
   const [nxtkByMa, setNxtkByMa] = useState<Record<string, NxtkAgg>>({});
   const [nxtkMsg, setNxtkMsg] = useState('');
   const [nxtkWarnings, setNxtkWarnings] = useState<string[]>([]);
+  const [banDuApplied, setBanDuApplied] = useState(0);
+  const [banDuTotalQty, setBanDuTotalQty] = useState(0);
 
   /** Ưu tiên file Excel (nếu nạp) đè lên meta từ DB web */
   const meta = useMemo(() => {
@@ -208,6 +217,7 @@ export default function ReportWorkbench({ title, subtitle, children }: Props) {
     try {
       const qs = new URLSearchParams({ store, pin: pin.trim(), user: userName });
       if (sessionId) qs.set('sessionId', String(sessionId));
+      if (skipBanDu) qs.set('skipBanDu', '1');
       const res = await fetch(`/api/export?${qs}`);
       const json = await res.json();
       if (!json.success) throw new Error(json.error || 'Không tải được báo cáo');
@@ -217,12 +227,23 @@ export default function ReportWorkbench({ title, subtitle, children }: Props) {
       setSession(json.session || null);
       setDbMeta(json.productMeta || {});
       setMetaStats(json.metaStats || null);
+      const bd = json.banDu as { applied?: number; totalQty?: number; skipped?: boolean } | undefined;
+      const bdN = Number(bd?.applied) || 0;
+      const bdQty = Number(bd?.totalQty) || 0;
+      setBanDuApplied(bdN);
+      setBanDuTotalQty(bdQty);
       const n = (json.data || []).length;
       const ms = json.metaStats as MetaStats | undefined;
+      const banNote =
+        skipBanDu
+          ? ' · số gốc (chưa trừ bán dư)'
+          : bdN > 0
+            ? ` · đã trừ bán dư ${bdN} mã (SL ${bdQty})`
+            : '';
       setLoadMsg(
         ms
-          ? `Đã tải ${n} dòng · khớp web ${ms.matched} mã · có giá ${ms.withPrice} · có nhóm ${ms.withNhom}.`
-          : `Đã tải ${n} dòng báo cáo.`
+          ? `Đã tải ${n} dòng · khớp web ${ms.matched} mã · có giá ${ms.withPrice} · có nhóm ${ms.withNhom}.${banNote}`
+          : `Đã tải ${n} dòng báo cáo.${banNote}`
       );
     } catch (e: any) {
       setErr(e?.message || 'Lỗi tải báo cáo');
@@ -232,9 +253,11 @@ export default function ReportWorkbench({ title, subtitle, children }: Props) {
       setSession(null);
       setDbMeta({});
       setMetaStats(null);
+      setBanDuApplied(0);
+      setBanDuTotalQty(0);
     }
     setBusy(false);
-  }, [store, pin, pinOptional, userName, sessionId]);
+  }, [store, pin, pinOptional, userName, sessionId, skipBanDu]);
 
   useEffect(() => {
     if (!pinOptional || !store || !sessionId || !userName) return;
@@ -674,6 +697,8 @@ export default function ReportWorkbench({ title, subtitle, children }: Props) {
         warnings: metaWarnings,
         nghiVanByMa,
         nxtkSkuCount: Object.keys(nxtkByMa).length,
+        banDuApplied,
+        banDuTotalQty,
       })}
     </div>
   );

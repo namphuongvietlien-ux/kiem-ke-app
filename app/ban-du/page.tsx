@@ -24,6 +24,7 @@ export default function BanDuPage() {
     <ReportWorkbench
       title="Bán mã dư hàng (A > B)"
       subtitle="Theo chi nhánh: mọi mã đã kiểm có thực tế (A) > tồn sổ (B). Bán hết tồn cũ rồi bán tiếp phần dư — xuất điều chỉnh / MISA khớp số."
+      skipBanDu
     >
       {({ store, session, sessionId, pin, userName, readOnly, accountingEditor, pinOptional, enriched }) => (
         <>
@@ -238,8 +239,8 @@ function BanDuBody({
       <div className="alert alert-info small mb-3">
         <strong>Ứng viên</strong> = đã kiểm và <em>thực tế (A) &gt; tồn sổ (B)</em> — kể cả còn tồn sổ &gt; 0 (bán hết tồn
         cũ rồi bán tiếp phần dư / thiếu tồn). Mặc định SL bán = chênh dư. → <strong>Lưu</strong> → đẩy KT hoặc Excel.
-        Trang <a href="/misa-adjust">MISA</a> trừ SL bán khỏi chênh lệch khi nạp workspace / dòng KT{' '}
-        <code>ban_du_thieu_ton</code>. Không sửa số đếm gốc.
+        Sau <strong>Lưu</strong>, báo cáo / phân tích / cấn trừ / biên bản K9 / Excel / MISA (từ DB) đều trừ SL bán
+        khi tải lại. Trang này luôn tải <em>số gốc</em> để chọn bán. Không sửa số đếm gốc.
       </div>
 
       <div className="d-flex flex-wrap gap-2 align-items-center mb-3">

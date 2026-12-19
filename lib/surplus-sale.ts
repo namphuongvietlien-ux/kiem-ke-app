@@ -91,6 +91,82 @@ export function mergeSurplusSaleWorkspace(
   });
 }
 
+/** Map mã → SL bán từ workspace (chỉ dòng selected > 0). */
+export function selectedBanDuMap(
+  sales: { maHang: string; qtyBan: number; selected?: boolean }[] | SurplusSaleWorkspacePayload | null | undefined
+): Map<string, number> {
+  const map = new Map<string, number>();
+  const lines = Array.isArray(sales)
+    ? sales
+    : sales && typeof sales === 'object' && Array.isArray((sales as SurplusSaleWorkspacePayload).lines)
+      ? (sales as SurplusSaleWorkspacePayload).lines
+      : [];
+  for (const s of lines) {
+    if (s.selected === false) continue;
+    const ma = String(s.maHang || '').trim();
+    const q = Number(s.qtyBan);
+    if (!ma || !Number.isFinite(q) || q <= 0) continue;
+    map.set(ma, (map.get(ma) || 0) + q);
+  }
+  return map;
+}
+
+function statusAfterDiff(
+  r: Pick<ExportReportRow, 'ngoaiDanhMuc' | 'daKiem'>,
+  chenh: number
+): string {
+  if (r.ngoaiDanhMuc) return 'Ngoài danh mục';
+  if (!r.daKiem) return 'Chưa kiểm';
+  if (chenh > 0.001) return 'Dư hàng';
+  if (chenh < -0.001) return 'Thiếu hàng';
+  return 'Khớp';
+}
+
+/**
+ * Áp SL bán dư vào dòng báo cáo kiểm kê (export / phân tích / K9 / cấn trừ…).
+ * Giảm `slThucTe` theo SL bán → chênh lệch và trạng thái tính lại. Không đụng DB counts.
+ */
+export function applySurplusSalesToReportRows(
+  rows: ExportReportRow[],
+  sales: { maHang: string; qtyBan: number; selected?: boolean }[] | SurplusSaleWorkspacePayload | null | undefined,
+  opts?: { absRecount?: number; pctRecount?: number }
+): { rows: ExportReportRow[]; applied: number; totalQty: number } {
+  const map = selectedBanDuMap(sales);
+  if (map.size === 0) return { rows, applied: 0, totalQty: 0 };
+
+  const abs = opts?.absRecount ?? 10;
+  const pct = opts?.pctRecount ?? 0.2;
+  let applied = 0;
+  let totalQty = 0;
+
+  const next = rows.map((r) => {
+    const sell = map.get(r.maHang.trim()) || 0;
+    if (sell <= 0 || !r.daKiem || r.slThucTe == null || !Number.isFinite(r.slThucTe)) return r;
+    const a0 = Number(r.slThucTe);
+    const b = Number(r.slHeThong) || 0;
+    const a1 = a0 - sell;
+    const chenh = a1 - b;
+    const noteExtra = `Đã bán dư ${sell}`;
+    const ghiChu = r.ghiChu ? `${r.ghiChu}; ${noteExtra}` : noteExtra;
+    const canDemLai =
+      !r.ngoaiDanhMuc &&
+      (Math.abs(chenh) >= abs || (b > 0.001 && Math.abs(chenh) >= pct * b));
+    applied++;
+    totalQty += sell;
+    return {
+      ...r,
+      slThucTe: a1,
+      chenhLech: chenh,
+      trangThai: statusAfterDiff(r, chenh),
+      ghiChu,
+      canDemLai,
+      chenhLechSoVoiChot:
+        r.tonLucChot != null && Number.isFinite(r.tonLucChot) ? a1 - Number(r.tonLucChot) : r.chenhLechSoVoiChot,
+    };
+  });
+  return { rows: next, applied, totalQty };
+}
+
 /**
  * Áp SL đã chọn bán vào dòng MISA: giảm chênh lệch kiểm kê / SL xuất tương ứng.
  * Không xóa mã khỏi danh sách — chỉ giảm phần đã bán (phần dư A−B).
