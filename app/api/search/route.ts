@@ -19,7 +19,7 @@ export async function GET(request: Request) {
     const sessionId = parseSessionId(params.get('sessionId'));
     const enrich = store.length > 0 || params.get('enrich') === '1';
 
-    // Lấy dư rồi lọc mã web đã ẩn / ngừng theo dõi, để danh sách gõ vẫn đủ mã đang theo dõi.
+    // Lấy dư rồi lọc mã Ngừng theo dõi, để danh sách gõ vẫn đủ mã đang theo dõi.
     const { data, error } = await db().rpc('search_products', { p_query: q.slice(0, 80), p_limit: 50 });
     if (error) throw error;
 

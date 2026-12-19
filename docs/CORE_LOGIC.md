@@ -49,7 +49,7 @@ Tồn ngoài DM lấy từ Google Sheet LichSu (+ map mã trong DM nếu khớp)
 
 `tracked = false` (**Ngừng theo dõi**): ẩn khỏi `scan_lookup` / `search_products` / `lookup_product`; quét mã trả `stopped: true` (không mở form ngoài DM). Nạp lại danh mục (`import_catalog`) **không** reset cờ này. Đánh dấu bằng `mark_untracked`.
 
-Cùng Supabase với app đơn hàng: mã kiểm kê khớp `public.products.slug` chỉ được quét, tìm, gõ và ghi khi `is_active` không phải `false`. App đơn lọc danh mục bằng `is_active = true` và chặn mã `is_active = false`. API `/api/search`, `/api/product`, `/api/save`, `/api/save-outside` và đổi mã trên lịch sử áp dụng cổng này (`lib/catalog-active.ts`). Mã không có dòng web khớp vẫn theo `tracked`. Không xóa `counts` / báo cáo cũ; sửa số của dòng đã ghi vẫn được.
+Cột **Trạng thái** trên sheet `Danh sách hàng hóa` (khớp `Mã hàng hóa`) là cổng chọn mã. Chỉ `Đang theo dõi` được quét, tìm, gõ và ghi. `Ngừng theo dõi` bị chặn dù `tracked` còn true. Mã không có trên file đó giữ `tracked`. API `/api/search`, `/api/product`, `/api/save`, `/api/save-outside` và đổi mã trên lịch sử áp dụng cổng này (`lib/catalog-active.ts`, bản trạng thái `lib/product-list-status.json`). Không dùng `public.products.is_active` để chặn mã vắng mặt trên file. App chưa nạp file Excel này; sau deploy, nguồn bền là bản trạng thái đi kèm app. Không xóa `counts` / báo cáo cũ; sửa số của dòng đã ghi vẫn được.
 
 ## 3. Bất biến, KHÔNG ĐƯỢC phá vỡ
 
@@ -83,6 +83,7 @@ Quy tắc đọc file danh mục:
 
 ### 4.2 Đếm hàng (nhân viên)
 - Quét mã vạch (`components/BarcodeScanner.tsx`, `lib/barcode-scanner.ts`) hoặc tìm theo tên/mã.
+- Camera liên tục: quét xong thì nhập số lượng. **OK** lưu rồi mở lại camera. **Bỏ qua** bỏ mã vừa quét và quét tiếp. **Hủy scan** kết thúc phiên quét và về nhập tay. Mã `Ngừng theo dõi` bị từ chối trong vòng quét này, không mở form số lượng.
 - `GET /api/product?code=` tra mã: trước hết `lookup_alt_barcode` (mã đơn vị phụ), kèm `scannedUnit {dvt, ratio}`.
 - `POST /api/save` (hàng trong danh mục) hoặc `POST /api/save-outside` (hàng ngoài danh mục, `is_outside = true`) → `add_count`.
 - Hàng ngoài danh mục: không có tồn, `sys_qty = 0`.
@@ -217,6 +218,7 @@ Cách tính:
 - Mã yếu (`code_128`, `code_39`, `itf`) phải đọc trùng 2 lần liên tiếp trong 1,5 giây mới nhận.
 - Vùng ngắm `GUIDE` (`lib/barcode-scanner.ts`) phải khớp khung vẽ trong `BarcodeScanner.tsx`.
 - Không dùng điều kiện `document.hidden` để dừng vòng quét (đã gây lỗi khi thử nghiệm).
+- Phiên camera: sau khi đọc mã, màn nhập số lượng có **OK** (lưu rồi mở lại camera), **Bỏ qua** (không lưu, quét tiếp), **Hủy scan** (về nhập tay). Mã `Ngừng theo dõi` không được nhận trong vòng này.
 
 ## 8. Kế hoạch triển khai (ĐÃ DUYỆT 03/12/2026)
 

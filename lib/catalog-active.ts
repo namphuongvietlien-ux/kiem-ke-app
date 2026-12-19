@@ -1,22 +1,26 @@
-import { createClient } from '@supabase/supabase-js';
 import { db } from '@/lib/supabase';
+import { STATUS_STOPPED, STATUS_TRACKING, productListStatus } from '@/lib/product-list-status';
 
 /**
  * Mã được quét / tìm / gõ để kiểm kê.
- * Nguồn trạng thái: `public.products.is_active` trên cùng Supabase với app đơn hàng.
- * `is_active = false` tương ứng mã app đơn đã ẩn khỏi danh mục.
- * Không có dòng web khớp `slug` thì giữ cờ `kiemke.products.tracked`
- * (`tracked = false` = Ngừng theo dõi).
- * Không ghi đè `is_active` và không xóa dòng kiểm kê / báo cáo cũ.
+ * Nguồn trạng thái: cột "Trạng thái" của "Danh sách hàng hóa", khớp "Mã hàng hóa"
+ * (`lib/product-list-status.json`, lấy từ file đã đối chiếu).
+ * Chỉ "Đang theo dõi" được chọn. "Ngừng theo dõi" bị chặn dù `kiemke.products.tracked` còn true.
+ * Mã không có trong file đó giữ cờ `tracked` (`tracked = false` = Ngừng theo dõi).
+ * Không dùng `public.products.is_active` làm cổng: mã vắng mặt trên file không bị chặn chỉ vì web đã ẩn.
+ * Không ghi `tracked`, không ghi `is_active`, không xóa dòng kiểm kê / báo cáo cũ.
+ * App chưa có form nạp file này. Sau khi deploy, nguồn bền là bản trạng thái đi kèm app;
+ * file danh sách sau cần thay bản này. `tracked` vẫn là cờ cho mã không có trên file.
  */
 
 export function catalogCodeKey(code: string): string {
   return String(code || '').trim().toUpperCase();
 }
 
-export function isCatalogPickable(tracked: boolean, webActive: boolean | null): boolean {
+export function isCatalogPickable(tracked: boolean, listStatus: string | null): boolean {
   if (!tracked) return false;
-  if (webActive === false) return false;
+  if (listStatus === STATUS_STOPPED) return false;
+  if (listStatus && listStatus !== STATUS_TRACKING) return false;
   return true;
 }
 
@@ -33,22 +37,7 @@ type CatalogRow = {
   tracked: boolean;
 };
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-let webClient: any = null;
-
-function webDb() {
-  if (webClient) return webClient;
-  const url = process.env.SUPABASE_URL;
-  const key = process.env.SUPABASE_SECRET_KEY;
-  if (!url || !key) throw new Error('Thiếu SUPABASE_URL hoặc SUPABASE_SECRET_KEY');
-  webClient = createClient(url, key, {
-    db: { schema: 'public' as const },
-    auth: { persistSession: false, autoRefreshToken: false },
-  });
-  return webClient;
-}
-
-function slugVariants(codes: string[]): string[] {
+function codeVariants(codes: string[]): string[] {
   const out = new Set<string>();
   for (const code of codes) {
     const trimmed = String(code || '').trim();
@@ -60,29 +49,8 @@ function slugVariants(codes: string[]): string[] {
   return [...out];
 }
 
-/** `is_active` theo slug. Không có khóa = không khớp danh mục web. */
-export async function loadWebActiveBySlug(codes: string[]): Promise<Map<string, boolean>> {
-  const map = new Map<string, boolean>();
-  const variants = slugVariants(codes);
-  const PAGE = 200;
-  for (let i = 0; i < variants.length; i += PAGE) {
-    const chunk = variants.slice(i, i + PAGE);
-    const { data, error } = await webDb().from('products').select('slug, is_active').in('slug', chunk);
-    if (error) throw error;
-    for (const row of (data || []) as { slug: string | null; is_active: boolean | null }[]) {
-      const key = catalogCodeKey(row.slug || '');
-      if (!key) continue;
-      const active = row.is_active !== false;
-      const prev = map.get(key);
-      // Cùng slug khác hoa thường: chỉ coi là đang theo dõi khi mọi dòng khớp đều active.
-      map.set(key, prev === false ? false : active);
-    }
-  }
-  return map;
-}
-
 async function loadCatalogRowsByCodes(codes: string[]): Promise<CatalogRow[]> {
-  const uniq = slugVariants(codes);
+  const uniq = codeVariants(codes);
   if (!uniq.length) return [];
   const rows: CatalogRow[] = [];
   const PAGE = 200;
@@ -104,26 +72,28 @@ async function loadCatalogRowsByCodes(codes: string[]): Promise<CatalogRow[]> {
   });
 }
 
+function rowPickable(row: CatalogRow): boolean {
+  return isCatalogPickable(row.tracked !== false, productListStatus(row.ma_hang));
+}
+
 export async function filterPickableMaHang(maHangs: string[]): Promise<Set<string>> {
   const uniq = [...new Set(maHangs.map((c) => String(c || '').trim()).filter(Boolean))];
   const allowed = new Set<string>();
   if (!uniq.length) return allowed;
 
   const catalog = await loadCatalogRowsByCodes(uniq);
-  const trackedByKey = new Map<string, boolean>();
-  for (const row of catalog) trackedByKey.set(catalogCodeKey(row.ma_hang), row.tracked !== false);
+  const byKey = new Map<string, CatalogRow>();
+  for (const row of catalog) byKey.set(catalogCodeKey(row.ma_hang), row);
 
-  const web = await loadWebActiveBySlug(uniq);
   for (const code of uniq) {
     const key = catalogCodeKey(code);
-    const tracked = trackedByKey.has(key) ? Boolean(trackedByKey.get(key)) : true;
-    const webActive = web.has(key) ? Boolean(web.get(key)) : null;
-    // Mã chưa có trong danh mục kiểm kê (hàng ngoài) vẫn bị chặn nếu web đã ẩn slug đó.
-    if (!trackedByKey.has(key)) {
-      if (webActive !== false) allowed.add(key);
+    const row = byKey.get(key);
+    if (!row) {
+      // Hàng ngoài danh mục: chỉ chặn khi file trạng thái ghi Ngừng theo dõi.
+      if (isCatalogPickable(true, productListStatus(code))) allowed.add(key);
       continue;
     }
-    if (isCatalogPickable(tracked, webActive)) allowed.add(key);
+    if (rowPickable(row)) allowed.add(key);
   }
   return allowed;
 }
@@ -135,20 +105,16 @@ export async function catalogEntryBlock(
   if (!uniq.length) return null;
 
   const catalog = await loadCatalogRowsByCodes(uniq);
-  const web = await loadWebActiveBySlug([...uniq, ...catalog.map((r) => r.ma_hang)]);
 
   for (const row of catalog) {
-    const key = catalogCodeKey(row.ma_hang);
-    const webActive = web.has(key) ? Boolean(web.get(key)) : null;
-    if (!isCatalogPickable(row.tracked !== false, webActive)) {
+    if (!rowPickable(row)) {
       return { maHang: row.ma_hang, message: stoppedCatalogMessage(row.ma_hang, row.ten) };
     }
   }
 
   for (const code of uniq) {
-    const key = catalogCodeKey(code);
-    if (web.get(key) === false) {
-      const row = catalog.find((r) => catalogCodeKey(r.ma_hang) === key);
+    if (productListStatus(code) === STATUS_STOPPED) {
+      const row = catalog.find((r) => catalogCodeKey(r.ma_hang) === catalogCodeKey(code));
       return { maHang: row?.ma_hang || code, message: stoppedCatalogMessage(row?.ma_hang || code, row?.ten) };
     }
   }

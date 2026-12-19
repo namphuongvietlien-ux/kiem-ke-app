@@ -1,8 +1,14 @@
 /**
- * Cổng mã đang theo dõi: tracked + public.products.is_active.
+ * Cổng mã đang theo dõi: cột Trạng thái của Danh sách hàng hóa, rồi tracked cho mã vắng mặt.
  * Chạy: npx --yes tsx scripts/smoke-active-catalog.ts
  */
 import { catalogCodeKey, isCatalogPickable, stoppedCatalogMessage } from '../lib/catalog-active';
+import {
+  STATUS_STOPPED,
+  STATUS_TRACKING,
+  productListStatus,
+  productListStatusCounts,
+} from '../lib/product-list-status';
 
 let failed = 0;
 
@@ -15,11 +21,21 @@ function check(name: string, ok: boolean) {
   console.error(`FAIL  ${name}`);
 }
 
-check('active web + tracked stays pickable', isCatalogPickable(true, true));
-check('no web row + tracked stays pickable', isCatalogPickable(true, null));
-check('web is_active false is blocked', !isCatalogPickable(true, false));
-check('tracked false stays blocked even if web active', !isCatalogPickable(false, true));
-check('tracked false and no web row stays blocked', !isCatalogPickable(false, null));
+const counts = productListStatusCounts();
+check('status map has 3308 codes', counts.total === 3308);
+check('status map has 3009 Đang theo dõi', counts.tracking === 3009);
+check('status map has 299 Ngừng theo dõi', counts.stopped === 299);
+
+check('B-101 is Đang theo dõi', productListStatus('B-101') === STATUS_TRACKING);
+check('B-101 tracked is pickable', isCatalogPickable(true, productListStatus('b-101')));
+check('LC001-1 is Ngừng theo dõi', productListStatus('LC001-1') === STATUS_STOPPED);
+check('LC001-1 stays blocked even if tracked', !isCatalogPickable(true, productListStatus('LC001-1')));
+check('CQTVCC0001 is Ngừng theo dõi', productListStatus('CQTVCC0001') === STATUS_STOPPED);
+check('BLP1001 is absent from the status file', productListStatus('BLP1001') === null);
+check('absent tracked code stays pickable', isCatalogPickable(true, productListStatus('BLP1001')));
+check('absent untracked code stays blocked', !isCatalogPickable(false, null));
+check('tracked false stays blocked even if file says Đang theo dõi', !isCatalogPickable(false, STATUS_TRACKING));
+check('unknown status value is blocked', !isCatalogPickable(true, 'Khác'));
 check('code key ignores case and space', catalogCodeKey('  blp1001 ') === 'BLP1001');
 check(
   'stopped message names the product',
