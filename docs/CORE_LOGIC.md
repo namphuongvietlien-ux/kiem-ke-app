@@ -147,12 +147,14 @@ Dùng để **kiểm lại** các vị trí đã kiểm lần 1 mà **không s�
 
 API: `GET/POST /api/recount`. RPC: `start_recount_zone`, `add_recount_count`, `complete_recount_zone`, `save_recount_plan`, `recount_status`, `recount_zone_compare`, `reset_recount_zone`, `admin_upsert_recount_override`, `admin_delete_recount_override`.
 
-### 4.4g Admin sửa số kiểm lại (không đụng lần 1)
-Sau khi chi nhánh kiểm / kiểm lại xong, **Phuong + PIN** có thể chỉnh theo SKU/khu:
-- **Số lượng thực tế (lần kiểm lại)** — ghi đè tổng SL kiểm lại hiện trên so sánh
-- **Tồn thực tế tại thời điểm kiểm lại** — số tồn admin ghi nhận lúc kiểm lại
+### 4.4g Admin sửa số kiểm lại / thực tế (không đụng lần 1)
+Sau khi chi nhánh kiểm xong, **Phuong + PIN** chỉnh:
+- **Số lượng thực tế** (ghi đè admin)
+- **Tồn thực tế tại thời điểm kiểm lại**
 
-Dữ liệu: bảng `kiemke.recount_sku_overrides` (unique theo đợt + khu + mã). **Không** UPDATE `counts` hay `recount_counts` gốc. `recount_zone_compare` áp override nếu có; nhật ký `audit_log` (`entity_type=recount_override`). UI: `/sua-kiem-lai` + liên kết từ panel khu. Tên `admin` chỉ xem.
+**Phạm vi mặc định = toàn đợt** — mọi mã trong `kiemke.report` (không chỉ khu recount / mẫu). Override toàn đợt dùng `location = '__SESSION__'`. Vẫn có chế độ theo khu (so sánh recount).
+
+Dữ liệu: `kiemke.recount_sku_overrides` (unique đợt + location_norm + mã). RPC `session_admin_sku_list`. **Không** UPDATE `counts` / `recount_counts`. API: `GET /api/recount?scope=session`, `POST` `adminEdit`/`adminClear` với `scope=session`. Nhật ký `entity_type=recount_override`. UI: `/sua-kiem-lai`. Tên `admin` chỉ xem.
 
 ### 4.8 Bán mã dư hàng A > B (theo chi nhánh)
 Dùng khi cần «bán» phần dư để xuất điều chỉnh / MISA khớp số: bán hết tồn sổ cũ rồi bán tiếp phần dư (kể cả khi còn tồn sổ > 0, hoặc đã thiếu tồn).
@@ -287,7 +289,7 @@ Quy tắc kèm theo:
 - `/misa-transfer` (**đường riêng**, không thay MISA): cùng nguồn lệch → upload **TỔNG HỢP TỒN KHO** (CN + Q7) → cùng cổng danh mục MISA → xuất **tách** theo chiều: mã **trong DM** → file lệnh điều chuyển (import MISA); mã **ngoài DM** → file riêng (mẫu tạo hàng + chi tiết SL, xử lý trước). Chênh dương → Q7→CN (cap tồn Q7); chênh âm → CN→Q7 (cap tồn CN). ≤ 200 SKU/file **mỗi nhóm**. Không chọn đợt Q7 làm CN. **Xuất Excel rà soát bảng** (nút riêng): đủ cột gồm **Kết quả/còn lại** + đơn giá/tiền theo bucket Q7→CN / CN→Q7 / còn lại / tổng — không thay file lệnh điều chuyển MISA.
 - `/sua-ton`: cửa admin sửa `stock.qty` 1 mã (mục 4.7) khi sai ĐVT làm tồn phần mềm ảo — một lần cho mọi báo cáo. Hiển thị lịch sử `correct_stock` / `undo_correct_stock`; Phuong sửa lại hoặc hoàn tác (khôi phục tồn). `/ke-toan`: Phuong xóa dòng `adjust_lines` (không đụng tồn).
 - `/ban-du`: bán phần dư A>B theo chi nhánh (mục 4.8) — mọi mã thực tế > tồn sổ; workspace + `adjust_lines.loai=ban_du_thieu_ton`; MISA trừ SL bán khi nạp.
-- `/sua-kiem-lai`: admin sửa SL kiểm lại + tồn thực tế lúc kiểm lại qua `recount_sku_overrides` (mục 4.4g) — không đụng lần 1.
+- `/sua-kiem-lai`: admin sửa SL thực tế + tồn thực tế lúc kiểm lại cho **mọi mã trong đợt** (hoặc theo khu) qua `recount_sku_overrides` (mục 4.4g) — không đụng lần 1.
 
 ## 9. Việc phải làm mỗi khi thay đổi (quy trình)
 
