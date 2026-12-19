@@ -7,10 +7,12 @@ const LINKS = [
   { href: '/bien-ban', label: 'Biên bản K9' },
   { href: '/phan-tich', label: 'Phân tích' },
   { href: '/can-tru', label: 'Cấn trừ' },
+  { href: '/ban-du', label: 'Bán dư thiếu tồn' },
   { href: '/ke-toan', label: 'Kế toán xác nhận' },
   { href: '/misa-adjust', label: 'MISA' },
   { href: '/misa-transfer', label: 'Điều chuyển Q7' },
   { href: '/sua-ton', label: 'Sửa tồn PM' },
+  { href: '/sua-kiem-lai', label: 'Sửa kiểm lại' },
 ];
 
 export default function ToolNav({ current }: { current?: string }) {

@@ -119,6 +119,8 @@ export default function ZonePanel({
       recountQty: number;
       pctDiff: number;
       mismatched: boolean;
+      actualStockQty?: number | null;
+      hasAdminOverride?: boolean;
     }>
   | null>(null);
   const [skuPreviewLoc, setSkuPreviewLoc] = useState('');
@@ -796,11 +798,18 @@ export default function ZonePanel({
 
       {skuPreview && (
         <div className="mt-3 border rounded-3 p-3">
-          <div className="d-flex justify-content-between align-items-center mb-2">
+          <div className="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
             <div className="fw-bold">% chênh lệch theo SKU — {skuPreviewLoc}</div>
-            <button className="btn btn-sm btn-outline-secondary" onClick={() => setSkuPreview(null)}>
-              Đóng
-            </button>
+            <div className="d-flex gap-2">
+              {canEdit && (
+                <a className="btn btn-sm btn-outline-warning fw-bold" href="/sua-kiem-lai">
+                  Admin sửa kiểm lại
+                </a>
+              )}
+              <button className="btn btn-sm btn-outline-secondary" onClick={() => setSkuPreview(null)}>
+                Đóng
+              </button>
+            </div>
           </div>
           {skuPreview.length === 0 ? (
             <div className="small text-muted">Chưa có dữ liệu so sánh.</div>
@@ -813,16 +822,28 @@ export default function ZonePanel({
                     <th>Tên</th>
                     <th className="text-end">Lần 1</th>
                     <th className="text-end">Kiểm lại</th>
+                    <th className="text-end">Tồn TT</th>
                     <th className="text-end">% lệch</th>
                   </tr>
                 </thead>
                 <tbody>
                   {skuPreview.map((r) => (
-                    <tr key={r.maHang} className={r.mismatched ? 'table-warning' : undefined}>
-                      <td className="small">{r.maHang}</td>
+                    <tr
+                      key={r.maHang}
+                      className={
+                        r.hasAdminOverride ? 'table-info' : r.mismatched ? 'table-warning' : undefined
+                      }
+                    >
+                      <td className="small">
+                        {r.maHang}
+                        {r.hasAdminOverride ? <div className="badge text-bg-info">admin</div> : null}
+                      </td>
                       <td className="small">{r.tenHang}</td>
                       <td className="text-end">{r.originalQty}</td>
                       <td className="text-end">{r.recountQty}</td>
+                      <td className="text-end">
+                        {r.actualStockQty == null || !Number.isFinite(r.actualStockQty) ? '—' : r.actualStockQty}
+                      </td>
                       <td className={`text-end fw-bold ${r.mismatched ? 'text-danger' : ''}`}>{r.pctDiff}%</td>
                     </tr>
                   ))}

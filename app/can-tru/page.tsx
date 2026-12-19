@@ -485,7 +485,8 @@ function CanTruBody({
           </li>
           <li>
             <strong>Upload tồn thực tế</strong> lên phần mềm bán hàng: trang <a href="/misa-adjust">MISA</a> — lấy số
-            kiểm kê thực tế từ DB đợt.
+            kiểm kê thực tế từ DB đợt. Mã dư hàng thiếu tồn (tồn sổ ≈ 0): trang{' '}
+            <a href="/ban-du">Bán dư thiếu tồn</a>.
           </li>
           <li>
             Sau khi chọn OK: xuất <em>còn recheck</em> (lệch còn lại) để KT cân đối / báo cáo thuế.
