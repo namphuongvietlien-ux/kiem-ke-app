@@ -186,6 +186,20 @@ Dùng khi cần «bán» phần dư để xuất điều chỉnh / MISA khớp s
 - `action: 'catalog'`: cập nhật danh mục hàng hóa, không đụng đến đợt nào.
 - `action: 'closeStock'`: nạp tồn lúc chốt (không đổi `stock.qty`).
 
+### 4.9 Cập nhật tồn sổ từ sổ bán hàng (kiểm kê nhiều ngày)
+Dùng khi cửa hàng vẫn bán trong lúc kiểm (Q7 khoảng 4 ngày: kiểm kho trước, khóa khu, rồi lần ra khu bán).
+
+- UI: `/cap-nhat-ban`. File «Sổ chi tiết bán hàng». API `GET/POST /api/sales-stock` (`preview` / `apply`).
+- Cột dùng: `Ngày`, `Mã đơn hàng eShop`, `Mã hàng hóa`, `Tên hàng hóa`, `Đơn vị tính`, `Số lượng`, `NV Thu ngân`, `Kênh bán`. Kho lấy từ tiền tố mã đơn (`Q7-`, `0001-`…) hoặc tên thu ngân.
+- Khoảng ngày: từ ngày lấy tồn lúc mở đợt đến ngày vận hành chọn. File mỗi lần phải **cộng dồn** cả khoảng đó.
+- Tồn sổ còn lại: `stock.qty = open_qty − sales_applied_qty`. `open_qty` giữ ảnh chụp mở đợt. Trả hàng (SL âm / đơn `…TH`) làm giảm SL bán ròng.
+- ĐVT bán khác ĐVT tồn: quy đổi bằng `product_barcodes.ty_le`; không quy đổi được thì từ chối mã đó.
+- Mã không có trong `stock` đợt (dịch vụ, mã chưa chụp) bị từ chối, không tạo dòng tồn mới.
+- **Không** sửa / xóa `counts`. Khu đã khóa giữ nguyên. `counts.sys_qty` giữ số lúc lưu. Báo cáo vẫn đọc `stock.qty`, nên chênh lệch sau khi tải lại dùng tồn đã trừ bán.
+- Chỉ đợt `open`. Phuong + PIN để áp. Áp lại cùng file cộng dồn thì không trừ lần hai.
+- `correct_stock_qty` sau khi đã áp bán: số sửa là tồn sổ đang dùng; `open_qty` được chỉnh để lần áp bán sau không xóa lần sửa.
+- Nạp lại tồn (`import_stock`) đặt lại `open_qty` và `sales_applied_qty` (chỉ khi đợt chưa có dòng kiểm).
+
 ### 4.7 Sửa tồn phần mềm 1 mã (cửa admin — sai ĐVT / tồn ảo)
 Khi kiểm kê phát hiện trước đó **chuyển nhầm đơn vị tính** (hoặc lỗi nhập) làm `stock.qty` tăng đột biến: sửa **một lần** ảnh chụp tồn của đợt để **mọi báo cáo** cùng đúng.
 
@@ -298,6 +312,7 @@ Quy tắc kèm theo:
 - `/sua-ton`: cửa admin sửa `stock.qty` 1 mã (mục 4.7) khi sai ĐVT làm tồn phần mềm ảo — một lần cho mọi báo cáo. Hiển thị lịch sử `correct_stock` / `undo_correct_stock`; Phuong sửa lại hoặc hoàn tác (khôi phục tồn). `/ke-toan`: Phuong xóa dòng `adjust_lines` (không đụng tồn).
 - `/ban-du`: bán phần dư A>B theo chi nhánh (mục 4.8) — mọi mã thực tế > tồn sổ; workspace + `adjust_lines.loai=ban_du_thieu_ton`; MISA trừ SL bán khi nạp.
 - `/sua-kiem-lai`: admin sửa SL thực tế + tồn thực tế lúc kiểm lại cho **mọi mã trong đợt** (hoặc theo khu) qua `recount_sku_overrides` (mục 4.4g) — không đụng lần 1.
+- `/cap-nhat-ban`: áp sổ bán hàng vào tồn sổ đợt đang mở (mục 4.9) khi kiểm nhiều ngày mà vẫn bán. Không xóa lượt đếm; khu đã khóa giữ số đã kiểm.
 
 ## 9. Việc phải làm mỗi khi thay đổi (quy trình)
 
@@ -330,4 +345,4 @@ Mẫu ở `.env.example`. Không commit `.env*` có giá trị thật.
 
 - Nhận diện admin ở Lịch sử bằng tên (có thể giả mạo).
 - `/api/export`, `/api/history`, `/api/progress`... chưa có xác thực người dùng thật; chỉ hành động quản trị mới cần PIN.
-- Tồn kho là ảnh chụp lúc mở đợt; bán hàng trong lúc kiểm làm sai lệch cho tới khi làm mục 8.5.
+- Nếu không áp sổ bán hàng (mục 4.9) và không nạp tồn lúc chốt (mục 8.5), bán hàng trong lúc kiểm làm lệch tồn sổ so với hàng còn trên kệ.
