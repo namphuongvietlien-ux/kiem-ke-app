@@ -29,8 +29,9 @@ Tài liệu thao tác cho người quản trị và kế toán. Logic kỹ thu�
 10. [Sửa tồn phần mềm `/sua-ton`](#10-sửa-tồn-phần-mềm-sua-ton)
 11. [Xuất MISA kiểm kê 1 phần `/misa-adjust`](#11-xuất-misa-kiểm-kê-1-phần-misa-adjust)
 12. [Điều chuyển Q7 ↔ CN `/misa-transfer`](#12-điều-chuyển-q7--cn-misa-transfer)
-13. [Luồng gợi ý sau kiểm kê](#13-luồng-gợi-ý-sau-kiểm-kê)
-14. [Câu hỏi thường gặp](#14-câu-hỏi-thường-gặp)
+13. [Cập nhật tồn sổ từ sổ bán hàng `/cap-nhat-ban`](#13-cập-nhật-tồn-sổ-từ-sổ-bán-hàng-cap-nhat-ban)
+14. [Luồng gợi ý sau kiểm kê](#14-luồng-gợi-ý-sau-kiểm-kê)
+15. [Câu hỏi thường gặp](#15-câu-hỏi-thường-gặp)
 
 ---
 
@@ -141,7 +142,7 @@ PIN = biến môi trường `ADMIN_PIN` (≥ 4 ký tự). Không ghi PIN vào t�
 **Lưu ý**
 
 - Mỗi kho chỉ **1 đợt mở** tại một thời điểm.
-- Tồn trên đợt là **ảnh chụp lúc mở** — không đổi khi bán hàng sau đó (trừ khi bạn *Nạp lại tồn* hoặc *Sửa tồn PM*).
+- Tồn trên đợt lúc mở là ảnh chụp. Khi cửa hàng vẫn bán trong lúc kiểm, dùng **Cập nhật bán hàng** (`/cap-nhat-ban`) để trừ SL bán vào tồn sổ. *Nạp lại tồn* chỉ khi đợt chưa có dòng kiểm. *Sửa tồn PM* vẫn dùng cho sai ĐVT / tồn ảo.
 - Nếu nạp tồn lỗi, đợt vừa tạo bị xóa (không để đợt rỗng).
 
 ### 3.2 Nạp lại tồn / cập nhật danh mục
@@ -372,7 +373,21 @@ Không chọn đợt kho Q7 làm chi nhánh đang xử lý.
 
 ---
 
-## 13. Luồng gợi ý sau kiểm kê
+## 13. Cập nhật tồn sổ từ sổ bán hàng `/cap-nhat-ban`
+
+Dùng khi kiểm kê nhiều ngày mà cửa hàng vẫn bán (Quận 7 khoảng 4 ngày: kiểm kho trước, khóa khu, rồi lần ra khu bán).
+
+1. Chọn kho + file **Sổ chi tiết bán hàng** cộng dồn từ ngày mở đợt.
+2. **Từ ngày** = ngày lấy tồn; **Đến ngày** = ngày bán cần trừ.
+3. **Xem trước** tồn trước / sau và dòng bị từ chối.
+4. Phuong + PIN: **Áp vào tồn sổ**. Không xóa lượt đếm. Khu đã khóa giữ số đã kiểm.
+5. Tải lại báo cáo sau lần áp. Chi tiết thao tác Q7: [`Q7_CAP_NHAT_TON_BAN.md`](./Q7_CAP_NHAT_TON_BAN.md).
+
+Mỗi lần nộp lại file cộng dồn của cùng khoảng ngày. Không nộp riêng doanh số một ngày.
+
+---
+
+## 14. Luồng gợi ý sau kiểm kê
 
 Thứ tự thực tế thường dùng:
 
@@ -387,7 +402,7 @@ Thứ tự thực tế thường dùng:
 
 ---
 
-## 14. Câu hỏi thường gặp
+## 15. Câu hỏi thường gặp
 
 **Vì sao tài khoản `admin` không mở được đợt?**  
 Đúng thiết kế: `admin` = chỉ xem. Dùng `Phuong` + PIN để ghi.

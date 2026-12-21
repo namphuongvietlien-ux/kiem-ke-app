@@ -28,6 +28,7 @@ const ACTION_LABEL: Record<string, string> = {
   save_workspace: 'Lưu workspace',
   correct_stock: 'Sửa tồn PM',
   undo_correct_stock: 'Hoàn tác sửa tồn',
+  apply_sales: 'Áp sổ bán hàng',
 };
 
 const ENTITY_LABEL: Record<string, string> = {

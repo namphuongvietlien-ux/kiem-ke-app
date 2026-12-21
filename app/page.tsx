@@ -1261,6 +1261,11 @@ export default function Home() {
                 {isExporting ? 'Đang xuất…' : 'Excel chênh lệch'}
               </button>
             )}
+            {canViewAll && (
+              <a className="btn btn-outline-success fw-bold" href="/cap-nhat-ban">
+                Cập nhật bán hàng
+              </a>
+            )}
             <a className="btn btn-dark fw-bold" href="/bien-ban">
               Biên bản mẫu K9
             </a>
@@ -1572,6 +1577,9 @@ export default function Home() {
                         {sessionCurrent.closeStockTakenAt && (
                           <div className="small text-success">Đã nạp tồn lúc chốt: {fmtTime(sessionCurrent.closeStockTakenAt)}</div>
                         )}
+                        <a className="btn btn-outline-success btn-sm fw-bold" href="/cap-nhat-ban">
+                          Cập nhật tồn sổ từ sổ bán hàng
+                        </a>
                       </div>
                     )}
                   </>
