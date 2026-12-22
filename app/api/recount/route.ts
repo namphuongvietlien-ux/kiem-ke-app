@@ -2,6 +2,9 @@ import { NextResponse } from 'next/server';
 import { db, fail } from '@/lib/supabase';
 import { checkAdminAccess } from '@/lib/admin-auth';
 import { isFullAdminName, isViewerName } from '@/lib/adjust-auth';
+import { catalogEntryBlock } from '@/lib/catalog-active';
+import { parseOutsidePrice } from '@/lib/outside-remember';
+import { lookupRememberedOutside } from '@/lib/outside-remember-db';
 import { parseSessionId, resolveSession, sessionPayload } from '@/lib/session';
 import { suggestRecountSampleSize } from '@/lib/recount-sample';
 
@@ -290,13 +293,43 @@ export async function POST(request: Request) {
     }
 
     if (action === 'save' || action === 'saveOutside') {
-      const { clientId, barcode, name, countQty, maVach, unit, enteredQty, enteredDvt, ratio } = body;
+      const { clientId, barcode, name, countQty, maVach, unit, enteredQty, enteredDvt, ratio, size, price } = body;
       const qty = Number(countQty);
       if (!Number.isFinite(qty)) {
         return NextResponse.json({ success: false, error: 'Số lượng không hợp lệ' }, { status: 400 });
       }
       if (!barcode) {
         return NextResponse.json({ success: false, error: 'Thiếu mã hàng' }, { status: 400 });
+      }
+
+      const outside = action === 'saveOutside';
+      let savedName = name || '';
+      let savedSize = '';
+      let savedPrice: number | null = null;
+      let savedUnit = unit || '-';
+      if (outside) {
+        const blocked = await catalogEntryBlock([String(barcode), String(maVach || '')]);
+        if (blocked) {
+          return NextResponse.json({ success: false, error: blocked.message, stopped: true }, { status: 409 });
+        }
+        const remembered = await lookupRememberedOutside(store, String(barcode));
+        savedName = String(name || remembered?.product.name || '').trim();
+        savedSize = String(size ?? remembered?.product.size ?? '').trim();
+        savedPrice = parseOutsidePrice(price) ?? remembered?.product.price ?? null;
+        savedUnit = String(unit || remembered?.product.unit || 'Cái').trim() || 'Cái';
+        if (!savedName) {
+          return NextResponse.json({ success: false, error: 'Thiếu tên sản phẩm' }, { status: 400 });
+        }
+        if (!remembered) {
+          if (!savedSize) {
+            return NextResponse.json({ success: false, error: 'Thiếu size / phân loại' }, { status: 400 });
+          }
+          if (savedPrice === null) {
+            return NextResponse.json({ success: false, error: 'Thiếu giá hoặc giá không hợp lệ' }, { status: 400 });
+          }
+        } else if (price !== undefined && price !== null && price !== '' && parseOutsidePrice(price) === null) {
+          return NextResponse.json({ success: false, error: 'Giá không hợp lệ' }, { status: 400 });
+        }
       }
 
       const entered =
@@ -322,15 +355,17 @@ export async function POST(request: Request) {
         p_store: store,
         p_location: location || '',
         p_ma_hang: String(barcode),
-        p_ten: name || '',
+        p_ten: outside ? savedName : name || '',
         p_count_qty: qty,
         p_ma_vach: maVach || '',
-        p_dvt: unit || '-',
+        p_dvt: outside ? savedUnit : unit || '-',
         p_user: user,
-        p_is_outside: action === 'saveOutside',
+        p_is_outside: outside,
         p_entered_qty: entered,
         p_entered_dvt: enteredDvt || null,
         p_ratio: ratioNum,
+        p_size: outside ? savedSize : '',
+        p_price: outside ? savedPrice : null,
       });
       if (error) throw error;
 

@@ -24,6 +24,7 @@ import {
   sessionOptionsFromApi,
   type SessionOpt,
 } from '@/lib/session-options';
+import { formatOutsidePrice, parseOutsidePrice } from '@/lib/outside-remember';
 
 // Giá trị `store` trong app luôn là TÊN GỐC (khóa trong DB/Sheets); chỉ khi hiển thị mới đổi sang tên ngắn.
 const STORES: string[] = STORE_LIST.map((s) => s.name);
@@ -447,6 +448,32 @@ export default function Home() {
         alert("❌ Lỗi tải sản phẩm: " + (result.error || "không rõ"));
         return 'error'; // đã báo lỗi, không chuyển sang form hàng ngoài danh mục
       }
+      if (result.rememberedOutside && result.product) {
+        setBarcodeCandidates([]);
+        setPendingConfirm(null);
+        setSelectedProduct({
+          ...result.product,
+          isOutside: true,
+          remembered: true,
+          outsideConfirmed: true,
+        });
+        setSearchQuery("");
+        setSearchResults([]);
+        setCountQty("");
+        setQtyUnitMode('base');
+        setQtyUnitRatio(null);
+        if (result.counted) {
+          setAlreadyCounted(Number(result.counted.totalCounted || 0));
+          setCountedBy(result.counted.countedBy || "");
+          setCountRows(Number(result.counted.countRows || 0));
+          setLoadingCounted(false);
+        } else {
+          checkCounted(result.product.maHang);
+        }
+        setStep(3);
+        return 'found';
+      }
+
       if (!result.found) {
         setBarcodeCandidates([]);
         if (result.stopped) {
@@ -731,9 +758,12 @@ export default function Home() {
       barcode: c,
       name: '',
       unit: 'Cái',
+      size: '',
+      price: '',
       sysQty: 0,
       catalogKind: 'out',
       isOutside: true,
+      remembered: false,
       outsideConfirmed: true,
       scannedUnit: null,
       altUnits: [],
@@ -754,6 +784,10 @@ export default function Home() {
       if (!selectedProduct.outsideConfirmed) return alert('Mã ngoài danh mục cần xác nhận, quét lại hoặc nhập tay trước khi lưu.');
       if (!String(selectedProduct.name || '').trim()) return alert('Vui lòng nhập tên sản phẩm!');
       if (!String(selectedProduct.unit || '').trim()) return alert('Vui lòng nhập đơn vị tính!');
+      if (!selectedProduct.remembered) {
+        if (!String(selectedProduct.size || '').trim()) return alert('Vui lòng nhập size / phân loại!');
+        if (parseOutsidePrice(selectedProduct.price) === null) return alert('Vui lòng nhập giá hợp lệ!');
+      }
     }
     if (countQty === '') return alert('Vui lòng nhập số lượng kiểm kê thực tế!');
     if (isSaving) return;
@@ -806,6 +840,8 @@ export default function Home() {
     const isOutside = Boolean(selectedProduct.isOutside);
     const name = String(selectedProduct.name || '').trim();
     const unit = String(selectedProduct.unit || 'Cái').trim() || 'Cái';
+    const size = String(selectedProduct.size || '').trim();
+    const price = parseOutsidePrice(selectedProduct.price);
     const code = String(selectedProduct.barcode || selectedProduct.maHang || '').trim();
 
     try {
@@ -824,6 +860,8 @@ export default function Home() {
           maVach: isOutside ? code : selectedProduct.barcode,
           unit: isOutside ? unit : selectedProduct.unit,
           userName,
+          size: isOutside ? size : '',
+          price: isOutside ? price : null,
         };
         if (useAlt) {
           payload.enteredQty = enteredVal;
@@ -849,6 +887,8 @@ export default function Home() {
             countQty: baseQty,
             unit,
             userName,
+            size,
+            price,
           }),
         });
         result = await res.json();
@@ -1430,7 +1470,12 @@ export default function Home() {
                       type="button"
                       className="btn btn-outline-warning btn-sm fw-bold"
                       disabled={!sessionCurrent}
-                      onClick={() => askMissingCode(searchQuery.trim())}
+                      onClick={() => {
+                        const typed = searchQuery.trim();
+                        openProduct({ code: typed }).then((result) => {
+                          if (result === 'missing') askMissingCode(typed);
+                        });
+                      }}
                     >
                       Nhập ngoài danh mục với mã này
                     </button>
@@ -1840,7 +1885,11 @@ export default function Home() {
             <div className="col-12 col-md-8">
               <div className="card p-3 p-md-4 shadow border-0 rounded-4 bg-white">
                 <h4 className={`fw-bold mb-3 border-bottom pb-2 ${selectedProduct.isOutside ? 'text-warning' : 'text-primary'}`}>
-                  {selectedProduct.isOutside ? 'Ngoài danh mục — nhập tên & số lượng' : 'Xác nhận số lượng thực tế'}
+                  {selectedProduct.isOutside
+                    ? selectedProduct.remembered
+                      ? 'Ngoài danh mục — nhập số lượng'
+                      : 'Ngoài danh mục — nhập tên, size, giá & số lượng'
+                    : 'Xác nhận số lượng thực tế'}
                 </h4>
 
                 {selectedProduct.scannedUnit?.ratio && selectedProduct.scannedUnit.dvt !== selectedProduct.unit && (
@@ -1901,7 +1950,7 @@ export default function Home() {
                   </div>
                 </div>
 
-                {selectedProduct.isOutside ? (
+                {selectedProduct.isOutside && !selectedProduct.remembered ? (
                   <div className="mb-3">
                     <label className="form-label fw-bold">Tên sản phẩm</label>
                     <input
@@ -1912,6 +1961,25 @@ export default function Home() {
                       placeholder="Nhập tên hàng ngoài danh mục"
                       autoFocus
                     />
+                    <label className="form-label fw-bold mt-3">Size / phân loại</label>
+                    <input
+                      type="text"
+                      className="form-control form-control-lg bg-light"
+                      value={selectedProduct.size || ''}
+                      onChange={(e) => setSelectedProduct({ ...selectedProduct, size: e.target.value })}
+                      placeholder="Ví dụ: size 6, 2.200, loại 1 lớp"
+                    />
+                    <label className="form-label fw-bold mt-3">Giá</label>
+                    <input
+                      type="number"
+                      className="form-control form-control-lg bg-light"
+                      value={selectedProduct.price ?? ''}
+                      onChange={(e) => setSelectedProduct({ ...selectedProduct, price: e.target.value })}
+                      placeholder="Nhập giá"
+                      inputMode="decimal"
+                      min="0"
+                      step="any"
+                    />
                     <label className="form-label fw-bold mt-3">Đơn vị tính</label>
                     <input
                       type="text"
@@ -1919,6 +1987,21 @@ export default function Home() {
                       value={selectedProduct.unit}
                       onChange={(e) => setSelectedProduct({ ...selectedProduct, unit: e.target.value })}
                     />
+                  </div>
+                ) : selectedProduct.isOutside && selectedProduct.remembered ? (
+                  <div className="mb-3 bg-light p-3 rounded-3 border">
+                    <h5 className="text-dark fw-bold mb-1">
+                      {selectedProduct.name}
+                      <span className="badge bg-warning text-dark ms-2 fs-6">Ngoài danh mục</span>
+                    </h5>
+                    <div className="small text-muted">
+                      Size: <strong>{selectedProduct.size || '—'}</strong>
+                      {' · '}
+                      Giá: <strong>{formatOutsidePrice(parseOutsidePrice(selectedProduct.price)) || '—'}</strong>
+                      {' · '}
+                      ĐVT: <strong>{selectedProduct.unit}</strong>
+                    </div>
+                    <div className="small text-muted mt-1">Mã này đã nhập lần trước. Chỉ cần nhập số lượng.</div>
                   </div>
                 ) : (
                   <div className="mb-3 bg-light p-3 rounded-3 border">
@@ -1975,7 +2058,7 @@ export default function Home() {
                     value={countQty}
                     onChange={(e) => setCountQty(e.target.value)}
                     onKeyDown={(e) => e.key === 'Enter' && handleSave()}
-                    autoFocus={!selectedProduct.isOutside}
+                    autoFocus={!selectedProduct.isOutside || Boolean(selectedProduct.remembered)}
                     inputMode="decimal"
                   />
                   {qtyUnitMode !== 'base' && qtyUnitRatio && countQty !== '' && Number.isFinite(parseFloat(countQty)) && (
@@ -2012,7 +2095,7 @@ export default function Home() {
                       onClick={handleSave}
                       disabled={isSaving || isViewer}
                     >
-                      {isSaving ? '⏳ ĐANG LƯU...' : selectedProduct.isOutside ? '💾 Lưu ngoài DM' : '💾 Lưu (Enter)'}
+                      {isSaving ? '⏳ ĐANG LƯU...' : selectedProduct.isOutside && !selectedProduct.remembered ? '💾 Lưu ngoài DM' : '💾 Lưu (Enter)'}
                     </button>
                   </div>
                 )}
