@@ -27,7 +27,7 @@
 | `product_barcodes` | Mã vạch phụ của đơn vị lớn (thùng, hộp): `dvt`, `ty_le` (quy đổi ra đơn vị cơ sở) | `ma_vach_norm` |
 | `sessions` | Đợt kiểm kê của một kho: `open` hoặc `closed` | Chỉ **1 đợt mở / kho** (unique index `sessions_one_open_per_store`) |
 | `stock` | Ảnh chụp tồn kho **của từng đợt** (kèm tên, ĐVT lúc đó) | PK `(session_id, ma_hang)` |
-| `counts` | Từng lượt đếm: `count_qty`, `sys_qty` (tồn lúc lưu), `diff`, `location`, `user_name`, `is_outside`, `client_id` | `client_id` duy nhất (chống ghi trùng khi gửi lại) |
+| `counts` | Từng lượt đếm: `count_qty`, `sys_qty` (tồn lúc lưu), `diff`, `location`, `user_name`, `is_outside`, `client_id`, `size`, `price` (ngoài DM) | `client_id` duy nhất (chống ghi trùng khi gửi lại) |
 | `zone_locks` | Khu (vị trí) đã khóa trong đợt: không thêm/sửa/xóa `counts` thuộc khu đó | PK `(session_id, location_norm)` |
 | `recount_plans` | Kế hoạch mẫu kiểm lại theo đợt (số khu đề xuất / đã chọn) | PK `session_id` |
 | `recount_zones` | Trạng thái kiểm lại từng khu (`planned`/`open`/`completed`) + snapshot % lệch | Unique `(session_id, location_norm)` |
@@ -39,7 +39,8 @@ Quét mã (`scan_lookup`): khớp biến thể UPC-A 12 số ↔ EAN-13 (thêm/b
 Migrations (chỉ thêm mới, không sửa file đã áp dụng):
 `20261202151335_kiemke_schema.sql`, `20261202160000_kiemke_sessions.sql`, `20261202170000_kiemke_excel_import.sql`,
 `20261203130000_kiemke_catalog_kind.sql`, `20261203131000_kiemke_search_catalog_kind.sql`,
-`20261203150000_kiemke_tracked.sql`.
+`20261203150000_kiemke_tracked.sql`, `20261222040000_kiemke_outside_catalog_remember.sql`,
+`20261222041000_kiemke_outside_remember_recount_norm.sql`.
 
 `catalog_kind = 'in'`: hàng trong DanhSach (có mã). `catalog_kind = 'out'`: ngoài danh mục gốc (không mã vạch/mã chuẩn, mã sinh `NDM-…`); vẫn tìm được theo tên, badge **Ngoài danh mục**. Lượt đếm thủ công ngoài DM vẫn dùng `counts.is_outside` như cũ.
 
@@ -85,7 +86,8 @@ Quy tắc đọc file danh mục:
 - Quét mã vạch (`components/BarcodeScanner.tsx`, `lib/barcode-scanner.ts`) hoặc tìm theo tên/mã.
 - Camera liên tục: quét xong thì nhập số lượng. **OK** lưu rồi mở lại camera. **Bỏ qua** bỏ mã vừa quét và quét tiếp. **Hủy scan** kết thúc phiên quét và về nhập tay. Mã `Ngừng theo dõi` bị từ chối trong vòng quét này, không mở form số lượng.
 - Mã trong danh mục (`catalog_kind` không phải `out`) và `sysQty` > 0 của đợt hiện tại: vào thẳng nhập số lượng, không hỏi thêm. Mã không thấy, hàng `catalog_kind = out`, hoặc tồn đợt bằng 0 / không có dòng tồn (`scan_lookup` trả `sysQty` 0 cho cả hai): hiện **Xác nhận**, **Quét lại**, **Nhập tay**. Chưa xác nhận thì không mở form ngoài danh mục và không lưu.
-- `GET /api/product?code=` tra mã: trước hết `lookup_alt_barcode` (mã đơn vị phụ), kèm `scannedUnit {dvt, ratio}`.
+- Mã ngoài danh mục có mã vạch: lần đầu sau xác nhận nhập **tên, size, giá**, ĐVT và số lượng. `POST /api/save-outside` ghi `counts.ten`, `counts.size`, `counts.price`, `counts.dvt` cùng `is_outside = true`. Lần quét sau cùng mã vạch trong đợt/kho đó (`lookup_outside_remembered`) lấy lại tên/size/giá, bỏ bước xác nhận và form ngoài DM, chỉ hỏi số lượng như hàng trong danh mục. Mã lần đầu chưa từng lưu vẫn giữ **Xác nhận / Quét lại / Nhập tay**. Mã `Ngừng theo dõi` vẫn bị chặn. Không xóa dòng đếm cũ; dòng lịch sử chưa có size/giá vẫn nhớ được tên.
+- `GET /api/product?code=` tra mã: trước hết `lookup_alt_barcode` (mã đơn vị phụ), kèm `scannedUnit {dvt, ratio}`. Không thấy trong danh mục thì mới tra `lookup_outside_remembered`.
 - `POST /api/save` (hàng trong danh mục) hoặc `POST /api/save-outside` (hàng ngoài danh mục, `is_outside = true`) → `add_count`.
 - Hàng ngoài danh mục: không có tồn, `sys_qty = 0`.
 

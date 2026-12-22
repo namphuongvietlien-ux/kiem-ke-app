@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { db, fail } from '@/lib/supabase';
 import { catalogCodeKey, catalogEntryBlock, filterPickableMaHang, stoppedCatalogMessage } from '@/lib/catalog-active';
+import { lookupRememberedOutside } from '@/lib/outside-remember-db';
 
 export const dynamic = 'force-dynamic';
 
@@ -68,10 +69,59 @@ export async function GET(request: Request) {
     }
 
     if (!result.found || !result.product) {
+      if (result.stopped) {
+        return NextResponse.json({
+          success: true,
+          found: false,
+          stopped: true,
+          message: result.message || null,
+          sessionId: result.sessionId ?? null,
+        });
+      }
+
+      const lookupCode = code || maHang;
+      const blockedUnknown = await catalogEntryBlock([lookupCode]);
+      if (blockedUnknown) {
+        return NextResponse.json({
+          success: true,
+          found: false,
+          stopped: true,
+          message: blockedUnknown.message,
+          sessionId: result.sessionId ?? null,
+        });
+      }
+
+      // Mã ngoài danh mục đã nhập 1 lần trong đợt này: lần sau lấy lại tên/size/giá.
+      const remembered = lookupCode ? await lookupRememberedOutside(store, lookupCode) : null;
+      if (remembered) {
+        return NextResponse.json({
+          success: true,
+          found: true,
+          rememberedOutside: true,
+          sessionId: remembered.sessionId ?? result.sessionId ?? null,
+          product: {
+            maHang: remembered.product.maHang,
+            barcode: remembered.product.barcode,
+            name: remembered.product.name,
+            unit: remembered.product.unit,
+            sysQty: 0,
+            catalogKind: 'out',
+            size: remembered.product.size,
+            price: remembered.product.price,
+            isOutside: true,
+            remembered: true,
+            outsideConfirmed: true,
+            scannedUnit: null,
+            altUnits: [],
+          },
+          counted: remembered.counted,
+        });
+      }
+
       return NextResponse.json({
         success: true,
         found: false,
-        stopped: Boolean(result.stopped),
+        stopped: false,
         message: result.message || null,
         sessionId: result.sessionId ?? null,
       });
