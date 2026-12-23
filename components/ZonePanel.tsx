@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   buildBienBanLinesForLocation,
   buildBienBanLocationWorkbook,
@@ -111,6 +111,23 @@ export default function ZonePanel({
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [lockLocation, setLockLocation] = useState('');
+  const [zoneSearch, setZoneSearch] = useState('');
+  const [openedLocation, setOpenedLocation] = useState<string | null>(null);
+  const [reviewSlip, setReviewSlip] = useState<null | {
+    location: string;
+    locationLabel: string;
+    itemCount: number;
+    totalQty: number;
+    rows: Array<{
+      maHang: string;
+      tenHang: string;
+      dvt: string;
+      slThucTe: number;
+      soLanDem: number;
+      nguoiDem: string;
+      isOutside: boolean;
+    }>;
+  }>(null);
   const [recountZones, setRecountZones] = useState<RecountZone[]>([]);
   const [estimate, setEstimate] = useState<RecountEstimate | null>(null);
   const [formulaNote, setFormulaNote] = useState('');
@@ -533,6 +550,79 @@ export default function ZonePanel({
   const known = new Set(zones.map((z) => z.location));
   const extraSuggestions = suggestedLocations.filter((s) => s.trim() && !known.has(s.trim()));
 
+  const zoneDomId = (location: string) => `zone-row-${normLoc(location) || 'empty'}`;
+
+  const matchesQuery = (z: { location: string; locationLabel?: string; location_label?: string }, q: string) => {
+    const nq = normLoc(q);
+    if (!nq) return true;
+    return normLoc(z.location).includes(nq) || normLoc(zoneLabel(z)).includes(nq);
+  };
+
+  const filteredZones = useMemo(
+    () => zones.filter((z) => matchesQuery(z, zoneSearch)),
+    [zones, zoneSearch]
+  );
+
+  const findZoneByQuery = (q: string) => {
+    const trimmed = q.trim();
+    if (!trimmed) return { kind: 'empty' as const };
+    const nq = normLoc(trimmed);
+    const exact = zones.find((z) => normLoc(z.location) === nq || normLoc(z.locationLabel) === nq);
+    if (exact) return { kind: 'one' as const, zone: exact };
+    const hits = zones.filter((z) => matchesQuery(z, trimmed));
+    if (hits.length === 1) return { kind: 'one' as const, zone: hits[0] };
+    if (hits.length > 1) return { kind: 'many' as const, hits };
+    return { kind: 'none' as const };
+  };
+
+  const reviewLocation = async (location: string, locationLabel: string) => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const result = await fetchSlip(location);
+      if (!result.success) {
+        alert('❌ ' + (result.error || 'Không tải được vị trí'));
+        setBusy(false);
+        return;
+      }
+      setOpenedLocation(location);
+      setReviewSlip({
+        location,
+        locationLabel: result.meta?.locationLabel || locationLabel,
+        itemCount: Number(result.meta?.itemCount || 0),
+        totalQty: Number(result.meta?.totalQty || 0),
+        rows: Array.isArray(result.rows) ? result.rows : [],
+      });
+      requestAnimationFrame(() => {
+        document.getElementById(zoneDomId(location))?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      });
+    } catch {
+      alert('❌ Lỗi mạng khi xem vị trí');
+    }
+    setBusy(false);
+  };
+
+  const openQuickLocation = async () => {
+    const found = findZoneByQuery(zoneSearch);
+    if (found.kind === 'empty') {
+      alert('Gõ tên vị trí cần xem lại hoặc kiểm lại.');
+      return;
+    }
+    if (found.kind === 'none') {
+      alert(`Không thấy vị trí «${zoneSearch.trim()}».`);
+      return;
+    }
+    if (found.kind === 'many') {
+      setOpenedLocation(null);
+      return;
+    }
+    setZoneSearch(zoneLabel(found.zone));
+    await reviewLocation(found.zone.location, found.zone.locationLabel);
+  };
+
+  const openedZone = openedLocation != null ? zones.find((z) => normLoc(z.location) === normLoc(openedLocation)) : null;
+  const openedRecount = openedZone ? recountByLoc(openedZone.location) : undefined;
+
   return (
     <div className="card p-4 shadow border-0 rounded-4 bg-white mb-4">
       <div className="d-flex justify-content-between align-items-center mb-3 gap-2 flex-wrap">
@@ -584,6 +674,141 @@ export default function ZonePanel({
           </>
         ) : (
           <> Phiếu recheck để đối chiếu; khóa/mở khóa khu chỉ dành cho Phuong.</>
+        )}
+      </div>
+
+      <div className="border rounded-3 p-3 mb-3 bg-light">
+        <label className="form-label fw-bold mb-1" htmlFor="zone-quick-search-input">
+          Tìm vị trí nhanh
+        </label>
+        <div className="d-flex gap-2 flex-wrap">
+          <input
+            id="zone-quick-search-input"
+            className="form-control"
+            list="zone-quick-search-options"
+            placeholder="Gõ vị trí rồi Enter — xem lại hoặc kiểm lại"
+            value={zoneSearch}
+            onChange={(e) => setZoneSearch(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key !== 'Enter') return;
+              e.preventDefault();
+              void openQuickLocation();
+            }}
+            disabled={busy}
+            autoComplete="off"
+          />
+          <datalist id="zone-quick-search-options">
+            {zones.map((z) => (
+              <option key={`qs-${z.location || '__empty'}`} value={z.locationLabel} />
+            ))}
+            {extraSuggestions.map((s) => (
+              <option key={`qss-${s}`} value={s} />
+            ))}
+          </datalist>
+          <button
+            type="button"
+            className="btn btn-primary fw-bold text-nowrap"
+            disabled={busy || loading}
+            onClick={() => void openQuickLocation()}
+          >
+            Mở vị trí
+          </button>
+          {zoneSearch && (
+            <button
+              type="button"
+              className="btn btn-outline-secondary fw-bold"
+              disabled={busy}
+              onClick={() => {
+                setZoneSearch('');
+                setOpenedLocation(null);
+                setReviewSlip(null);
+              }}
+            >
+              Xóa tìm
+            </button>
+          )}
+        </div>
+        <div className="form-text">Gõ tên vị trí để mở nhanh, xem lại số đã kiểm, hoặc kiểm lại khu đó.</div>
+        {zoneSearch.trim() && filteredZones.length > 1 && !openedZone && (
+          <div className="small text-primary fw-bold mt-2">
+            {filteredZones.length} vị trí khớp — chọn một khu bên dưới, hoặc gõ đủ tên rồi Mở vị trí.
+          </div>
+        )}
+        {openedZone && (
+          <div className="mt-3 p-3 bg-white border rounded-3">
+            <div className="fw-bold mb-1">📍 {openedZone.locationLabel}</div>
+            <div className="small text-muted mb-2">
+              {openedZone.itemCount} mã · {openedZone.countRows} dòng · tổng SL {openedZone.totalQty}
+              {openedZone.locked ? ' · đã khóa' : ' · đang mở'}
+            </div>
+            <div className="d-flex flex-wrap gap-2">
+              <button
+                type="button"
+                className="btn btn-outline-primary btn-sm fw-bold"
+                disabled={busy}
+                onClick={() => void reviewLocation(openedZone.location, openedZone.locationLabel)}
+              >
+                Xem lại vị trí
+              </button>
+              {canRecount && openedZone.countRows > 0 && openedRecount?.status !== 'completed' && (
+                <button
+                  type="button"
+                  className="btn btn-outline-warning btn-sm fw-bold"
+                  disabled={busy}
+                  onClick={() => {
+                    if (openedRecount?.status === 'open') {
+                      onStartRecount?.(openedZone.location, openedZone.locationLabel);
+                    } else {
+                      void startRecount(openedZone.location, openedZone.locationLabel);
+                    }
+                  }}
+                >
+                  {openedRecount?.status === 'open' ? '📷 Tiếp tục quét kiểm lại' : '🔍 Kiểm lại khu vực'}
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+        {reviewSlip && (
+          <div className="mt-3">
+            <div className="d-flex justify-content-between align-items-center gap-2 flex-wrap mb-2">
+              <div className="fw-bold small">
+                Đã kiểm tại {reviewSlip.locationLabel}: {reviewSlip.itemCount} mã · tổng SL {reviewSlip.totalQty}
+              </div>
+              <button type="button" className="btn btn-sm btn-outline-secondary" onClick={() => setReviewSlip(null)}>
+                Đóng xem lại
+              </button>
+            </div>
+            {reviewSlip.rows.length === 0 ? (
+              <div className="small text-muted">Chưa có lượt đếm tại vị trí này.</div>
+            ) : (
+              <div className="table-responsive" style={{ maxHeight: 240, overflowY: 'auto' }}>
+                <table className="table table-sm mb-0 bg-white">
+                  <thead>
+                    <tr>
+                      <th>Mã</th>
+                      <th>Tên</th>
+                      <th className="text-end">SL</th>
+                      <th>Người đếm</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {reviewSlip.rows.map((r) => (
+                      <tr key={`${reviewSlip.location}-${r.maHang}`}>
+                        <td className="small">
+                          {r.maHang}
+                          {r.isOutside ? <span className="badge bg-warning text-dark ms-1">Ngoài DM</span> : null}
+                        </td>
+                        <td className="small">{r.tenHang}</td>
+                        <td className="text-end fw-bold">{r.slThucTe}</td>
+                        <td className="small">{r.nguoiDem || '—'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
         )}
       </div>
 
@@ -666,14 +891,21 @@ export default function ZonePanel({
         <div className="text-muted text-center py-2">⏳ Đang tải khu...</div>
       ) : zones.length === 0 ? (
         <div className="text-muted small">Chưa có lượt đếm theo vị trí. Khi lưu hàng, hãy chọn/ghi vị trí (vd: Kho thuốc, Sảnh).</div>
+      ) : filteredZones.length === 0 ? (
+        <div className="text-muted small">Không có vị trí khớp «{zoneSearch.trim()}».</div>
       ) : (
         <div className="list-group list-group-flush" style={{ maxHeight: 420, overflowY: 'auto' }}>
-          {zones.map((z) => {
+          {filteredZones.map((z) => {
             const rc = recountByLoc(z.location);
             const isActive =
               activeRecountLocation != null && normLoc(activeRecountLocation) === normLoc(z.location);
+            const isOpened = openedLocation != null && normLoc(openedLocation) === normLoc(z.location);
             return (
-              <div key={z.location || '__empty'} className="list-group-item px-0 py-3">
+              <div
+                key={z.location || '__empty'}
+                id={zoneDomId(z.location)}
+                className={`list-group-item px-0 py-3 ${isOpened ? 'bg-primary-subtle' : ''}`}
+              >
                 <div className="d-flex justify-content-between align-items-start gap-2 flex-wrap">
                   <div>
                     <div className="fw-bold">

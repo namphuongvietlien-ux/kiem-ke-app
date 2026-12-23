@@ -204,6 +204,11 @@ export default function Home() {
   }, [step]);
 
   useEffect(() => {
+    if (step !== 2 || !store || !userName) return;
+    void fetchHistory(viewSessionId);
+  }, [step, store, userName, viewSessionId]);
+
+  useEffect(() => {
     try {
       const saved = localStorage.getItem('kiemke_scan_qty_mode');
       if (saved === 'one' || saved === 'many') {
@@ -1161,6 +1166,7 @@ export default function Home() {
           setTimeout(() => searchInputRef.current?.focus(), 0);
         }
         if (!inRecount) loadProgress(store);
+        void fetchHistory(viewSessionId);
       } else {
         alert('❌ Lỗi từ server: ' + (result.error || 'không rõ'));
       }
@@ -1677,20 +1683,71 @@ export default function Home() {
 
         {/* BƯỚC 2: MÀN HÌNH CHÍNH PC */}
         {step === 2 && (
+          <div className="d-flex flex-column gap-3 gap-md-4">
+            <div className="card p-3 p-md-4 shadow border-0 rounded-4 bg-white">
+              <div className="d-flex justify-content-between align-items-center mb-3 gap-2 flex-wrap">
+                <h5 className="text-primary fw-bold m-0">📋 Lịch sử đã scan</h5>
+                <div className="d-flex gap-2">
+                  <button
+                    className="btn btn-sm btn-outline-secondary fw-bold"
+                    onClick={() => void fetchHistory(viewSessionId)}
+                    disabled={loadingHistory}
+                  >
+                    {loadingHistory ? '⏳' : '↻ Làm mới'}
+                  </button>
+                  <button className="btn btn-sm btn-outline-info fw-bold" onClick={() => {
+                    const sid = sessionCurrent ? null : exportSessionId;
+                    setViewSessionId(sid);
+                    setStep(5);
+                    fetchHistory(sid);
+                    setHistorySearchTerm("");
+                    setHistoryUserFilter("");
+                  }}>Xem đầy đủ</button>
+                </div>
+              </div>
+              <div className="small text-muted mb-2">
+                {loadingHistory
+                  ? 'Đang tải lịch sử đã đếm…'
+                  : historyTotal > 0
+                    ? `Đã đếm ${historyTotal} dòng${historyList.length !== historyTotal ? ` · đang hiện ${historyList.length}` : ''}.`
+                    : 'Chưa có dòng đã scan. Quét mã ở khung chức năng bên dưới.'}
+              </div>
+              {historyList.length === 0 && !loadingHistory ? (
+                <div className="text-muted small text-center py-3 bg-light rounded-3 border">Chưa có lịch sử đã scan.</div>
+              ) : (
+                <div className="table-responsive border rounded-3" style={{ maxHeight: 280, overflowY: 'auto' }}>
+                  <table className="table table-sm table-hover align-middle mb-0">
+                    <thead className="table-light sticky-top">
+                      <tr>
+                        <th>Thời gian</th>
+                        <th>Vị trí</th>
+                        <th>Mã</th>
+                        <th>Tên</th>
+                        <th className="text-end">SL</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {historyList.map((item) => (
+                        <tr key={item.id}>
+                          <td><small className="text-muted">{item.time}</small></td>
+                          <td><small>{item.location || '—'}</small></td>
+                          <td><strong className="text-primary">{item.maHang}</strong></td>
+                          <td className="small">{item.tenHang}</td>
+                          <td className="text-end fw-bold">{item.slThucTe}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+
           <div className="row g-3 g-md-4">
             <div className="col-lg-7">
               <div className="card p-3 p-md-4 shadow border-0 rounded-4 bg-white h-100">
                 <div className="d-flex justify-content-between align-items-center mb-3 gap-2 flex-wrap">
                   <h5 className="text-primary fw-bold m-0">🔍 Quét / tìm hàng</h5>
                   <div className="d-flex gap-2">
-                    <button className="btn btn-sm btn-outline-info fw-bold" onClick={() => {
-                      const sid = sessionCurrent ? null : exportSessionId;
-                      setViewSessionId(sid);
-                      setStep(5);
-                      fetchHistory(sid);
-                      setHistorySearchTerm("");
-                      setHistoryUserFilter("");
-                    }}>Lịch sử</button>
                     <button className="btn btn-sm btn-outline-secondary" onClick={() => setStep(1)}>Đổi kho</button>
                   </div>
                 </div>
@@ -2003,39 +2060,6 @@ export default function Home() {
                 )}
               </div>
 
-              {(sessionCurrent || viewSessionId || sessionPast[0] || reportSessionId) && (
-                <ZonePanel
-                  store={store}
-                  storeLabel={displayStoreName(store)}
-                  sessionId={exportSessionId}
-                  sessions={reportSessions}
-                  onSessionChange={(id) => {
-                    setReportSessionId(id);
-                    if (id && sessionCurrent && id === sessionCurrent.id) setViewSessionId(null);
-                    else if (id) setViewSessionId(id);
-                  }}
-                  canExportSlip
-                  canEdit={Boolean(isAdmin && reportSessionIsOpen)}
-                  canRecount={Boolean(!isViewer && reportSessionIsOpen)}
-                  userName={userName}
-                  suggestedLocations={locationOptions}
-                  activeRecountLocation={recountActive?.location ?? null}
-                  onStartRecount={(loc, label) => {
-                    setRecountActive({ location: loc, locationLabel: label });
-                    recountActiveRef.current = true;
-                    setLocation(loc);
-                    adoptConfirmedZone(loc);
-                    setIsNewLocation(false);
-                    setStep(2);
-                  }}
-                  onStopRecount={() => {
-                    setRecountActive(null);
-                    recountActiveRef.current = false;
-                    adoptConfirmedZone(locationRef.current);
-                  }}
-                />
-              )}
-
               <div className="card p-3 p-md-4 shadow border-0 rounded-4 bg-white mb-3 mb-md-4">
                 <h5 className="text-success fw-bold mb-3">📊 Tiến độ đợt đang kiểm</h5>
                 {(canViewAll || isKetoan) && reportSessions.length > 0 && (
@@ -2201,6 +2225,40 @@ export default function Home() {
                 )}
               </div>
             </div>
+          </div>
+
+            {(sessionCurrent || viewSessionId || sessionPast[0] || reportSessionId) && (
+              <ZonePanel
+                store={store}
+                storeLabel={displayStoreName(store)}
+                sessionId={exportSessionId}
+                sessions={reportSessions}
+                onSessionChange={(id) => {
+                  setReportSessionId(id);
+                  if (id && sessionCurrent && id === sessionCurrent.id) setViewSessionId(null);
+                  else if (id) setViewSessionId(id);
+                }}
+                canExportSlip
+                canEdit={Boolean(isAdmin && reportSessionIsOpen)}
+                canRecount={Boolean(!isViewer && reportSessionIsOpen)}
+                userName={userName}
+                suggestedLocations={locationOptions}
+                activeRecountLocation={recountActive?.location ?? null}
+                onStartRecount={(loc, label) => {
+                  setRecountActive({ location: loc, locationLabel: label });
+                  recountActiveRef.current = true;
+                  setLocation(loc);
+                  adoptConfirmedZone(loc);
+                  setIsNewLocation(false);
+                  setStep(2);
+                }}
+                onStopRecount={() => {
+                  setRecountActive(null);
+                  recountActiveRef.current = false;
+                  adoptConfirmedZone(locationRef.current);
+                }}
+              />
+            )}
           </div>
         )}
 
