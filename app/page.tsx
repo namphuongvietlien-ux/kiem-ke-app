@@ -103,6 +103,11 @@ export default function Home() {
   const scanQtyModeRef = useRef<'one' | 'many'>('many');
   const gunLookupRef = useRef(false);
   const autoSaveOneRef = useRef<(product: any) => Promise<boolean>>(async () => false);
+  const [zoneAsk, setZoneAsk] = useState<null | { from: string; to: string }>(null);
+  const zoneAskRef = useRef<null | { from: string; to: string }>(null);
+  const locationRef = useRef<string>("");
+  const confirmedLocationRef = useRef<string>("");
+  const recountActiveRef = useRef(false);
   const [barcodeCandidates, setBarcodeCandidates] = useState<any[]>([]);
   const [locationOptions, setLocationOptions] = useState<string[]>([]);
   const [isNewLocation, setIsNewLocation] = useState<boolean>(false);
@@ -181,6 +186,10 @@ export default function Home() {
       const opts = loadLocationOptions(paramStore);
       setLocationOptions(opts);
       setLocation(opts[0] || "");
+      locationRef.current = opts[0] || "";
+      confirmedLocationRef.current = (opts[0] || "").trim();
+      zoneAskRef.current = null;
+      setZoneAsk(null);
       setIsNewLocation(opts.length === 0);
       setStep(2);
       loadProgress(paramStore);
@@ -210,6 +219,79 @@ export default function Home() {
     try {
       localStorage.setItem('kiemke_scan_qty_mode', mode);
     } catch (e) {}
+    if (mode === 'one') {
+      confirmedLocationRef.current = locationRef.current.trim();
+      zoneAskRef.current = null;
+      setZoneAsk(null);
+    } else {
+      zoneAskRef.current = null;
+      setZoneAsk(null);
+    }
+  };
+
+  const zoneLabel = (loc: string) => loc.trim() || '(không có vị trí)';
+
+  const clearZoneAsk = () => {
+    zoneAskRef.current = null;
+    setZoneAsk(null);
+  };
+
+  const adoptConfirmedZone = (loc: string) => {
+    const trimmed = loc.trim();
+    confirmedLocationRef.current = trimmed;
+    locationRef.current = trimmed;
+    clearZoneAsk();
+  };
+
+  // 1 pcs: đổi khu / vị trí thì hỏi xác nhận. Chưa xác nhận thì lần quét sau không lưu vào khu mới.
+  const askZoneIfChanged = (nextLoc: string) => {
+    if (scanQtyModeRef.current !== 'one' || recountActiveRef.current) {
+      clearZoneAsk();
+      return false;
+    }
+    const to = nextLoc.trim();
+    const from = confirmedLocationRef.current;
+    if (to === from) {
+      clearZoneAsk();
+      return false;
+    }
+    const ask = { from, to };
+    zoneAskRef.current = ask;
+    setZoneAsk(ask);
+    setIsScanningLive(false);
+    return true;
+  };
+
+  const onePcsZoneBlocked = () => {
+    if (scanQtyModeRef.current !== 'one' || recountActiveRef.current) return false;
+    if (zoneAskRef.current) return true;
+    return locationRef.current.trim() !== confirmedLocationRef.current;
+  };
+
+  const finishZoneAnswer = () => {
+    if (scanSessionRef.current) {
+      scanLockRef.current = false;
+      setStep(2);
+      setIsScanningLive(true);
+    } else {
+      setTimeout(() => searchInputRef.current?.focus(), 0);
+    }
+  };
+
+  const confirmNewZone = () => {
+    const next = (zoneAskRef.current?.to ?? locationRef.current).trim();
+    setLocation(next);
+    setIsNewLocation(locationOptions.length === 0 || (next !== '' && !locationOptions.includes(next)));
+    adoptConfirmedZone(next);
+    finishZoneAnswer();
+  };
+
+  const keepOldZone = () => {
+    const prev = zoneAskRef.current?.from ?? confirmedLocationRef.current;
+    setLocation(prev);
+    setIsNewLocation(locationOptions.length === 0 || (prev !== '' && !locationOptions.includes(prev)));
+    adoptConfirmedZone(prev);
+    finishZoneAnswer();
   };
 
   const loadProgress = async (storeName: string) => {
@@ -459,7 +541,7 @@ export default function Home() {
 
   // Lấy thông tin sản phẩm + tồn hệ thống từ database rồi sang bước nhập số lượng.
   // Truyền maHang (chọn từ danh sách) hoặc code (kết quả quét).
-  type OpenProductResult = 'found' | 'choose' | 'confirm' | 'stopped' | 'missing' | 'error';
+  type OpenProductResult = 'found' | 'choose' | 'confirm' | 'stopped' | 'missing' | 'error' | 'zone';
   const openProduct = async (
     ref: { maHang?: string; code?: string },
     opts?: { fromScan?: boolean }
@@ -499,6 +581,13 @@ export default function Home() {
           checkCounted(result.product.maHang);
         }
         if (fromScan && scanQtyModeRef.current === 'one') {
+          if (onePcsZoneBlocked() || askZoneIfChanged(locationRef.current)) {
+            setSelectedProduct(null);
+            setSearchQuery("");
+            setSearchResults([]);
+            setStep(2);
+            return 'zone';
+          }
           const saved = await autoSaveOneRef.current(rememberedProduct);
           if (saved) return 'found';
         }
@@ -583,6 +672,13 @@ export default function Home() {
         checkCounted(result.product.maHang);
       }
       if (fromScan && scanQtyModeRef.current === 'one') {
+        if (onePcsZoneBlocked() || askZoneIfChanged(locationRef.current)) {
+          setSelectedProduct(null);
+          setSearchQuery("");
+          setSearchResults([]);
+          setStep(2);
+          return 'zone';
+        }
         const saved = await autoSaveOneRef.current(result.product);
         if (saved) return 'found';
       }
@@ -670,6 +766,11 @@ export default function Home() {
     setBarcodeCandidates([]);
     setCountQty("");
     setStep(2);
+    if (zoneAskRef.current) {
+      scanLockRef.current = true;
+      setIsScanningLive(false);
+      return;
+    }
     scanLockRef.current = false;
     setIsScanningLive(true);
   };
@@ -720,6 +821,10 @@ export default function Home() {
         askMissingCode(code, true);
         return;
       }
+      if (result === 'zone') {
+        setIsScanningLive(false);
+        return;
+      }
       if ((result === 'stopped' || result === 'error') && scanSessionRef.current) {
         resumeCameraScan();
       }
@@ -742,6 +847,13 @@ export default function Home() {
     if (!product) return;
     setSelectedProduct(product);
     if (pending.fromScan && scanQtyModeRef.current === 'one' && pending.kind === 'no-stock') {
+      if (onePcsZoneBlocked() || askZoneIfChanged(locationRef.current)) {
+        setSelectedProduct(null);
+        setSearchQuery("");
+        setSearchResults([]);
+        setStep(2);
+        return;
+      }
       void autoSaveOneRef.current(product).then((saved) => {
         if (!saved) setStep(3);
       });
@@ -1060,7 +1172,11 @@ export default function Home() {
     return saved;
   };
 
+  locationRef.current = location;
+  recountActiveRef.current = Boolean(recountActive);
+
   autoSaveOneRef.current = async (product: any) => {
+    if (onePcsZoneBlocked() || askZoneIfChanged(locationRef.current)) return false;
     const su = product?.scannedUnit;
     const useScannedAlt = Boolean(su?.ratio && su.dvt && su.dvt !== product.unit);
     return handleSave({
@@ -1089,14 +1205,23 @@ export default function Home() {
           <select 
             className="form-select form-select-lg bg-light border-primary"
             value={location}
-            onChange={(e) => setLocation(e.target.value)}
+            onChange={(e) => {
+              const next = e.target.value;
+              setLocation(next);
+              locationRef.current = next;
+              if (scanQtyMode === 'one' && step === 2) askZoneIfChanged(next);
+            }}
           >
             {locationOptions.map(loc => <option key={loc} value={loc}>{loc}</option>)}
           </select>
           <button 
             type="button" 
             className="btn btn-outline-primary fw-bold" 
-            onClick={() => { setIsNewLocation(true); setLocation(""); }}
+            onClick={() => {
+              setIsNewLocation(true);
+              setLocation("");
+              locationRef.current = "";
+            }}
           >
             Đổi vị trí
           </button>
@@ -1108,15 +1233,31 @@ export default function Home() {
             className="form-control form-control-lg bg-light border-primary" 
             placeholder="VD: Kệ A1 - Tầng 2" 
             value={location} 
-            onChange={(e) => setLocation(e.target.value)} 
-            onKeyDown={(e) => e.key === 'Enter' && onEnterSave()}
+            onChange={(e) => {
+              setLocation(e.target.value);
+              locationRef.current = e.target.value;
+            }} 
+            onBlur={() => {
+              if (scanQtyMode === 'one' && step === 2) askZoneIfChanged(locationRef.current);
+            }}
+            onKeyDown={(e) => {
+              if (e.key !== 'Enter') return;
+              if (scanQtyMode === 'one' && step === 2) askZoneIfChanged(locationRef.current);
+              onEnterSave();
+            }}
             autoFocus={locationOptions.length > 0}
           />
           {locationOptions.length > 0 && (
             <button 
               type="button" 
               className="btn btn-outline-secondary fw-bold" 
-              onClick={() => { setIsNewLocation(false); setLocation(locationOptions[0]); }}
+              onClick={() => {
+                const back = locationOptions[0];
+                setIsNewLocation(false);
+                setLocation(back);
+                locationRef.current = back;
+                if (scanQtyMode === 'one' && step === 2) askZoneIfChanged(back);
+              }}
             >
               Hủy
             </button>
@@ -1519,6 +1660,10 @@ export default function Home() {
                       const opts = loadLocationOptions(store);
                       setLocationOptions(opts);
                       setLocation(opts[0] || "");
+                      locationRef.current = opts[0] || "";
+                      confirmedLocationRef.current = (opts[0] || "").trim();
+                      zoneAskRef.current = null;
+                      setZoneAsk(null);
                       setIsNewLocation(opts.length === 0);
                     } 
                   }}
@@ -1595,9 +1740,26 @@ export default function Home() {
                   </div>
                   <div className="small text-muted mb-2">
                     {scanQtyMode === 'one'
-                      ? '1 pcs: quét xong lưu SL 1 và quét tiếp. Chỉ hỏi lại khi đổi khu / vị trí.'
+                      ? `1 pcs: quét xong lưu SL 1 vào khu «${zoneLabel(confirmedLocationRef.current)}» và quét tiếp. Không hỏi số lượng. Chỉ hỏi khi đổi khu / vị trí.`
                       : 'nhiều pcs: quét xong thì nhập số lượng như hiện tại.'}
                   </div>
+                  {zoneAsk && scanQtyMode === 'one' && (
+                    <div className="alert alert-warning mb-3" role="alertdialog" aria-labelledby="zone-ask-title">
+                      <div id="zone-ask-title" className="fw-bold">Đổi khu / vị trí?</div>
+                      <div>
+                        Bạn đổi từ «{zoneLabel(zoneAsk.from)}» sang «{zoneLabel(zoneAsk.to)}».
+                        Xác nhận khu mới trước khi các lần quét 1 pcs lưu vào đây.
+                      </div>
+                      <div className="d-flex flex-wrap gap-2 mt-2">
+                        <button type="button" className="btn btn-warning fw-bold" onClick={confirmNewZone}>
+                          Xác nhận khu mới
+                        </button>
+                        <button type="button" className="btn btn-outline-dark fw-bold" onClick={keepOldZone}>
+                          Giữ khu cũ
+                        </button>
+                      </div>
+                    </div>
+                  )}
                   {renderLocationField(() => searchInputRef.current?.focus())}
                   <label className="form-label fw-bold text-dark">Nhập mã hàng, mã vạch hoặc tên sản phẩm:</label>
                   <input 
@@ -1860,11 +2022,17 @@ export default function Home() {
                   activeRecountLocation={recountActive?.location ?? null}
                   onStartRecount={(loc, label) => {
                     setRecountActive({ location: loc, locationLabel: label });
+                    recountActiveRef.current = true;
                     setLocation(loc);
+                    adoptConfirmedZone(loc);
                     setIsNewLocation(false);
                     setStep(2);
                   }}
-                  onStopRecount={() => setRecountActive(null)}
+                  onStopRecount={() => {
+                    setRecountActive(null);
+                    recountActiveRef.current = false;
+                    adoptConfirmedZone(locationRef.current);
+                  }}
                 />
               )}
 
