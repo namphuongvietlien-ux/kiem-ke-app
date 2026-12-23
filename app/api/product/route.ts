@@ -1,6 +1,12 @@
 import { NextResponse } from 'next/server';
 import { db, fail } from '@/lib/supabase';
-import { catalogCodeKey, catalogEntryBlock, filterPickableMaHang, stoppedCatalogMessage } from '@/lib/catalog-active';
+import {
+  catalogCodeKey,
+  catalogEntryBlock,
+  catalogListBlock,
+  filterPickableByListStatus,
+  stoppedCatalogMessage,
+} from '@/lib/catalog-active';
 import { lookupRememberedOutside } from '@/lib/outside-remember-db';
 
 export const dynamic = 'force-dynamic';
@@ -80,7 +86,8 @@ export async function GET(request: Request) {
       }
 
       const lookupCode = code || maHang;
-      const blockedUnknown = await catalogEntryBlock([lookupCode]);
+      const blockedUnknown =
+        catalogListBlock(lookupCode) || (lookupCode ? await catalogEntryBlock([lookupCode]) : null);
       if (blockedUnknown) {
         return NextResponse.json({
           success: true,
@@ -127,7 +134,8 @@ export async function GET(request: Request) {
       });
     }
 
-    const blocked = await catalogEntryBlock([result.product.maHang]);
+    // scan_lookup đã chỉ trả mã tracked. Cổng còn lại là cột Trạng thái trên file, đọc trong bộ nhớ.
+    const blocked = catalogListBlock(result.product.maHang, result.product.name);
     if (blocked) {
       return NextResponse.json({
         success: true,
@@ -140,7 +148,7 @@ export async function GET(request: Request) {
 
     const su = result.product.scannedUnit;
     const rawCandidates = Array.isArray(result.candidates) ? result.candidates : [];
-    const allowedCandidates = await filterPickableMaHang(rawCandidates.map((c) => c.maHang));
+    const allowedCandidates = filterPickableByListStatus(rawCandidates.map((c) => c.maHang));
     const candidates = rawCandidates.filter((c) => allowedCandidates.has(catalogCodeKey(c.maHang)));
     if (rawCandidates.length > 0 && candidates.length === 0) {
       return NextResponse.json({

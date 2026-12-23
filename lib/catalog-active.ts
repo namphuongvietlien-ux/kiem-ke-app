@@ -76,6 +76,27 @@ function rowPickable(row: CatalogRow): boolean {
   return isCatalogPickable(row.tracked !== false, productListStatus(row.ma_hang));
 }
 
+/** Cổng trạng thái trên file, không hỏi lại DB. Dùng khi RPC đã lọc `tracked`. */
+export function catalogListBlock(
+  maHang: string,
+  ten?: string | null
+): { maHang: string; message: string } | null {
+  const code = String(maHang || '').trim();
+  if (!code) return null;
+  if (isCatalogPickable(true, productListStatus(code))) return null;
+  return { maHang: code, message: stoppedCatalogMessage(code, ten) };
+}
+
+export function filterPickableByListStatus(maHangs: string[]): Set<string> {
+  const allowed = new Set<string>();
+  for (const raw of maHangs) {
+    const code = String(raw || '').trim();
+    if (!code) continue;
+    if (isCatalogPickable(true, productListStatus(code))) allowed.add(catalogCodeKey(code));
+  }
+  return allowed;
+}
+
 export async function filterPickableMaHang(maHangs: string[]): Promise<Set<string>> {
   const uniq = [...new Set(maHangs.map((c) => String(c || '').trim()).filter(Boolean))];
   const allowed = new Set<string>();
