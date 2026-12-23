@@ -100,7 +100,7 @@ Quy tắc đọc file danh mục:
 ### 4.4 Khóa khu và phiếu recheck
 Dùng khi kiểm cuốn chiếu theo khu (Q7) trong lúc vẫn bán hàng.
 - Vị trí = ô `location` khi lưu đếm (vd: `Kho thuốc`, `Sảnh`). Chuẩn hóa bằng `kiemke.norm`.
-- **Xem từng vị trí:** panel `ZonePanel` hiện với **mọi tài khoản** (Phuong / admin / Ketoan / nhân viên) khi có đợt — **không ẩn**, **không cần PIN**.
+- **Xem từng vị trí:** panel `ZonePanel` hiện với **mọi tài khoản** (Phuong / admin / Ketoan / nhân viên) khi có đợt — **không ẩn**, **không cần PIN**. Trên màn đếm, thứ tự từ trên xuống: lịch sử đã scan, các chức năng quét / đợt / tiến độ, cuối cùng là panel khu. Ô **Tìm vị trí nhanh** mở một vị trí để xem lại số đã kiểm hoặc kiểm lại.
 - `POST /api/zones` `action: 'lock'|'unlock'` + PIN → `lock_zone` / `unlock_zone` (chỉ Phuong trên UI).
 - Trigger `counts_zone_guard`: khu đã khóa → không thêm/sửa/xóa dòng đếm của khu đó (lỗi `55000`). Muốn sửa sau recheck: **mở khóa** rồi sửa.
 - `GET /api/zones?store=` danh sách khu + trạng thái khóa (không PIN).
