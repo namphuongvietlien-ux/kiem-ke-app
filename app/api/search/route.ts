@@ -3,7 +3,7 @@ import { db, fail } from '@/lib/supabase';
 import { parseSessionId } from '@/lib/session';
 import { enrichReplaceSearchHits } from '@/lib/search-replace-enrich';
 import type { SearchHitBase } from '@/lib/search-replace-labels';
-import { catalogCodeKey, filterPickableMaHang } from '@/lib/catalog-active';
+import { catalogCodeKey, filterPickableByListStatus } from '@/lib/catalog-active';
 
 export const dynamic = 'force-dynamic';
 
@@ -30,7 +30,8 @@ export async function GET(request: Request) {
       dvt: string;
       catalog_kind?: string;
     }[];
-    const allowed = await filterPickableMaHang(raw.map((p) => p.ma_hang));
+    // search_products đã lọc tracked. Ẩn mã Ngừng theo dõi bằng bản trạng thái đi kèm app, không hỏi lại DB.
+    const allowed = filterPickableByListStatus(raw.map((p) => p.ma_hang));
     const base: SearchHitBase[] = raw
       .filter((p) => allowed.has(catalogCodeKey(p.ma_hang)))
       .slice(0, 20)

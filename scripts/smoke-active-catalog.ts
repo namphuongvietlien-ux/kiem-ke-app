@@ -2,7 +2,13 @@
  * Cổng mã đang theo dõi: cột Trạng thái của Danh sách hàng hóa, rồi tracked cho mã vắng mặt.
  * Chạy: npx --yes tsx scripts/smoke-active-catalog.ts
  */
-import { catalogCodeKey, isCatalogPickable, stoppedCatalogMessage } from '../lib/catalog-active';
+import {
+  catalogCodeKey,
+  catalogListBlock,
+  filterPickableByListStatus,
+  isCatalogPickable,
+  stoppedCatalogMessage,
+} from '../lib/catalog-active';
 import {
   STATUS_STOPPED,
   STATUS_TRACKING,
@@ -40,6 +46,13 @@ check('code key ignores case and space', catalogCodeKey('  blp1001 ') === 'BLP10
 check(
   'stopped message names the product',
   stoppedCatalogMessage('BLP1001', 'BA LÔ CỬA TRƯỚC') === 'Mã ngừng theo dõi — không kiểm kê: BA LÔ CỬA TRƯỚC'
+);
+check('in-memory gate allows B-101', catalogListBlock('B-101') === null);
+check('in-memory gate blocks LC001-1', catalogListBlock('LC001-1')?.maHang === 'LC001-1');
+check(
+  'in-memory search filter drops stopped SKU',
+  !filterPickableByListStatus(['B-101', 'LC001-1']).has('LC001-1') &&
+    filterPickableByListStatus(['B-101', 'LC001-1']).has('B-101')
 );
 
 if (failed) {
