@@ -18,6 +18,7 @@ import {
 } from '@/lib/nxtk-import';
 import { canViewAllName, isFullAdminName, isKetoanName, isViewerName } from '@/lib/adjust-auth';
 import ReplaceSkuHitList from '@/components/ReplaceSkuHitList';
+import ToolNav from '@/components/ToolNav';
 import {
   keepOrDefaultSessionId,
   sessionOptionLabel,
@@ -1562,6 +1563,14 @@ export default function Home() {
           </div>
         )}
 
+        {step > 0 && (canViewAll || isKetoan) && <ToolNav current="/" />}
+        {step > 0 && !canViewAll && !isKetoan && (
+          <div className="mb-3">
+            <a href="/huong-dan#kiem-ke" className="btn btn-outline-secondary btn-sm fw-bold">
+              Hướng dẫn đếm hàng
+            </a>
+          </div>
+        )}
         {(canViewAll || isKetoan) && step > 0 && (
           <div className="d-flex flex-wrap gap-2 mb-3">
             {canViewAll && (
@@ -1577,14 +1586,6 @@ export default function Home() {
                 {isExporting ? 'Đang xuất…' : 'Excel chênh lệch'}
               </button>
             )}
-            {canViewAll && (
-              <a className="btn btn-outline-success fw-bold" href="/cap-nhat-ban">
-                Cập nhật bán hàng
-              </a>
-            )}
-            <a className="btn btn-dark fw-bold" href="/bien-ban">
-              Biên bản mẫu K9
-            </a>
             <button
               type="button"
               className="btn btn-outline-dark fw-bold"
@@ -1596,10 +1597,6 @@ export default function Home() {
             >
               {isExporting ? 'Đang xuất…' : 'Biên bản cả CN'}
             </button>
-            <a className="btn btn-outline-info fw-bold" href="/phan-tich">Phân tích</a>
-            <a className="btn btn-outline-warning fw-bold text-dark" href="/can-tru">Cấn trừ</a>
-            <a className="btn btn-info fw-bold text-dark" href="/ke-toan">Kế toán</a>
-            <a className="btn btn-outline-success fw-bold" href="/misa-adjust">MISA</a>
           </div>
         )}
 
@@ -2143,24 +2140,8 @@ export default function Home() {
                         </button>
                         <div className="small text-muted mb-2">
                           Ưu tiên <strong>mẫu K9</strong> (nhập giải trình rồi xuất/in). Ký nhanh theo vị trí: panel Khu /
-                          vị trí → In biên bản A4.
+                          vị trí → In biên bản A4. Các thẻ khác nằm ở thanh nhóm phía trên.
                         </div>
-                        {canViewAll && (
-                          <>
-                            <a className="btn btn-outline-success w-100 fw-bold py-2 mb-2" href="/misa-adjust">
-                              📤 Xử lý lệch → xuất MISA
-                            </a>
-                            <a className="btn btn-outline-warning w-100 fw-bold py-2 mb-2 text-dark" href="/can-tru">
-                              ⚖️ Cấn trừ / nghi bán nhầm mã
-                            </a>
-                            <a className="btn btn-outline-info w-100 fw-bold py-2 mb-2" href="/phan-tich">
-                              📊 Phân tích báo cáo kiểm kê
-                            </a>
-                            <a className="btn btn-outline-dark w-100 fw-bold py-2 mb-2" href="/ke-toan">
-                              ✅ Kế toán xác nhận điều chỉnh
-                            </a>
-                          </>
-                        )}
                       </>
                     )}
                   </>
@@ -2190,16 +2171,7 @@ export default function Home() {
                         >
                           {isExporting ? '⏳ ĐANG XUẤT BIÊN BẢN...' : '📄 BIÊN BẢN CẢ CHI NHÁNH (EXCEL CŨ)'}
                         </button>
-                        {canViewAll && (
-                          <>
-                            <a className="btn btn-outline-info w-100 fw-bold py-2 mb-2" href="/phan-tich">
-                              📊 Phân tích báo cáo kiểm kê
-                            </a>
-                            <a className="btn btn-outline-warning w-100 fw-bold py-2 mb-2 text-dark" href="/can-tru">
-                              ⚖️ Cấn trừ / nghi bán nhầm mã
-                            </a>
-                          </>
-                        )}
+                        <div className="small text-muted mb-2">Các thẻ phân tích, cấn trừ, MISA nằm ở thanh nhóm phía trên.</div>
                       </>
                     )}
                   </>
