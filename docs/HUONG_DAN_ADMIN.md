@@ -15,10 +15,12 @@ Tài liệu thao tác cho người quản trị và kế toán. Logic kỹ thu�
 
 ---
 
+Thẻ chức năng được gom nhóm trên thanh điều hướng. Hướng dẫn từng thẻ (ai dùng, khi nào, các bước) nằm trên app tại [`/huong-dan`](/huong-dan).
+
 ## Mục lục
 
 1. [Đăng nhập & PIN](#1-đăng-nhập--pin)
-2. [Trang Kiểm kê (home) — đợt, báo cáo Excel, khu](#2-trang-kiểm-kê-home--đợt-báo-cáo-excel-khu)
+2. [Trang Kiểm kê (home) — đợt, báo cáo Excel, khu](#2-trang-kiểm-kê-home--đợt-báo-cáo-excel-khu). Thanh nhóm: Kiểm kê · Báo cáo · Xử lý lệch · MISA · Sửa số · Hướng dẫn.
 3. [Mở đợt / nạp tồn / chốt / hủy](#3-mở-đợt--nạp-tồn--chốt--hủy)
 4. [Xuất Excel báo cáo (DaKiem / ChenhLech…)](#4-xuất-excel-báo-cáo-dakiem--chenhlech)
 5. [Thanh công cụ báo cáo (ReportWorkbench)](#5-thanh-công-cụ-báo-cáo-reportworkbench)
@@ -192,7 +194,7 @@ Giá trị **tiền** không nằm trong Excel chốt này — xem ở `/phan-ti
 
 Các trang sau dùng chung khung tải báo cáo:
 
-`/phan-tich` · `/can-tru` · `/ban-du` · `/ke-toan` · `/misa-adjust` · `/misa-transfer` · `/chenh-lech-q7` · (điều hướng từ ToolNav)
+`/phan-tich` · `/can-tru` · `/ban-du` · `/ke-toan` · `/misa-adjust` · `/misa-transfer` · `/chenh-lech-q7` · (điều hướng từ ToolNav theo 5 nhóm: Kiểm kê, Báo cáo, Xử lý lệch, MISA, Sửa số). Hướng dẫn từng thẻ: `/huong-dan`.
 
 ### Cách tải số
 
