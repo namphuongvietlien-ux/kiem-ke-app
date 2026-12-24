@@ -31,7 +31,7 @@ export const TOOL_GROUPS: ToolGroup[] = [
         when: 'Trong suốt đợt kiểm kê: đếm, sửa lịch sử (Phuong), xuất Excel chênh lệch và biên bản cả chi nhánh.',
         steps: [
           'Nhập tên, chọn kho, bấm Bắt đầu làm việc.',
-          'Nhân viên: quét mã hoặc tìm tên, nhập số lượng, lưu theo vị trí.',
+          'Nhân viên: quét mã hoặc tìm tên, nhập số lượng, lưu theo vị trí. Súng trên máy tính: beep ngắn khi được quét tiếp; lỗi dừng quét thì beep dài và đọc lỗi.',
           'Phuong: mở đợt (danh mục + tồn kho), khóa khu sau khi kiểm xong vị trí, rồi chốt số khi xong.',
           'Phuong/admin: chọn kỳ kiểm kê rồi tải Excel chênh lệch. Biên bản mẫu K9 mở ở thẻ riêng.',
         ],
