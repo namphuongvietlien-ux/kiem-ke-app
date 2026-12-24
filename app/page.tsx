@@ -90,6 +90,7 @@ export default function Home() {
   const [nxtkByMa, setNxtkByMa] = useState<Record<string, NxtkAgg>>({});
   const [nxtkHint, setNxtkHint] = useState('');
   const [loadError, setLoadError] = useState<string>("");
+  const [scanStopMessage, setScanStopMessage] = useState<string>("");
 
   const [isScanningLive, setIsScanningLive] = useState<boolean>(false);
   const [scanSession, setScanSession] = useState<boolean>(false);
@@ -103,6 +104,11 @@ export default function Home() {
   const [scanQtyMode, setScanQtyMode] = useState<'one' | 'many'>('many');
   const scanQtyModeRef = useRef<'one' | 'many'>('many');
   const gunLookupRef = useRef(false);
+  const gunScanActiveRef = useRef(false);
+  const gunStopMessageRef = useRef('');
+  const gunQueueRef = useRef<string[]>([]);
+  const gunPauseRef = useRef(false);
+  const drainGunQueueRef = useRef<() => Promise<void>>(async () => {});
   const autoSaveOneRef = useRef<(product: any) => Promise<boolean>>(async () => false);
   const [zoneAsk, setZoneAsk] = useState<null | { from: string; to: string }>(null);
   const zoneAskRef = useRef<null | { from: string; to: string }>(null);
@@ -203,6 +209,13 @@ export default function Home() {
       searchInputRef.current.focus();
     }
   }, [step]);
+
+  useEffect(() => {
+    if (step === 2 && !pendingConfirm && barcodeCandidates.length === 0) {
+      gunPauseRef.current = false;
+      void drainGunQueueRef.current();
+    }
+  }, [step, pendingConfirm, barcodeCandidates.length]);
 
   useEffect(() => {
     if (step !== 2 || !store || !userName) return;
@@ -548,11 +561,21 @@ export default function Home() {
   // Lấy thông tin sản phẩm + tồn hệ thống từ database rồi sang bước nhập số lượng.
   // Truyền maHang (chọn từ danh sách) hoặc code (kết quả quét).
   type OpenProductResult = 'found' | 'choose' | 'confirm' | 'stopped' | 'missing' | 'error' | 'zone';
+  const ZONE_GUN_STOP =
+    'Chưa xác nhận đổi khu / vị trí. Hãy xác nhận khu mới hoặc giữ khu cũ trước khi quét tiếp.';
   const openProduct = async (
     ref: { maHang?: string; code?: string },
-    opts?: { fromScan?: boolean }
+    opts?: { fromScan?: boolean; fromGun?: boolean }
   ): Promise<OpenProductResult> => {
     const fromScan = Boolean(opts?.fromScan);
+    const fromGun = Boolean(opts?.fromGun);
+    const reportScanProblem = (message: string) => {
+      if (fromGun) {
+        gunStopMessageRef.current = message;
+        return;
+      }
+      alert(message);
+    };
     const qs = new URLSearchParams({ store });
     if (ref.maHang) qs.set('maHang', ref.maHang);
     else if (ref.code) qs.set('code', ref.code);
@@ -560,7 +583,7 @@ export default function Home() {
       const res = await fetch(`/api/product?${qs.toString()}`);
       const result = await res.json();
       if (!result.success) {
-        alert("❌ Lỗi tải sản phẩm: " + (result.error || "không rõ"));
+        reportScanProblem("❌ Lỗi tải sản phẩm: " + (result.error || "không rõ"));
         return 'error'; // đã báo lỗi, không chuyển sang form hàng ngoài danh mục
       }
       if (result.rememberedOutside && result.product) {
@@ -592,11 +615,13 @@ export default function Home() {
             setSearchQuery("");
             setSearchResults([]);
             setStep(2);
+            if (fromGun) gunStopMessageRef.current = ZONE_GUN_STOP;
             return 'zone';
           }
           const saved = await autoSaveOneRef.current(rememberedProduct);
           if (saved) return 'found';
         }
+        gunPauseRef.current = true;
         setStep(3);
         return 'found';
       }
@@ -604,7 +629,7 @@ export default function Home() {
       if (!result.found) {
         setBarcodeCandidates([]);
         if (result.stopped) {
-          alert(result.message || "Mã ngừng theo dõi — không kiểm kê.");
+          reportScanProblem(result.message || "Mã ngừng theo dõi — không kiểm kê.");
           return 'stopped'; // không mở form ngoài danh mục
         }
         return 'missing';
@@ -626,6 +651,7 @@ export default function Home() {
           setSearchQuery("");
           setSearchResults([]);
           setSelectedProduct(null);
+          gunPauseRef.current = true;
           setStep(2);
           return 'choose';
         }
@@ -647,6 +673,7 @@ export default function Home() {
           counted: result.counted || null,
           fromScan,
         });
+        gunPauseRef.current = true;
         setStep(2);
         return 'confirm';
       }
@@ -683,16 +710,18 @@ export default function Home() {
           setSearchQuery("");
           setSearchResults([]);
           setStep(2);
+          if (fromGun) gunStopMessageRef.current = ZONE_GUN_STOP;
           return 'zone';
         }
         const saved = await autoSaveOneRef.current(result.product);
         if (saved) return 'found';
       }
+      gunPauseRef.current = true;
       setStep(3);
       return 'found';
     } catch (err) {
       console.error("Lỗi tải sản phẩm:", err);
-      alert("❌ Lỗi mạng, không thể tải sản phẩm!");
+      reportScanProblem("❌ Lỗi mạng, không thể tải sản phẩm!");
       return 'error';
     }
   };
@@ -711,29 +740,127 @@ export default function Home() {
     setSelectedProduct(null);
     setBarcodeCandidates([]);
     setPendingConfirm({ code: c, kind: 'missing', fromScan });
+    gunPauseRef.current = true;
     setStep(2);
+  };
+
+  const speakableScanError = (text: string) =>
+    String(text || '')
+      .replace(/[❌⚠️]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+  const announceScanStop = (message: string) => {
+    const spoken = speakableScanError(message) || 'Không quét tiếp được.';
+    setScanStopMessage(spoken);
+    unlockAudio();
+    playErrorBeep();
+    try {
+      window.speechSynthesis?.cancel();
+      const utter = new SpeechSynthesisUtterance(`Dừng scan. ${spoken}`);
+      utter.lang = 'vi-VN';
+      utter.rate = 1;
+      window.speechSynthesis?.speak(utter);
+    } catch (e) {}
+  };
+
+  const clearScanStop = () => {
+    gunStopMessageRef.current = '';
+    setScanStopMessage('');
+    try {
+      window.speechSynthesis?.cancel();
+    } catch (e) {}
   };
 
   const submitGunScan = async (raw: string) => {
     const typed = String(raw || '').trim();
-    if (!typed || !sessionCurrent || gunLookupRef.current) return;
+    if (!typed) return;
+    unlockAudio();
+    gunStopMessageRef.current = '';
+    setScanStopMessage('');
+    if (loadingSession) {
+      gunQueueRef.current = [];
+      announceScanStop('Đang tải đợt kiểm kê. Hãy đợi rồi quét lại.');
+      return;
+    }
+    if (!sessionCurrent) {
+      gunQueueRef.current = [];
+      announceScanStop(
+        'Kho chưa có đợt kiểm kê đang mở. Hãy nhờ Admin mở đợt kiểm kê (lấy tồn kho) trước.'
+      );
+      return;
+    }
     gunLookupRef.current = true;
+    gunScanActiveRef.current = true;
     if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
     searchSeqRef.current += 1;
     setIsSearching(false);
     try {
-      const result = await openProduct({ code: typed }, { fromScan: true });
+      const result = await openProduct({ code: typed }, { fromScan: true, fromGun: true });
       if (result === 'missing') {
+        gunQueueRef.current = [];
         askMissingCode(typed, true);
         return;
       }
-      if (result === 'stopped' || result === 'error') {
-        setTimeout(() => searchInputRef.current?.focus(), 0);
+      if (result === 'choose' || result === 'confirm') {
+        gunQueueRef.current = [];
+        return;
       }
+      const stopMessage =
+        gunStopMessageRef.current ||
+        (result === 'zone'
+          ? ZONE_GUN_STOP
+          : result === 'stopped'
+            ? 'Mã ngừng theo dõi — không kiểm kê.'
+            : result === 'error'
+              ? 'Lỗi tải sản phẩm.'
+              : '');
+      if (stopMessage) {
+        gunQueueRef.current = [];
+        announceScanStop(stopMessage);
+        if (result === 'stopped' || result === 'error' || result === 'zone' || result === 'found') {
+          setTimeout(() => searchInputRef.current?.focus(), 0);
+        }
+        return;
+      }
+      clearScanStop();
+      // 1 pcs đã lưu xong thì beep xác nhận trong handleSave. nhiều pcs chỉ beep sau khi lưu số lượng.
     } finally {
+      gunScanActiveRef.current = false;
       gunLookupRef.current = false;
     }
   };
+
+  const enqueueGunScan = (raw: string) => {
+    const typed = String(raw || '').trim();
+    if (!typed) return;
+    unlockAudio();
+    gunQueueRef.current.push(typed);
+    setSearchQuery('');
+    setSearchResults([]);
+    if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
+    searchSeqRef.current += 1;
+    setIsSearching(false);
+    void drainGunQueueRef.current();
+  };
+
+  const drainGunQueue = async () => {
+    if (gunLookupRef.current) return;
+    if (!gunQueueRef.current.length) return;
+    if (step !== 2 || gunPauseRef.current || pendingConfirm || barcodeCandidates.length > 0) return;
+    const next = gunQueueRef.current.shift();
+    if (!next) return;
+    await submitGunScan(next);
+    if (
+      gunQueueRef.current.length &&
+      !gunLookupRef.current &&
+      !gunPauseRef.current &&
+      !gunStopMessageRef.current
+    ) {
+      void drainGunQueue();
+    }
+  };
+  drainGunQueueRef.current = drainGunQueue;
 
   // AudioContext phải được tạo/resume ngay trong thao tác chạm của người dùng (iOS chặn nếu không), nên mở khóa khi bấm nút quét.
   const unlockAudio = () => {
@@ -744,9 +871,10 @@ export default function Home() {
     } catch (e) {}
   };
 
-  // Phát tiếng "bíp" ngắn giống máy quét mã vạch siêu thị
+  // Beep ngắn: camera đọc được mã, hoặc súng máy tính đã xong và được quét mã tiếp
   const playBeep = () => {
     try {
+      unlockAudio();
       const ctx = audioCtxRef.current;
       if (!ctx) return;
       const oscillator = ctx.createOscillator();
@@ -758,6 +886,24 @@ export default function Home() {
       gain.connect(ctx.destination);
       oscillator.start();
       oscillator.stop(ctx.currentTime + 0.1);
+    } catch (e) {}
+  };
+
+  // Beep dài khi súng trên máy tính gặp lỗi và không quét liên tục được
+  const playErrorBeep = () => {
+    try {
+      unlockAudio();
+      const ctx = audioCtxRef.current;
+      if (!ctx) return;
+      const oscillator = ctx.createOscillator();
+      const gain = ctx.createGain();
+      oscillator.type = 'square';
+      oscillator.frequency.value = 420;
+      gain.gain.value = 0.22;
+      oscillator.connect(gain);
+      gain.connect(ctx.destination);
+      oscillator.start();
+      oscillator.stop(ctx.currentTime + 0.85);
     } catch (e) {}
   };
 
@@ -976,8 +1122,15 @@ export default function Home() {
     const countedAlready = auto?.alreadyCounted ?? alreadyCounted;
     const countedByName = auto?.countedBy ?? countedBy;
     const silent = Boolean(auto);
+    const reportSaveProblem = (message: string) => {
+      if (gunScanActiveRef.current) {
+        gunStopMessageRef.current = message;
+        return;
+      }
+      if (!silent) alert(message);
+    };
     if (isViewer) {
-      if (!silent) alert('Tài khoản admin chỉ được xem, không ghi số kiểm kê.');
+      reportSaveProblem('Tài khoản admin chỉ được xem, không ghi số kiểm kê.');
       return false;
     }
     if (!product) return false;
@@ -1163,16 +1316,25 @@ export default function Home() {
         setCountQty('');
         if (scanSessionRef.current) resumeCameraScan();
         else {
+          gunPauseRef.current = false;
           setStep(2);
-          setTimeout(() => searchInputRef.current?.focus(), 0);
+          playBeep();
+          setTimeout(() => {
+            searchInputRef.current?.focus();
+            void drainGunQueueRef.current();
+          }, 0);
         }
         if (!inRecount) loadProgress(store);
         void fetchHistory(viewSessionId);
       } else {
-        alert('❌ Lỗi từ server: ' + (result.error || 'không rõ'));
+        const saveError = '❌ Lỗi từ server: ' + (result.error || 'không rõ');
+        if (gunScanActiveRef.current) gunStopMessageRef.current = saveError;
+        else alert(saveError);
       }
     } catch (err) {
-      alert('❌ Lỗi mạng, không thể kết nối đến máy chủ!');
+      const netError = '❌ Lỗi mạng, không thể kết nối đến máy chủ!';
+      if (gunScanActiveRef.current) gunStopMessageRef.current = netError;
+      else alert(netError);
     }
 
     setIsSaving(false);
@@ -1815,6 +1977,11 @@ export default function Home() {
                     </div>
                   )}
                   {renderLocationField(() => searchInputRef.current?.focus())}
+                  {scanStopMessage && (
+                    <div className="alert alert-danger fw-bold mb-3" role="alert" data-scan-stop="1">
+                      Dừng scan: {scanStopMessage}
+                    </div>
+                  )}
                   <label className="form-label fw-bold text-dark">Nhập mã hàng, mã vạch hoặc tên sản phẩm:</label>
                   <input 
                     ref={searchInputRef}
@@ -1826,10 +1993,10 @@ export default function Home() {
                     onKeyDown={(e) => {
                       if (e.key !== 'Enter') return;
                       e.preventDefault();
-                      void submitGunScan(e.currentTarget.value);
+                      enqueueGunScan(e.currentTarget.value);
                     }}
                     autoComplete="off"
-                    disabled={!sessionCurrent}
+                    disabled={loadingSession}
                   />
                 </div>
 
@@ -2246,6 +2413,11 @@ export default function Home() {
                       : 'Ngoài danh mục — nhập tên, size, giá & số lượng'
                     : 'Xác nhận số lượng thực tế'}
                 </h4>
+                {scanStopMessage && (
+                  <div className="alert alert-danger fw-bold mb-3" role="alert" data-scan-stop="1">
+                    Dừng scan: {scanStopMessage}
+                  </div>
+                )}
 
                 {selectedProduct.scannedUnit?.ratio && selectedProduct.scannedUnit.dvt !== selectedProduct.unit && (
                   <div className="alert alert-warning fw-bold py-2">
