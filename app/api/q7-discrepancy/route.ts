@@ -1,6 +1,5 @@
 import { NextResponse } from 'next/server';
 import { db, fail } from '@/lib/supabase';
-import { allowReadAccess } from '@/lib/admin-auth';
 import { resolveReportSession } from '@/lib/session';
 import { STORE_LIST } from '@/lib/stores';
 import { type SurplusSaleWorkspacePayload } from '@/lib/surplus-sale';
@@ -75,13 +74,9 @@ async function loadSurplus(sessionId: number): Promise<Map<string, number>> {
   return map;
 }
 
-/** Tổng hợp chênh lệch chi nhánh ↔ Q7. Chỉ đọc. */
-export async function GET(request: Request) {
+/** Tổng hợp chênh lệch chi nhánh ↔ Q7. Chỉ đọc, không cần PIN. */
+export async function GET() {
   try {
-    const params = new URL(request.url).searchParams;
-    const auth = allowReadAccess(request, params.get('pin'), params.get('user'));
-    if (!auth.ok) return NextResponse.json({ success: false, error: auth.error }, { status: auth.status });
-
     const q7Session = await resolveReportSession(Q7_COUNT_STORE.name, null);
     if (!q7Session) {
       return NextResponse.json({ success: false, error: 'Kho Q7 chưa có đợt kiểm kê' }, { status: 404 });

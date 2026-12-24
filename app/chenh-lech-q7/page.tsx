@@ -5,7 +5,6 @@ import 'bootstrap/dist/css/bootstrap.min.css';
 import * as XLSX from 'xlsx';
 import ToolNav from '@/components/ToolNav';
 import { downloadWorkbook } from '@/lib/browser-export';
-import { canViewAllName, isKetoanName, isViewerName } from '@/lib/adjust-auth';
 import {
   MATCH_RULE,
   buildQ7DiscrepancyWorkbookRows,
@@ -46,35 +45,17 @@ type ApiPlan = Q7DiscrepancyPlan & {
 };
 
 export default function ChenhLechQ7Page() {
-  const [userName, setUserName] = useState('');
-  const [pin, setPin] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [plan, setPlan] = useState<ApiPlan | null>(null);
   const [storeFilter, setStoreFilter] = useState('all');
   const [dirFilter, setDirFilter] = useState<'all' | 'q7_to_cn' | 'cn_to_q7' | 'remain'>('all');
 
-  React.useEffect(() => {
-    setUserName(localStorage.getItem('kiemke_username') || '');
-  }, []);
-
-  const pinOptional = isViewerName(userName) || isKetoanName(userName);
-  const canLoad = canViewAllName(userName) || isKetoanName(userName);
-
   const load = async () => {
-    if (!canLoad) {
-      setErr('Trang này dành cho Phuong, admin hoặc Ketoan.');
-      return;
-    }
-    if (!pinOptional && !pin.trim()) {
-      setErr('Nhập PIN quản trị');
-      return;
-    }
     setBusy(true);
     setErr('');
     try {
-      const qs = new URLSearchParams({ user: userName, pin: pin.trim() });
-      const res = await fetch(`/api/q7-discrepancy?${qs}`);
+      const res = await fetch('/api/q7-discrepancy');
       const json = await res.json();
       if (!json.success) throw new Error(json.error || 'Không tải được tổng hợp');
       setPlan(json as ApiPlan);
@@ -84,6 +65,10 @@ export default function ChenhLechQ7Page() {
       setBusy(false);
     }
   };
+
+  React.useEffect(() => {
+    void load();
+  }, []);
 
   const lines = useMemo(() => {
     if (!plan) return [] as TransferPlanLine[];
@@ -163,21 +148,9 @@ export default function ChenhLechQ7Page() {
       <div className="card mb-3" id="the-tong-hop-q7">
         <div className="card-body">
           <div className="fw-bold mb-2">Tổng hợp chênh lệch với K9 Quận 7</div>
-          <div className="row g-2 align-items-end">
-            <div className="col-md-3">
-              <label className="form-label small mb-1">Tên</label>
-              <input className="form-control" value={userName} onChange={(e) => setUserName(e.target.value)} />
-            </div>
-            <div className="col-md-3">
-              <label className="form-label small mb-1">PIN {pinOptional ? '(không bắt buộc)' : ''}</label>
-              <input className="form-control" type="password" value={pin} onChange={(e) => setPin(e.target.value)} />
-            </div>
-            <div className="col-md-3">
-              <button className="btn btn-primary fw-bold" disabled={busy} onClick={load}>
-                {busy ? 'Đang tải…' : 'Tải tổng hợp'}
-              </button>
-            </div>
-          </div>
+          <button className="btn btn-primary fw-bold" disabled={busy} onClick={load}>
+            {busy ? 'Đang tải…' : 'Tải lại tổng hợp'}
+          </button>
           {err && <div className="alert alert-danger mt-3 mb-0">{err}</div>}
           <p className="small mt-3 mb-0">{plan?.rule || MATCH_RULE}</p>
         </div>
