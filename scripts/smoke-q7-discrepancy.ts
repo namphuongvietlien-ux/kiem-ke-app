@@ -3,7 +3,9 @@
  * Chạy: npx tsx scripts/smoke-q7-discrepancy.ts
  */
 import { STORE_LIST } from '../lib/stores';
+import { isMedicalSupply } from '../lib/medical-supply';
 import { buildQ7DiscrepancyPlan, stockKey, type LiveStockMap } from '../lib/q7-discrepancy';
+import { buildQ7Followup, priceSourceOf, type CatalogPrice } from '../lib/q7-followup';
 
 function assert(cond: unknown, msg: string) {
   if (!cond) throw new Error(msg);
@@ -35,6 +37,7 @@ const plan = buildQ7DiscrepancyPlan(
         { maHang: 'SKU-A', tenHang: 'A', dvt: 'Gói', slHeThong: 10, slThucTe: 14, daKiem: true, ngoaiDanhMuc: false },
         { maHang: 'SKU-B', tenHang: 'B', dvt: 'Gói', slHeThong: 8, slThucTe: 3, daKiem: true, ngoaiDanhMuc: false },
         { maHang: 'SKU-C', tenHang: 'C', dvt: 'Gói', slHeThong: 5, slThucTe: null, daKiem: false, ngoaiDanhMuc: false },
+        { maHang: 'HVTTEST', tenHang: 'Gạc', dvt: 'Gói', slHeThong: 10, slThucTe: 2, daKiem: true, ngoaiDanhMuc: false },
       ],
     },
     {
@@ -64,7 +67,9 @@ const plan = buildQ7DiscrepancyPlan(
   new Map([
     ['SKU-A', 1000],
     ['SKU-B', 2000],
-  ])
+    ['HVTTEST', 500],
+  ]),
+  new Map([['HVTTEST', 'VT']])
 );
 
 const phA = plan.lines.find((l) => l.storeShort === ph.short && l.maHang === 'SKU-A')!;
@@ -80,6 +85,81 @@ assert(phB.qtyCnToQ7 === 4, 'CN→Q7 không vượt tồn CN hiện tại 4');
 assert(phB.conLai === -1, 'còn thiếu 1 vì CN chỉ còn 4');
 assert(!plan.lines.some((l) => l.maHang === 'SKU-C'), 'mã chưa kiểm không vào phương án');
 assert(plan.totals.q7ToCnQty === 5, 'tổng Q7→CN = tồn Q7 xuất được');
+assert(isMedicalSupply('HVTTEST', 'VT'), 'HVT là vật tư');
+assert(!isMedicalSupply('TLP1007', 'VS'), 'hàng hóa không phải vật tư');
+assert(!plan.lines.some((l) => l.maHang === 'HVTTEST'), 'vật tư không vào điều chuyển');
+assert(priceSourceOf({ cost_price: 0, average_cost: 0, last_purchase_price: 0, price: 1500 }).source === 'sale', 'dùng giá bán khi vốn trống');
+
+const catalog = new Map<string, CatalogPrice>([
+  ['SKU-A', { unitPrice: 1000, source: 'sale', skuIndustry: 'VS', costPrice: 0, averageCost: 0, lastPurchasePrice: 0, salePrice: 1000 }],
+  ['SKU-B', { unitPrice: 2000, source: 'sale', skuIndustry: 'VS', costPrice: 0, averageCost: 0, lastPurchasePrice: 0, salePrice: 2000 }],
+  ['HVTTEST', { unitPrice: 500, source: 'sale', skuIndustry: 'VT', costPrice: 0, averageCost: 0, lastPurchasePrice: 0, salePrice: 500 }],
+]);
+const follow = buildQ7Followup({
+  stores: [
+    {
+      storeShort: ph.short,
+      warehouseCode: 'PH',
+      sessionId: 8,
+      stockTakenAt: '2026-12-03',
+      live: live([['SKU-A', 'Gói', 4]]),
+      rows: [
+        { maHang: 'SKU-A', tenHang: 'A', dvt: 'Gói', slHeThong: 10, slThucTe: 14, daKiem: true, ngoaiDanhMuc: false },
+        { maHang: 'SKU-B', tenHang: 'B', dvt: 'Gói', slHeThong: 8, slThucTe: 3, daKiem: true, ngoaiDanhMuc: false },
+      ],
+    },
+  ],
+  q7: {
+    storeShort: q7.short,
+    warehouseCode: 'Q7',
+    sessionId: 13,
+    stockTakenAt: '2026-12-21',
+    live: live([['SKU-A', 'Gói', 5]]),
+    rows: [{ maHang: 'SKU-A', tenHang: 'A', dvt: 'Gói', slHeThong: 6, slThucTe: 5, daKiem: true, ngoaiDanhMuc: false }],
+  },
+  catalog,
+  outside: [
+    {
+      id: 1,
+      sessionId: 13,
+      storeShort: q7.short,
+      maHang: 'NDM-1',
+      maVach: '1',
+      ten: 'Ngoài',
+      dvt: 'Cái',
+      qty: 2,
+      price: 10000,
+      location: '',
+      userName: 'A',
+      countedAt: '2026-12-22',
+    },
+    {
+      id: 2,
+      sessionId: 8,
+      storeShort: ph.short,
+      maHang: 'NDM-2',
+      maVach: '',
+      ten: 'Ngoài CN',
+      dvt: 'Cái',
+      qty: 3,
+      price: null,
+      location: '',
+      userName: 'A',
+      countedAt: '2026-12-04',
+    },
+  ],
+  moves: [],
+  lastCountAt: new Map(),
+  stoppedStock: [],
+  bookByStoreMa: new Map(),
+  liveByWh: new Map(),
+});
+const phValue = follow.inventory.find((r) => r.sessionId === 8)!;
+const q7Value = follow.inventory.find((r) => r.sessionId === 13)!;
+assert(phValue.inValue === 14 * 1000 + 3 * 2000, 'giá trị PH = SL kiểm × giá bán');
+assert(phValue.outNoPriceLines === 1 && phValue.outValue === 0, 'ngoài DM chi nhánh chưa giá');
+assert(q7Value.outValue === 20000, 'ngoài DM Q7 dùng giá đã lưu');
+assert(follow.priceCatalog.usedSource === 'giá bán', 'báo nguồn giá bán');
 void q7;
 
 console.log('smoke-q7-discrepancy ok');

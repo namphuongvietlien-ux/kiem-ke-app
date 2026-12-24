@@ -13,12 +13,22 @@ import {
   type Q7DiscrepancyPlan,
   type TransferPlanLine,
 } from '@/lib/q7-discrepancy';
+import type { Q7Followup } from '@/lib/q7-followup';
 
 const fmt = (n: number | null | undefined) =>
   n == null || !Number.isFinite(n) ? '—' : Number(n).toLocaleString('vi-VN', { maximumFractionDigits: 3 });
 
 const money = (n: number | null | undefined) =>
   n == null || !Number.isFinite(n) ? '—' : Math.round(n).toLocaleString('vi-VN') + ' đ';
+
+const ACTION_LABEL: Record<string, string> = {
+  hoa_don_nhap: 'Cần hóa đơn nhập',
+  hoa_don_xuat: 'Đối chiếu hóa đơn / đơn xuất',
+  giam_ton: 'Giảm tồn hệ thống',
+  misa_vat_tu: 'Điều chỉnh MISA vật tư',
+  kiem_tiep: 'Kiểm tiếp',
+  khop: 'Khớp',
+};
 
 type ApiPlan = Q7DiscrepancyPlan & {
   generatedAt: string;
@@ -32,6 +42,7 @@ type ApiPlan = Q7DiscrepancyPlan & {
   };
   missingStores: string[];
   liveUpdatedAt: Record<string, string | null>;
+  followup: Q7Followup;
 };
 
 export default function ChenhLechQ7Page() {
@@ -92,6 +103,7 @@ export default function ChenhLechQ7Page() {
       ['Quy tắc', plan.rule],
       ['Đợt Q7', plan.q7.sessionId],
       ['Q7 đã kiểm / chưa kiểm', `${plan.q7.countedIn} / ${plan.q7.uncountedIn}`],
+      ['Nguồn giá trị thực tế', plan.followup?.priceRule || ''],
       [],
       ['Chi nhánh', 'Đợt', 'Dư SL', 'Thiếu SL', 'Q7→CN', 'CN→Q7', 'Còn lại'],
       ...plan.branches.map((b: BranchDiscrepancySummary) => [
@@ -106,8 +118,41 @@ export default function ChenhLechQ7Page() {
     ];
     XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(sum), 'TongHop');
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(buildQ7DiscrepancyWorkbookRows(plan)), 'ChiTiet');
+    const follow = plan.followup;
+    if (follow) {
+      XLSX.utils.book_append_sheet(
+        wb,
+        XLSX.utils.json_to_sheet(
+          follow.inventory.map((r) => ({
+            Kho: r.storeShort,
+            'SL trong DM': r.inQty,
+            'Giá trị trong DM': Math.round(r.inValue),
+            'Mã chưa giá': r.inNoPriceSku,
+            'SL ngoài DM': r.outQty,
+            'Giá trị ngoài DM': Math.round(r.outValue),
+            'Dòng ngoài chưa giá': r.outNoPriceLines,
+            'Tổng giá trị thực tế': Math.round(r.totalValue),
+            'Nguồn giá': r.priceSource,
+          }))
+        ),
+        'GiaTriThucTe'
+      );
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(follow.medical.lines), 'VatTuMisa');
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(follow.outside.byStore), 'NgoaiDanhMuc');
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(follow.priceTen), 'Gia10');
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(follow.noStockIssues), 'KhongTon');
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(follow.stoppedStock), 'MaNgung');
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(follow.previous.rows), 'KiemTruoc');
+      XLSX.utils.book_append_sheet(
+        wb,
+        XLSX.utils.json_to_sheet(follow.remaining.lines.filter((l) => l.action !== 'khop')),
+        'ViecConLaiQ7'
+      );
+    }
     downloadWorkbook(wb, `chenh_lech_q7_${new Date().toISOString().slice(0, 10)}.xlsx`);
   };
+
+  const follow = plan?.followup;
 
   return (
     <main className="container-fluid py-3">
@@ -183,6 +228,7 @@ export default function ChenhLechQ7Page() {
             Tồn sổ Q7 cập nhật {plan.q7.liveUpdatedAt ? new Date(plan.q7.liveUpdatedAt).toLocaleString('vi-VN') : '—'}.
             {plan.missingStores.length > 0 && <> Chưa có đợt: {plan.missingStores.join(', ')}.</>}
             {' '}Tiền dùng giá bán vì giá vốn trên danh mục đang trống. Phương án chưa được duyệt và chưa ghi vào database.
+            Vật tư y tế không nằm trong bảng điều chuyển.
           </div>
 
           <div className="table-responsive mb-3">
@@ -240,7 +286,7 @@ export default function ChenhLechQ7Page() {
             </button>
           </div>
 
-          <div className="table-responsive" style={{ maxHeight: '70vh' }}>
+          <div className="table-responsive mb-4" style={{ maxHeight: '50vh' }}>
             <table className="table table-sm table-hover align-middle">
               <thead className="table-light sticky-top">
                 <tr>
@@ -275,6 +321,258 @@ export default function ChenhLechQ7Page() {
             </table>
             {lines.length > 500 && <div className="small text-muted">Hiện 500 / {lines.length} dòng. Xuất Excel để xem đủ.</div>}
           </div>
+
+          {follow && (
+            <>
+              <section className="card mb-3" id="gia-tri-ton-thuc-te">
+                <div className="card-body">
+                  <h2 className="h5 fw-bold">Giá trị tồn kho thực tế</h2>
+                  <p className="small">{follow.priceRule}</p>
+                  <p className="small mb-2">
+                    Nguồn giá đang dùng: <strong>{follow.priceCatalog.usedSource}</strong>. Danh mục {follow.priceCatalog.products} mã:
+                    giá vốn {follow.priceCatalog.withCost}, giá vốn TB {follow.priceCatalog.withAverage}, giá mua {follow.priceCatalog.withPurchase}, giá bán {follow.priceCatalog.withSale}.
+                    Mã trong danh mục đã kiểm nhưng chưa có giá: {follow.inventoryTotals.inNoPriceSku}. Dòng ngoài danh mục chưa có giá: {follow.inventoryTotals.outNoPriceLines}.
+                  </p>
+                  <div className="table-responsive">
+                    <table className="table table-sm table-bordered align-middle">
+                      <thead className="table-light">
+                        <tr>
+                          <th>Kho</th>
+                          <th className="text-end">SL trong DM</th>
+                          <th className="text-end">Giá trị trong DM</th>
+                          <th className="text-end">Mã chưa giá</th>
+                          <th className="text-end">SL ngoài DM</th>
+                          <th className="text-end">Giá trị ngoài DM</th>
+                          <th className="text-end">Dòng ngoài chưa giá</th>
+                          <th className="text-end">Tổng thực tế</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {follow.inventory.map((r) => (
+                          <tr key={r.sessionId}>
+                            <td>{r.storeShort}</td>
+                            <td className="text-end">{fmt(r.inQty)}</td>
+                            <td className="text-end">{money(r.inValue)}</td>
+                            <td className="text-end">{r.inNoPriceSku}</td>
+                            <td className="text-end">{fmt(r.outQty)}</td>
+                            <td className="text-end">{money(r.outValue)}</td>
+                            <td className="text-end">{r.outNoPriceLines}</td>
+                            <td className="text-end fw-bold">{money(r.totalValue)}</td>
+                          </tr>
+                        ))}
+                        <tr className="table-light fw-bold">
+                          <td>Tổng</td>
+                          <td></td>
+                          <td className="text-end">{money(follow.inventoryTotals.inValue)}</td>
+                          <td className="text-end">{follow.inventoryTotals.inNoPriceSku}</td>
+                          <td></td>
+                          <td className="text-end">{money(follow.inventoryTotals.outValue)}</td>
+                          <td className="text-end">{follow.inventoryTotals.outNoPriceLines}</td>
+                          <td className="text-end">{money(follow.inventoryTotals.totalValue)}</td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </section>
+
+              <section className="card mb-3" id="vat-tu-misa">
+                <div className="card-body">
+                  <h2 className="h5 fw-bold">Vật tư y tế — điều chỉnh MISA</h2>
+                  <p className="small">{follow.medicalRule}</p>
+                  <div className="table-responsive">
+                    <table className="table table-sm table-bordered">
+                      <thead className="table-light">
+                        <tr>
+                          <th>Kho</th>
+                          <th className="text-end">Mã lệch</th>
+                          <th className="text-end">Dư</th>
+                          <th className="text-end">Thiếu</th>
+                          <th className="text-end">Giá trị chênh</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {follow.medical.byStore.map((r) => (
+                          <tr key={r.sessionId}>
+                            <td>{r.storeShort}</td>
+                            <td className="text-end">{r.sku}</td>
+                            <td className="text-end">{fmt(r.surplusQty)}</td>
+                            <td className="text-end">{fmt(r.shortageQty)}</td>
+                            <td className="text-end">{money(r.netValue)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </section>
+
+              <section className="card mb-3" id="ngoai-danh-muc">
+                <div className="card-body">
+                  <h2 className="h5 fw-bold">Hàng ngoài danh mục</h2>
+                  <p className="small">
+                    Số lượng và tiền theo đơn giá đã lưu. Tổng {fmt(follow.outside.totals.qty)} đơn vị, {money(follow.outside.totals.storedValue)}, {follow.outside.totals.noPriceLines} dòng chưa có giá.
+                  </p>
+                  <div className="table-responsive mb-2">
+                    <table className="table table-sm table-bordered">
+                      <thead className="table-light">
+                        <tr>
+                          <th>Kho</th>
+                          <th className="text-end">Dòng</th>
+                          <th className="text-end">SL</th>
+                          <th className="text-end">Tiền đã lưu</th>
+                          <th className="text-end">Chưa giá</th>
+                          <th className="text-end">Giá dưới 1.000</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {follow.outside.byStore.map((r) => (
+                          <tr key={r.storeShort}>
+                            <td>{r.storeShort}</td>
+                            <td className="text-end">{r.lines}</td>
+                            <td className="text-end">{fmt(r.qty)}</td>
+                            <td className="text-end">{money(r.storedValue)}</td>
+                            <td className="text-end">{r.noPriceLines}</td>
+                            <td className="text-end">{r.priceUnder1000Lines}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  {follow.priceTen.length > 0 && (
+                    <div className="small">
+                      Giá lưu đúng 10: {follow.priceTen.map((r) => `${r.ten} (${r.storeShort}, SL ${fmt(r.qty)}, giá lưu ${r.storedPrice}, khả năng ${r.likelyPrice})`).join('; ')}. Không sửa giá.
+                    </div>
+                  )}
+                </div>
+              </section>
+
+              <section className="card mb-3" id="phat-sinh-sau-kiem">
+                <div className="card-body">
+                  <h2 className="h5 fw-bold">Phát sinh sau kiểm và mã cần xem</h2>
+                  <p className="small">{follow.movementNote}</p>
+                  <p className="small">{follow.stoppedNote}</p>
+                  <div className="fw-bold small mb-1">Xuất khi sổ và tồn hiện tại không còn hàng: {follow.noStockIssues.length} dòng</div>
+                  <div className="table-responsive mb-2" style={{ maxHeight: 240 }}>
+                    <table className="table table-sm">
+                      <thead>
+                        <tr>
+                          <th>Kho</th>
+                          <th>Đơn</th>
+                          <th>Mã</th>
+                          <th className="text-end">SL</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {follow.noStockIssues.slice(0, 40).map((r, i) => (
+                          <tr key={`${r.orderCode}-${r.maHang}-${i}`}>
+                            <td>{r.storeShort}</td>
+                            <td>{r.orderCode}</td>
+                            <td>{r.maHang}</td>
+                            <td className="text-end">{fmt(r.qty)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  <div className="fw-bold small mb-1">Tồn còn trên mã ngừng theo dõi: {follow.stoppedStock.length} dòng</div>
+                  <div className="table-responsive" style={{ maxHeight: 240 }}>
+                    <table className="table table-sm">
+                      <thead>
+                        <tr>
+                          <th>Kho</th>
+                          <th>Mã</th>
+                          <th>Tên</th>
+                          <th className="text-end">SL</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {follow.stoppedStock.slice(0, 40).map((r) => (
+                          <tr key={`${r.warehouseCode}-${r.maHang}`}>
+                            <td>{r.warehouseCode}</td>
+                            <td>{r.maHang}</td>
+                            <td>{r.tenHang}</td>
+                            <td className="text-end">{fmt(r.qty)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </section>
+
+              <section className="card mb-3" id="kiem-truoc-q7">
+                <div className="card-body">
+                  <h2 className="h5 fw-bold">Đối chiếu lần kiểm Q7 trước</h2>
+                  <p className="small">{follow.previous.source}. Ngày kiểm {follow.previous.countedAt}.</p>
+                  <p className="small">{follow.previous.appsheet}</p>
+                  <p className="small">{follow.previous.zeroRule}</p>
+                  <ul className="small">
+                    <li>Lần trước: {follow.previous.previousSku} mã, SL kiểm {fmt(follow.previous.previousQty)}, sổ {fmt(follow.previous.previousBook)}.</li>
+                    <li>Trùng mã: {follow.previous.overlapSku}. Chỉ lần trước: {follow.previous.onlyPrevious}. Chỉ lần này: {follow.previous.onlyCurrent}. Lần trước có mã mà nay chưa kiểm: {follow.previous.previousUncountedNow}.</li>
+                    <li>Cả hai lần đều có số kiểm: {follow.previous.bothCountedSku} mã. SL trước {fmt(follow.previous.bothPreviousQty)}, SL nay {fmt(follow.previous.bothCurrentQty)}, lệch {fmt(follow.previous.bothDelta)}.</li>
+                    <li>Giữ nguyên {follow.previous.sameSku} mã. Nay cao hơn {follow.previous.currentHigherSku} mã / {fmt(follow.previous.currentHigherQty)}. Nay thấp hơn {follow.previous.currentLowerSku} mã / {fmt(follow.previous.currentLowerQty)}.</li>
+                  </ul>
+                </div>
+              </section>
+
+              <section className="card mb-3" id="viec-con-lai-q7">
+                <div className="card-body">
+                  <h2 className="h5 fw-bold">Việc còn lại tại Q7 sau phương án điều chuyển</h2>
+                  <p className="small">{follow.remainingRule}</p>
+                  <div className="table-responsive mb-2">
+                    <table className="table table-sm table-bordered">
+                      <thead className="table-light">
+                        <tr>
+                          <th>Việc</th>
+                          <th className="text-end">Số mã</th>
+                          <th className="text-end">Chênh SL</th>
+                          <th className="text-end">Giá trị</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {follow.remaining.byAction.map((r) => (
+                          <tr key={r.action}>
+                            <td>{ACTION_LABEL[r.action] || r.action}</td>
+                            <td className="text-end">{r.sku}</td>
+                            <td className="text-end">{fmt(r.gapQty)}</td>
+                            <td className="text-end">{money(r.value)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  <div className="table-responsive" style={{ maxHeight: 320 }}>
+                    <table className="table table-sm">
+                      <thead>
+                        <tr>
+                          <th>Mã</th>
+                          <th>Tên</th>
+                          <th>Việc</th>
+                          <th className="text-end">Chênh</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {follow.remaining.lines
+                          .filter((l) => l.action !== 'khop' && l.action !== 'kiem_tiep')
+                          .slice()
+                          .sort((a, b) => Math.abs(b.gap || 0) - Math.abs(a.gap || 0))
+                          .slice(0, 40)
+                          .map((l) => (
+                            <tr key={l.maHang}>
+                              <td>{l.maHang}</td>
+                              <td>{l.tenHang}</td>
+                              <td>{ACTION_LABEL[l.action]}</td>
+                              <td className="text-end">{fmt(l.gap)}</td>
+                            </tr>
+                          ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </section>
+            </>
+          )}
         </>
       )}
     </main>

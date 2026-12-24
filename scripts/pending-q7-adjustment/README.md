@@ -12,6 +12,7 @@ Thẻ chỉ đọc: `/chenh-lech-q7`.
 4. Quận 4 Cũ và «Kho Tổng công ty» chưa có đợt kiểm kê.
 5. Tồn sổ chi nhánh trên `public.stock_on_hand` lần cập nhật gần nhất 2026-12-21; Q7 được cập nhật 2026-12-24.
 6. Giá vốn `public.products.cost_price` / `average_cost` đang trống. Tiền trên thẻ dùng giá bán.
+7. Vật tư y tế không điều chuyển. Phần lệch vật tư đề xuất điều chỉnh MISA sau khi duyệt, không nằm trong lệnh chuyển Q7.
 
 ## File
 

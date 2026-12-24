@@ -1,4 +1,5 @@
 import { STORE_LIST, type StoreInfo } from '@/lib/stores';
+import { isMedicalSupply } from '@/lib/medical-supply';
 
 /** Hub kiểm kê: kho địa điểm Q7. Không dùng «Kho Tổng công ty» (chưa có đợt). */
 export const Q7_COUNT_STORE = STORE_LIST.find((s) => s.code === 'KHODDKD0007')!;
@@ -14,11 +15,12 @@ export const BRANCH_WAREHOUSE: Record<string, string> = {
 
 export const MATCH_RULE =
   'Chỉ mã trong danh mục đã kiểm tại chi nhánh. Chênh = thực tế đã kiểm (đã trừ bán dư nếu có) − tồn sổ đợt. ' +
+  'Vật tư y tế không điều chuyển: sku_industry = VT, hoặc mã HVT / VTYT, hoặc mã nhãn Vật tư trong nhom-map. Phần đó để điều chỉnh MISA. ' +
   'Chênh dương: Q7 chuyển sang chi nhánh, không vượt phần Q7 xuất được. ' +
   'Phần Q7 xuất được = số đã kiểm Q7 nếu mã đã kiểm tại Q7, không vượt tồn sổ Q7 hiện tại; nếu Q7 chưa kiểm mã đó thì dùng tồn sổ Q7 hiện tại và đánh dấu tạm. ' +
   'Nhiều chi nhánh cùng cần một mã thì chia tồn Q7 cho chi nhánh lệch dương lớn trước. ' +
   'Chênh âm: chi nhánh chuyển về Q7, không vượt tồn sổ chi nhánh hiện tại. ' +
-  'Mã chưa kiểm không đưa vào phương án. Điều chuyển là chỉnh sổ cho khớp số đã kiểm, không tự tạo hàng khi cả hai bên cùng thiếu.';
+  'Mã chưa kiểm và mã ngoài danh mục không đưa vào phương án. Điều chuyển là chỉnh sổ cho khớp số đã kiểm, không tự tạo hàng khi cả hai bên cùng thiếu.';
 
 export type Q7ReportLine = {
   maHang: string;
@@ -118,30 +120,47 @@ export function stockKey(maHang: string, dvt: string): string {
 
 function liveOf(map: LiveStockMap, maHang: string, dvt: string): number | null {
   const key = stockKey(maHang, dvt);
-  if (!map.has(key)) return null;
-  const n = Number(map.get(key));
-  return Number.isFinite(n) ? n : 0;
+  if (map.has(key)) {
+    const n = Number(map.get(key));
+    return Number.isFinite(n) ? n : 0;
+  }
+  const want = `${maHang.trim().toUpperCase()}|${dvt.trim().toLowerCase()}`;
+  for (const [k, v] of map) {
+    const [ma, unit] = k.split('|');
+    if (`${(ma || '').toUpperCase()}|${unit || ''}` === want) {
+      const n = Number(v);
+      return Number.isFinite(n) ? n : 0;
+    }
+  }
+  return null;
 }
 
 function countedAfterSale(row: Q7ReportLine, sold: Map<string, number>): number | null {
   if (!row.daKiem || row.slThucTe == null || !Number.isFinite(row.slThucTe)) return null;
-  const sell = sold.get(row.maHang.trim()) || 0;
+  const sell = sold.get(row.maHang.trim()) || sold.get(row.maHang.trim().toUpperCase()) || 0;
   return Number(row.slThucTe) - sell;
+}
+
+function industryOf(industryByMa: Map<string, string> | undefined, ma: string): string | null {
+  if (!industryByMa) return null;
+  return industryByMa.get(ma) || industryByMa.get(ma.toUpperCase()) || null;
 }
 
 /**
  * Phương án điều chuyển chi nhánh ↔ Q7.
- * Không ghi database. Mã ngoài danh mục và mã chưa kiểm bị loại.
+ * Không ghi database. Mã ngoài danh mục, mã chưa kiểm và vật tư y tế bị loại.
  */
 export function buildQ7DiscrepancyPlan(
   branches: BranchSessionInput[],
   q7: Q7HubInput,
-  priceByMa: Map<string, number>
+  priceByMa: Map<string, number>,
+  industryByMa?: Map<string, string>
 ): Q7DiscrepancyPlan {
   const q7ByMa = new Map<string, Q7ReportLine>();
   for (const row of q7.rows) {
     if (row.ngoaiDanhMuc) continue;
     q7ByMa.set(row.maHang.trim(), row);
+    q7ByMa.set(row.maHang.trim().toUpperCase(), row);
   }
 
   type Draft = TransferPlanLine & { need: number };
@@ -150,14 +169,15 @@ export function buildQ7DiscrepancyPlan(
   for (const branch of branches) {
     for (const row of branch.rows) {
       if (row.ngoaiDanhMuc || !row.daKiem) continue;
+      const ma = row.maHang.trim();
+      if (isMedicalSupply(ma, industryOf(industryByMa, ma))) continue;
       const counted = countedAfterSale(row, branch.surplusSold);
       if (counted == null) continue;
       const book = Number(row.slHeThong) || 0;
       const chenh = counted - book;
       if (Math.abs(chenh) <= EPS) continue;
 
-      const ma = row.maHang.trim();
-      const q7Row = q7ByMa.get(ma);
+      const q7Row = q7ByMa.get(ma) || q7ByMa.get(ma.toUpperCase());
       const q7CountDone = Boolean(q7Row?.daKiem && q7Row.slThucTe != null);
       const q7Counted = q7CountDone ? Number(q7Row!.slThucTe) : null;
       const q7Live = liveOf(q7.live, ma, row.dvt);
@@ -176,7 +196,8 @@ export function buildQ7DiscrepancyPlan(
       if (!q7CountDone) notes.push('Q7 chưa kiểm — tồn xuất tạm theo sổ hiện tại');
       if (q7Live == null) notes.push('Không thấy tồn sổ Q7 hiện tại đúng ĐVT');
       if (cnLive == null) notes.push('Không thấy tồn sổ chi nhánh hiện tại đúng ĐVT');
-      if (branch.surplusSold.get(ma)) notes.push(`Đã trừ bán dư ${branch.surplusSold.get(ma)}`);
+      const sold = branch.surplusSold.get(ma) || branch.surplusSold.get(ma.toUpperCase());
+      if (sold) notes.push(`Đã trừ bán dư ${sold}`);
 
       drafts.push({
         storeName: branch.store.name,
@@ -198,7 +219,7 @@ export function buildQ7DiscrepancyPlan(
         qtyQ7ToCn: 0,
         qtyCnToQ7: 0,
         conLai: 0,
-        price: priceByMa.get(ma) ?? null,
+        price: priceByMa.get(ma) ?? priceByMa.get(ma.toUpperCase()) ?? null,
         note: notes.join('; '),
         need: chenh > EPS ? chenh : 0,
       });
