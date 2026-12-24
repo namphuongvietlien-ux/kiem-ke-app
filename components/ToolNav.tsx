@@ -11,6 +11,7 @@ const LINKS = [
   { href: '/ke-toan', label: 'Kế toán xác nhận' },
   { href: '/misa-adjust', label: 'MISA' },
   { href: '/misa-transfer', label: 'Điều chuyển Q7' },
+  { href: '/chenh-lech-q7', label: 'Chênh lệch Q7' },
   { href: '/cap-nhat-ban', label: 'Cập nhật bán hàng' },
   { href: '/sua-ton', label: 'Sửa tồn PM' },
   { href: '/sua-kiem-lai', label: 'Sửa kiểm lại' },
