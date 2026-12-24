@@ -192,7 +192,7 @@ Giá trị **tiền** không nằm trong Excel chốt này — xem ở `/phan-ti
 
 Các trang sau dùng chung khung tải báo cáo:
 
-`/phan-tich` · `/can-tru` · `/ban-du` · `/ke-toan` · `/misa-adjust` · `/misa-transfer` · (điều hướng từ ToolNav)
+`/phan-tich` · `/can-tru` · `/ban-du` · `/ke-toan` · `/misa-adjust` · `/misa-transfer` · `/chenh-lech-q7` · (điều hướng từ ToolNav)
 
 ### Cách tải số
 
@@ -397,7 +397,7 @@ Thứ tự thực tế thường dùng:
 3. (Tuỳ chọn) `/sua-ton` nếu phát hiện tồn PM ảo.
 4. `/can-tru` — chọn cặp nghi nhầm mã → gửi KT.
 5. `/ke-toan` — xác nhận dòng điều chỉnh.
-6. Ưu tiên lệch bằng tồn hub: `/misa-transfer` (Q7 ↔ CN).
+6. Xem tổng hợp mọi chi nhánh với Q7: `/chenh-lech-q7` (chỉ đọc, không cần PIN). Trang này tách vật tư y tế khỏi điều chuyển, hiện giá trị tồn thực tế theo giá bán, và liệt kê việc còn lại tại Q7. Ưu tiên lệch bằng tồn hub: `/misa-transfer` (Q7 ↔ CN).
 7. Song song / phần còn lại: `/misa-adjust` (kiểm kê 1 phần MISA).
 8. Phần Q7 hết hàng / thiếu danh mục: lập bảng riêng + tạo hàng MISA rồi xuất lại.
 
