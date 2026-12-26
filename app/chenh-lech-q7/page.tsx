@@ -4,6 +4,7 @@ import React, { useMemo, useState } from 'react';
 import 'bootstrap/dist/css/bootstrap.min.css';
 import * as XLSX from 'xlsx';
 import ToolNav from '@/components/ToolNav';
+import Q7OutsideMedicineSection from '@/components/Q7OutsideMedicineSection';
 import { downloadWorkbook } from '@/lib/browser-export';
 import {
   MATCH_RULE,
@@ -155,6 +156,7 @@ export default function ChenhLechQ7Page() {
       <ToolNav current="/chenh-lech-q7" />
       <h1 className="h4 fw-bold">Chênh lệch chi nhánh và kho Q7</h1>
       <p className="text-muted">Thẻ tổng hợp chỉ đọc. Không ghi số kiểm kê và không đổi tồn.</p>
+      <Q7OutsideMedicineSection />
 
       <div className="card mb-3" id="the-tong-hop-q7">
         <div className="card-body">

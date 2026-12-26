@@ -79,7 +79,8 @@ export const TOOL_GROUPS: ToolGroup[] = [
         who: 'Người xem báo cáo. Trang không hỏi PIN và không ghi số.',
         when: 'Khi cần nhìn một lần cả hệ thống: điều chuyển Q7↔CN, vật tư, ngoài danh mục, việc còn lại tại Q7.',
         steps: [
-          'Mở thẻ Chênh lệch Q7. Trang tự tải tổng hợp.',
+          'Mở thẻ Chênh lệch Q7. Trang tự tải tổng hợp và phần thuốc ngoài danh mục.',
+          'Xem thuốc ngoài danh mục Q7: tầng trệt so Kho 269A, tầng 2 và khu còn lại so Kho Công Ty. Chênh = đã kiểm − tồn sổ.',
           'Xem Q7→CN lấy từ tồn sổ Q7, CN→Q7, phần còn lại khi sổ Q7 không đủ, giá trị tồn thực tế theo kho.',
           'Xem tồn sổ Q7 còn lại sau điều chuyển so với số đã kiểm Q7, và tăng hoặc giảm sổ Q7 cho khớp.',
           'Lọc chi nhánh hoặc chiều điều chuyển nếu cần.',
