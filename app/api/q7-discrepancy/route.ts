@@ -201,6 +201,7 @@ export async function GET() {
       branches: plan.branches,
       totals: plan.totals,
       lines: plan.lines,
+      q7Adjust: plan.q7Adjust,
       followup,
     });
   } catch (err) {

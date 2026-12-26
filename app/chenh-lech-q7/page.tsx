@@ -7,8 +7,11 @@ import ToolNav from '@/components/ToolNav';
 import { downloadWorkbook } from '@/lib/browser-export';
 import {
   MATCH_RULE,
+  Q7_ADJUST_RULE,
+  buildQ7AdjustWorkbookRows,
   buildQ7DiscrepancyWorkbookRows,
   type BranchDiscrepancySummary,
+  type Q7AdjustLine,
   type Q7DiscrepancyPlan,
   type TransferPlanLine,
 } from '@/lib/q7-discrepancy';
@@ -26,6 +29,13 @@ const ACTION_LABEL: Record<string, string> = {
   giam_ton: 'Giảm tồn hệ thống',
   misa_vat_tu: 'Điều chỉnh MISA vật tư',
   kiem_tiep: 'Kiểm tiếp',
+  khop: 'Khớp',
+};
+
+const Q7_ADJUST_LABEL: Record<string, string> = {
+  tang_so: 'Tăng sổ Q7',
+  giam_so: 'Giảm sổ Q7',
+  chua_kiem: 'Q7 chưa kiểm',
   khop: 'Khớp',
 };
 
@@ -103,6 +113,7 @@ export default function ChenhLechQ7Page() {
     ];
     XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(sum), 'TongHop');
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(buildQ7DiscrepancyWorkbookRows(plan)), 'ChiTiet');
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(buildQ7AdjustWorkbookRows(plan)), 'DieuChinhQ7');
     const follow = plan.followup;
     if (follow) {
       XLSX.utils.book_append_sheet(
@@ -272,6 +283,7 @@ export default function ChenhLechQ7Page() {
                   <th className="text-end">Q7 → CN</th>
                   <th className="text-end">CN → Q7</th>
                   <th className="text-end">Còn lại</th>
+                  <th>Ghi chú</th>
                 </tr>
               </thead>
               <tbody>
@@ -288,12 +300,69 @@ export default function ChenhLechQ7Page() {
                     <td className="text-end">{l.qtyQ7ToCn ? fmt(l.qtyQ7ToCn) : '—'}</td>
                     <td className="text-end">{l.qtyCnToQ7 ? fmt(l.qtyCnToQ7) : '—'}</td>
                     <td className="text-end">{Math.abs(l.conLai) > 0.001 ? fmt(l.conLai) : '—'}</td>
+                    <td className="small" style={{ maxWidth: 280 }} title={l.note}>
+                      {l.note || '—'}
+                    </td>
                   </tr>
                 ))}
               </tbody>
             </table>
             {lines.length > 500 && <div className="small text-muted">Hiện 500 / {lines.length} dòng. Xuất Excel để xem đủ.</div>}
           </div>
+
+          {plan.q7Adjust && (
+            <section className="card mb-3" id="dieu-chinh-q7">
+              <div className="card-body">
+                <h2 className="h5 fw-bold">Tồn sổ Q7 sau điều chuyển và phương án điều chỉnh</h2>
+                <p className="small">{plan.q7Adjust.rule || Q7_ADJUST_RULE}</p>
+                <p className="small mb-2">
+                  Tăng sổ Q7: {plan.q7Adjust.totals.increaseSku} mã / {fmt(plan.q7Adjust.totals.increaseQty)}.
+                  Giảm sổ Q7: {plan.q7Adjust.totals.decreaseSku} mã / {fmt(plan.q7Adjust.totals.decreaseQty)}.
+                  Q7 chưa kiểm: {plan.q7Adjust.totals.uncountedSku} mã.
+                </p>
+                <div className="table-responsive" style={{ maxHeight: 360 }}>
+                  <table className="table table-sm table-bordered align-middle">
+                    <thead className="table-light sticky-top">
+                      <tr>
+                        <th>Mã</th>
+                        <th>Tên</th>
+                        <th className="text-end">Sổ trước</th>
+                        <th className="text-end">Q7 → CN</th>
+                        <th className="text-end">CN → Q7</th>
+                        <th className="text-end">Sổ sau chuyển</th>
+                        <th className="text-end">Q7 đã kiểm</th>
+                        <th>Việc</th>
+                        <th className="text-end">SL điều chỉnh</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {plan.q7Adjust.lines
+                        .filter((l: Q7AdjustLine) => l.action !== 'khop')
+                        .slice(0, 80)
+                        .map((l) => (
+                          <tr key={l.maHang}>
+                            <td className="fw-bold">{l.maHang}</td>
+                            <td style={{ maxWidth: 220 }} className="text-truncate" title={l.tenHang}>
+                              {l.tenHang}
+                            </td>
+                            <td className="text-end">{fmt(l.softwareBefore)}</td>
+                            <td className="text-end">{l.qtyOut ? fmt(l.qtyOut) : '—'}</td>
+                            <td className="text-end">{l.qtyIn ? fmt(l.qtyIn) : '—'}</td>
+                            <td className="text-end">{fmt(l.softwareAfter)}</td>
+                            <td className="text-end">{l.countDone ? fmt(l.counted) : '—'}</td>
+                            <td>{Q7_ADJUST_LABEL[l.action] || l.action}</td>
+                            <td className="text-end">{l.adjustQty ? fmt(l.adjustQty) : '—'}</td>
+                          </tr>
+                        ))}
+                    </tbody>
+                  </table>
+                </div>
+                {plan.q7Adjust.lines.filter((l) => l.action !== 'khop').length > 80 && (
+                  <div className="small text-muted">Hiện 80 dòng lệch. Xuất Excel để xem đủ phương án điều chỉnh Q7.</div>
+                )}
+              </div>
+            </section>
+          )}
 
           {follow && (
             <>

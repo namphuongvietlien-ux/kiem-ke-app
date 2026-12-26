@@ -16,11 +16,19 @@ export const BRANCH_WAREHOUSE: Record<string, string> = {
 export const MATCH_RULE =
   'Chỉ mã trong danh mục đã kiểm tại chi nhánh. Chênh = thực tế đã kiểm (đã trừ bán dư nếu có) − tồn sổ đợt. ' +
   'Vật tư y tế không điều chuyển: sku_industry = VT, hoặc mã HVT / VTYT, hoặc mã nhãn Vật tư trong nhom-map. Phần đó để điều chỉnh MISA. ' +
-  'Chênh dương: Q7 chuyển sang chi nhánh, không vượt phần Q7 xuất được. ' +
-  'Phần Q7 xuất được = số đã kiểm Q7 nếu mã đã kiểm tại Q7, không vượt tồn sổ Q7 hiện tại; nếu Q7 chưa kiểm mã đó thì dùng tồn sổ Q7 hiện tại và đánh dấu tạm. ' +
-  'Nhiều chi nhánh cùng cần một mã thì chia tồn Q7 cho chi nhánh lệch dương lớn trước. ' +
+  'Điều chuyển là chuyển số trên phần mềm MISA để số thực tế khớp tồn sổ. ' +
+  'Chênh dương: Q7 chuyển sang chi nhánh đúng phần dư đó, lấy từ tồn sổ phần mềm Q7, không dùng số đã kiểm Q7. ' +
+  'Nhiều chi nhánh cùng cần một mã thì chia tồn sổ Q7, lệch dương lớn trước. Không chuyển quá tồn sổ Q7 để sổ Q7 không bị âm. ' +
+  'Nếu tồn sổ Q7 không đủ phần dư chi nhánh, ghi rõ phần còn lại. ' +
   'Chênh âm: chi nhánh chuyển về Q7, không vượt tồn sổ chi nhánh hiện tại. ' +
-  'Mã chưa kiểm và mã ngoài danh mục không đưa vào phương án. Điều chuyển là chỉnh sổ cho khớp số đã kiểm, không tự tạo hàng khi cả hai bên cùng thiếu.';
+  'Mã chưa kiểm và mã ngoài danh mục không đưa vào phương án. ' +
+  'Sau điều chuyển, đối chiếu tồn sổ Q7 còn lại với số đã kiểm Q7 và lập phương án tăng hoặc giảm sổ Q7 cho khớp số kiểm.';
+
+export const Q7_ADJUST_RULE =
+  'Sau phương án điều chuyển phần mềm, tồn sổ Q7 còn lại = tồn sổ Q7 hiện tại − số chuyển sang chi nhánh + số chi nhánh chuyển về. ' +
+  'Đối chiếu tồn sổ còn lại với số đã kiểm Q7. ' +
+  'Nếu sổ còn lại thấp hơn số kiểm: tăng sổ Q7. Nếu sổ còn lại cao hơn số kiểm: giảm sổ Q7. ' +
+  'Không dùng số đã kiểm Q7 để cắt số chuyển sang chi nhánh. Vật tư y tế không nằm trong phương án điều chuyển; phần lệch của chúng giữ ở mục vật tư.';
 
 export type Q7ReportLine = {
   maHang: string;
@@ -97,6 +105,36 @@ export type BranchDiscrepancySummary = {
   cnToQ7Value: number;
 };
 
+export type Q7AdjustAction = 'tang_so' | 'giam_so' | 'khop' | 'chua_kiem';
+
+export type Q7AdjustLine = {
+  maHang: string;
+  tenHang: string;
+  dvt: string;
+  softwareBefore: number | null;
+  qtyOut: number;
+  qtyIn: number;
+  softwareAfter: number | null;
+  counted: number | null;
+  countDone: boolean;
+  delta: number | null;
+  action: Q7AdjustAction;
+  adjustQty: number;
+  note: string;
+};
+
+export type Q7AdjustPlan = {
+  rule: string;
+  lines: Q7AdjustLine[];
+  totals: {
+    increaseSku: number;
+    increaseQty: number;
+    decreaseSku: number;
+    decreaseQty: number;
+    uncountedSku: number;
+  };
+};
+
 export type Q7DiscrepancyPlan = {
   rule: string;
   branches: BranchDiscrepancySummary[];
@@ -110,6 +148,7 @@ export type Q7DiscrepancyPlan = {
     q7ToCnValue: number;
     cnToQ7Value: number;
   };
+  q7Adjust: Q7AdjustPlan;
 };
 
 const EPS = 0.001;
@@ -183,18 +222,12 @@ export function buildQ7DiscrepancyPlan(
       const q7Live = liveOf(q7.live, ma, row.dvt);
       const cnLive = liveOf(branch.live, ma, row.dvt);
       const q7Book = q7Row ? Number(q7Row.slHeThong) || 0 : null;
-
-      let q7Ship = 0;
-      if (q7CountDone && q7Counted != null) {
-        const liveCap = q7Live == null ? q7Counted : q7Live;
-        q7Ship = Math.max(0, Math.min(q7Counted, liveCap));
-      } else {
-        q7Ship = Math.max(0, q7Live ?? 0);
-      }
+      const q7Software = q7Live != null ? q7Live : q7Book;
+      const q7Ship = Math.max(0, q7Software ?? 0);
 
       const notes: string[] = [];
-      if (!q7CountDone) notes.push('Q7 chưa kiểm — tồn xuất tạm theo sổ hiện tại');
-      if (q7Live == null) notes.push('Không thấy tồn sổ Q7 hiện tại đúng ĐVT');
+      if (q7Live == null && q7Book != null) notes.push('Không thấy tồn sổ Q7 hiện tại đúng ĐVT — dùng tồn sổ Q7 đợt');
+      else if (q7Live == null) notes.push('Không thấy tồn sổ Q7 hiện tại đúng ĐVT');
       if (cnLive == null) notes.push('Không thấy tồn sổ chi nhánh hiện tại đúng ĐVT');
       const sold = branch.surplusSold.get(ma) || branch.surplusSold.get(ma.toUpperCase());
       if (sold) notes.push(`Đã trừ bán dư ${sold}`);
@@ -242,6 +275,10 @@ export function buildQ7DiscrepancyPlan(
       line.qtyQ7ToCn = qty;
       left -= qty;
       line.conLai = line.need - qty;
+      if (line.conLai > EPS) {
+        const extra = `Tồn sổ Q7 không đủ chuyển hết phần dư chi nhánh (cần ${line.need}, chuyển ${qty})`;
+        line.note = line.note ? `${line.note}; ${extra}` : extra;
+      }
     }
     for (const line of group) {
       if (line.chenh < -EPS) {
@@ -301,6 +338,149 @@ export function buildQ7DiscrepancyPlan(
       q7ToCnValue: branchesOut.reduce((s, b) => s + b.q7ToCnValue, 0),
       cnToQ7Value: branchesOut.reduce((s, b) => s + b.cnToQ7Value, 0),
     },
+    q7Adjust: buildQ7AdjustPlan(q7, lines, industryByMa),
+  };
+}
+
+function upperMa(ma: string): string {
+  return ma.trim().toUpperCase();
+}
+
+/** Tồn sổ Q7 còn lại sau điều chuyển phần mềm, so với số đã kiểm Q7. */
+export function buildQ7AdjustPlan(
+  q7: Q7HubInput,
+  lines: TransferPlanLine[],
+  industryByMa?: Map<string, string>
+): Q7AdjustPlan {
+  const moved = new Map<string, { qtyOut: number; qtyIn: number; tenHang: string; dvt: string; software: number | null }>();
+  for (const line of lines) {
+    const key = upperMa(line.maHang);
+    const cur = moved.get(key) || {
+      qtyOut: 0,
+      qtyIn: 0,
+      tenHang: line.tenHang,
+      dvt: line.dvt,
+      software: line.q7Live != null ? line.q7Live : line.q7Book,
+    };
+    cur.qtyOut += line.qtyQ7ToCn;
+    cur.qtyIn += line.qtyCnToQ7;
+    moved.set(key, cur);
+  }
+
+  const seen = new Set<string>();
+  const out: Q7AdjustLine[] = [];
+
+  const pushLine = (row: {
+    maHang: string;
+    tenHang: string;
+    dvt: string;
+    softwareBefore: number | null;
+    counted: number | null;
+    countDone: boolean;
+  }) => {
+    const key = upperMa(row.maHang);
+    if (seen.has(key)) return;
+    if (isMedicalSupply(row.maHang, industryOf(industryByMa, row.maHang))) return;
+    seen.add(key);
+    const move = moved.get(key);
+    const qtyOut = move?.qtyOut ?? 0;
+    const qtyIn = move?.qtyIn ?? 0;
+    const softwareAfter =
+      row.softwareBefore == null ? null : row.softwareBefore - qtyOut + qtyIn;
+    const notes: string[] = [];
+    if (row.softwareBefore == null) notes.push('Không thấy tồn sổ Q7 để đối chiếu');
+    if (qtyOut > EPS) notes.push(`Đã chuyển sang chi nhánh ${qtyOut}`);
+    if (qtyIn > EPS) notes.push(`Chi nhánh chuyển về ${qtyIn}`);
+
+    let action: Q7AdjustAction = 'khop';
+    let delta: number | null = null;
+    let adjustQty = 0;
+    if (!row.countDone || row.counted == null) {
+      if (qtyOut <= EPS && qtyIn <= EPS) return;
+      action = 'chua_kiem';
+      notes.push('Q7 chưa kiểm — chưa lập tăng hoặc giảm sổ');
+    } else if (softwareAfter == null) {
+      action = 'chua_kiem';
+    } else {
+      delta = row.counted - softwareAfter;
+      if (delta > EPS) {
+        action = 'tang_so';
+        adjustQty = delta;
+        notes.push(`Tăng sổ Q7 ${adjustQty} để khớp số kiểm`);
+      } else if (delta < -EPS) {
+        action = 'giam_so';
+        adjustQty = -delta;
+        notes.push(`Giảm sổ Q7 ${adjustQty} để khớp số kiểm`);
+      } else {
+        notes.push('Tồn sổ Q7 còn lại khớp số kiểm');
+      }
+    }
+
+    if (action === 'khop' && qtyOut <= EPS && qtyIn <= EPS) return;
+
+    out.push({
+      maHang: row.maHang,
+      tenHang: row.tenHang,
+      dvt: row.dvt,
+      softwareBefore: row.softwareBefore,
+      qtyOut,
+      qtyIn,
+      softwareAfter,
+      counted: row.counted,
+      countDone: row.countDone,
+      delta,
+      action,
+      adjustQty,
+      note: notes.join('; '),
+    });
+  };
+
+  for (const row of q7.rows) {
+    if (row.ngoaiDanhMuc) continue;
+    const ma = row.maHang.trim();
+    const countDone = Boolean(row.daKiem && row.slThucTe != null && Number.isFinite(row.slThucTe));
+    const live = liveOf(q7.live, ma, row.dvt);
+    const book = Number(row.slHeThong) || 0;
+    pushLine({
+      maHang: ma,
+      tenHang: row.tenHang,
+      dvt: row.dvt,
+      softwareBefore: live != null ? live : book,
+      counted: countDone ? Number(row.slThucTe) : null,
+      countDone,
+    });
+  }
+
+  for (const [key, move] of moved) {
+    if (seen.has(key)) continue;
+    const live = liveOf(q7.live, key, move.dvt);
+    pushLine({
+      maHang: key,
+      tenHang: move.tenHang,
+      dvt: move.dvt,
+      softwareBefore: live != null ? live : move.software,
+      counted: null,
+      countDone: false,
+    });
+  }
+
+  const linesOut = out.sort((a, b) => {
+    const rank = (action: Q7AdjustAction) => (action === 'giam_so' || action === 'tang_so' ? 0 : action === 'chua_kiem' ? 1 : 2);
+    return rank(a.action) - rank(b.action) || Math.abs(b.delta || 0) - Math.abs(a.delta || 0) || a.maHang.localeCompare(b.maHang, 'vi');
+  });
+
+  const increase = linesOut.filter((l) => l.action === 'tang_so');
+  const decrease = linesOut.filter((l) => l.action === 'giam_so');
+  return {
+    rule: Q7_ADJUST_RULE,
+    lines: linesOut,
+    totals: {
+      increaseSku: increase.length,
+      increaseQty: increase.reduce((s, l) => s + l.adjustQty, 0),
+      decreaseSku: decrease.length,
+      decreaseQty: decrease.reduce((s, l) => s + l.adjustQty, 0),
+      uncountedSku: linesOut.filter((l) => l.action === 'chua_kiem').length,
+    },
   };
 }
 
@@ -318,11 +498,37 @@ export function buildQ7DiscrepancyWorkbookRows(plan: Q7DiscrepancyPlan) {
     'Tồn sổ Q7 đợt': l.q7Book ?? '',
     'Q7 đã kiểm': l.q7CountDone ? l.q7Counted : '',
     'Tồn sổ Q7 hiện tại': l.q7Live ?? '',
-    'Q7 xuất được': l.q7Ship,
+    'Tồn sổ Q7 chuyển được': l.q7Ship,
     'Q7 → CN': l.qtyQ7ToCn || '',
     'CN → Q7': l.qtyCnToQ7 || '',
     'Còn lại': l.conLai || '',
     'Đơn giá bán': l.price ?? '',
     'Ghi chú': l.note,
   }));
+}
+
+export function buildQ7AdjustWorkbookRows(plan: Q7DiscrepancyPlan) {
+  return plan.q7Adjust.lines
+    .filter((l) => l.action !== 'khop')
+    .map((l) => ({
+      'Mã hàng': l.maHang,
+      'Tên hàng': l.tenHang,
+      ĐVT: l.dvt,
+      'Tồn sổ Q7 trước chuyển': l.softwareBefore ?? '',
+      'Q7 → CN': l.qtyOut || '',
+      'CN → Q7': l.qtyIn || '',
+      'Tồn sổ Q7 sau chuyển': l.softwareAfter ?? '',
+      'Q7 đã kiểm': l.countDone ? l.counted : '',
+      'Chênh kiểm − sổ sau chuyển': l.delta ?? '',
+      Việc:
+        l.action === 'tang_so'
+          ? 'Tăng sổ Q7'
+          : l.action === 'giam_so'
+            ? 'Giảm sổ Q7'
+            : l.action === 'chua_kiem'
+              ? 'Q7 chưa kiểm'
+              : 'Khớp',
+      'SL điều chỉnh': l.adjustQty || '',
+      'Ghi chú': l.note,
+    }));
 }

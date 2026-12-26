@@ -15,8 +15,8 @@ export const PRICE_VALUE_RULE =
   'Không nhân 1.000 các đơn giá dưới 1.000. Giá lưu đúng 10 được ghi nhận là 10, kèm giá có khả năng đã định là 10.000. Không sửa giá.';
 
 export const REMAINING_ACTION_RULE =
-  'Sau phương án điều chuyển, phần còn lại tại Q7 so số đã kiểm với tồn sổ Q7 hiện tại. ' +
-  'Điều chuyển đề xuất chuyển cùng số lượng trên sổ và trên hàng thực, nên chênh Q7 với tồn hiện tại không đổi vì phương án. ' +
+  'Phương án điều chuyển chỉ chuyển số trên phần mềm. Tồn sổ Q7 còn lại sau điều chuyển và phương án tăng hoặc giảm sổ Q7 cho khớp số đã kiểm nằm ở báo cáo điều chỉnh Q7. ' +
+  'Mục này vẫn so số đã kiểm Q7 với tồn sổ Q7 hiện tại trước khi áp phương án, để đối chiếu hóa đơn và xuất nhập. ' +
   'Nếu sau lần kiểm cuối có xuất hoặc nhập đã ghi sổ, số thực ước tính = số đã kiểm − xuất + nhập. ' +
   'Dư: cần hóa đơn nhập, không tăng sổ khi chưa có hóa đơn. ' +
   'Thiếu và đã có đơn xuất Q7 sau lần kiểm: đối chiếu hóa đơn / đơn xuất. ' +
