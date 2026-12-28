@@ -228,6 +228,12 @@ export const ALL_TOOL_CARDS: ToolCard[] = TOOL_GROUPS.flatMap((g) => g.cards);
 
 export const GUIDE_HREF = '/huong-dan';
 
+export const PROCESS_DECK = {
+  href: '/tai-lieu/quy-trinh-kiem-ke-sua-so.pptx',
+  fileName: 'quy-trinh-kiem-ke-sua-so.pptx',
+  label: 'Tải slide quy trình kiểm kê → sửa số',
+};
+
 export function findToolCard(href: string | undefined): ToolCard | undefined {
   if (!href) return undefined;
   return ALL_TOOL_CARDS.find((c) => c.href === href);

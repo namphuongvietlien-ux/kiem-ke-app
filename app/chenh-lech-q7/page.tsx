@@ -6,6 +6,7 @@ import * as XLSX from 'xlsx';
 import ToolNav from '@/components/ToolNav';
 import Q7OutsideMedicineSection from '@/components/Q7OutsideMedicineSection';
 import { downloadWorkbook } from '@/lib/browser-export';
+import { PROCESS_DECK } from '@/lib/tool-cards';
 import {
   MATCH_RULE,
   Q7_ADJUST_RULE,
@@ -156,6 +157,15 @@ export default function ChenhLechQ7Page() {
       <ToolNav current="/chenh-lech-q7" />
       <h1 className="h4 fw-bold">Chênh lệch chi nhánh và kho Q7</h1>
       <p className="text-muted">Thẻ tổng hợp chỉ đọc. Không ghi số kiểm kê và không đổi tồn.</p>
+      <div className="alert alert-success d-flex flex-wrap justify-content-between align-items-center gap-2" id="slide-quy-trinh">
+        <div className="small">
+          <span className="fw-bold">Tài liệu trình bày.</span> 9 slide quy trình từ kiểm kê, đối chiếu chênh lệch đến sửa số
+          trên phần mềm (PowerPoint, 49 KB).
+        </div>
+        <a href={PROCESS_DECK.href} download={PROCESS_DECK.fileName} className="btn btn-success fw-bold">
+          {PROCESS_DECK.label}
+        </a>
+      </div>
       <Q7OutsideMedicineSection />
 
       <div className="card mb-3" id="the-tong-hop-q7">
