@@ -3,7 +3,7 @@
 import React from 'react';
 import 'bootstrap/dist/css/bootstrap.min.css';
 import ToolNav from '@/components/ToolNav';
-import { TOOL_GROUPS } from '@/lib/tool-cards';
+import { PROCESS_DECK, TOOL_GROUPS } from '@/lib/tool-cards';
 
 function cardAnchor(href: string) {
   return href === '/' ? 'kiem-ke' : href.slice(1);
@@ -18,6 +18,15 @@ export default function HuongDanPage() {
         12 thẻ được gom thành 5 nhóm. Mở nhóm trên thanh phía trên để vào từng thẻ. Mỗi thẻ ghi ai dùng, khi nào
         dùng, và các bước.
       </p>
+
+      <div className="alert alert-success d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <div className="small">
+          <span className="fw-bold">Tài liệu trình bày.</span> 9 slide quy trình kiểm kê → sửa số (PowerPoint).
+        </div>
+        <a href={PROCESS_DECK.href} download={PROCESS_DECK.fileName} className="btn btn-success btn-sm fw-bold">
+          {PROCESS_DECK.label}
+        </a>
+      </div>
 
       <div className="d-flex flex-wrap gap-2 mb-4">
         {TOOL_GROUPS.map((g) => (

@@ -3,6 +3,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   GUIDE_HREF,
+  PROCESS_DECK,
   TOOL_GROUPS,
   findToolCard,
   findToolGroup,
@@ -48,6 +49,13 @@ export default function ToolNav({ current }: { current?: string }) {
           className={`btn btn-sm fw-bold ${current === GUIDE_HREF ? 'btn-dark' : 'btn-outline-dark'}`}
         >
           Hướng dẫn
+        </a>
+        <a
+          href={PROCESS_DECK.href}
+          download={PROCESS_DECK.fileName}
+          className="btn btn-sm fw-bold btn-outline-success"
+        >
+          {PROCESS_DECK.label}
         </a>
       </div>
 
