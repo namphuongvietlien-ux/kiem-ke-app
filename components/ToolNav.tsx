@@ -3,6 +3,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   GUIDE_HREF,
+  PANORAMA_REPORT,
   PROCESS_DECK,
   TOOL_GROUPS,
   findToolCard,
@@ -56,6 +57,21 @@ export default function ToolNav({ current }: { current?: string }) {
           className="btn btn-sm fw-bold btn-outline-success"
         >
           {PROCESS_DECK.label}
+        </a>
+        <a
+          href={PANORAMA_REPORT.pageHref}
+          className={`btn btn-sm fw-bold ${
+            current === PANORAMA_REPORT.pageHref ? 'btn-success' : 'btn-outline-success'
+          }`}
+        >
+          {PANORAMA_REPORT.reportLabel}
+        </a>
+        <a
+          href={PANORAMA_REPORT.excelHref}
+          download={PANORAMA_REPORT.excelFileName}
+          className="btn btn-sm fw-bold btn-outline-success"
+        >
+          {PANORAMA_REPORT.excelLabel}
         </a>
       </div>
 

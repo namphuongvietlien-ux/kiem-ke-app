@@ -3,7 +3,7 @@
 import React from 'react';
 import 'bootstrap/dist/css/bootstrap.min.css';
 import ToolNav from '@/components/ToolNav';
-import { PROCESS_DECK, TOOL_GROUPS } from '@/lib/tool-cards';
+import { PANORAMA_REPORT, PROCESS_DECK, TOOL_GROUPS } from '@/lib/tool-cards';
 
 function cardAnchor(href: string) {
   return href === '/' ? 'kiem-ke' : href.slice(1);
@@ -26,6 +26,25 @@ export default function HuongDanPage() {
         <a href={PROCESS_DECK.href} download={PROCESS_DECK.fileName} className="btn btn-success btn-sm fw-bold">
           {PROCESS_DECK.label}
         </a>
+      </div>
+
+      <div className="alert alert-success d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <div className="small">
+          <span className="fw-bold">Báo cáo phân tích tổng hợp.</span> Bức tranh kiểm kê ngày 29/12/2026, chỉ đọc,
+          không đổi tồn.
+        </div>
+        <div className="d-flex flex-wrap gap-2">
+          <a href={PANORAMA_REPORT.pageHref} className="btn btn-success btn-sm fw-bold">
+            {PANORAMA_REPORT.reportLabel}
+          </a>
+          <a
+            href={PANORAMA_REPORT.excelHref}
+            download={PANORAMA_REPORT.excelFileName}
+            className="btn btn-outline-success btn-sm fw-bold"
+          >
+            {PANORAMA_REPORT.excelLabel}
+          </a>
+        </div>
       </div>
 
       <div className="d-flex flex-wrap gap-2 mb-4">

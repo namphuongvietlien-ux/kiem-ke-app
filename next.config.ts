@@ -1,7 +1,9 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
+  outputFileTracingIncludes: {
+    '/bao-cao-tong-hop': ['./public/tai-lieu/phan-tich-tong-hop-toan-canh.md'],
+  },
 };
 
 export default nextConfig;
