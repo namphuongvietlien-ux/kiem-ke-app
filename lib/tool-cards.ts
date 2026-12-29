@@ -234,6 +234,16 @@ export const PROCESS_DECK = {
   label: 'Tải slide quy trình kiểm kê → sửa số',
 };
 
+export const PANORAMA_REPORT = {
+  pageHref: '/bao-cao-tong-hop',
+  markdownHref: '/tai-lieu/phan-tich-tong-hop-toan-canh.md',
+  markdownFileName: 'phan-tich-tong-hop-toan-canh.md',
+  excelHref: '/tai-lieu/phan-tich-tong-hop-toan-canh.xlsx',
+  excelFileName: 'phan-tich-tong-hop-toan-canh.xlsx',
+  reportLabel: 'Tải báo cáo phân tích tổng hợp',
+  excelLabel: 'Tải Excel báo cáo tổng hợp',
+};
+
 export function findToolCard(href: string | undefined): ToolCard | undefined {
   if (!href) return undefined;
   return ALL_TOOL_CARDS.find((c) => c.href === href);

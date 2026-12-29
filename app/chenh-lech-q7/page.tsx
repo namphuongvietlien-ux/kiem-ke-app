@@ -6,7 +6,7 @@ import * as XLSX from 'xlsx';
 import ToolNav from '@/components/ToolNav';
 import Q7OutsideMedicineSection from '@/components/Q7OutsideMedicineSection';
 import { downloadWorkbook } from '@/lib/browser-export';
-import { PROCESS_DECK } from '@/lib/tool-cards';
+import { PANORAMA_REPORT, PROCESS_DECK } from '@/lib/tool-cards';
 import {
   MATCH_RULE,
   Q7_ADJUST_RULE,
@@ -165,6 +165,23 @@ export default function ChenhLechQ7Page() {
         <a href={PROCESS_DECK.href} download={PROCESS_DECK.fileName} className="btn btn-success fw-bold">
           {PROCESS_DECK.label}
         </a>
+      </div>
+      <div
+        className="alert alert-success d-flex flex-wrap justify-content-between align-items-center gap-2"
+        id="bao-cao-tong-hop"
+      >
+        <div className="small">
+          <span className="fw-bold">Báo cáo phân tích tổng hợp.</span> Kiểm kê, chỗ khớp lệch, điều chuyển Q7 và
+          thuốc ngoài danh mục ngày 29/12/2026. Chỉ đọc, không đổi tồn.
+        </div>
+        <div className="d-flex flex-wrap gap-2">
+          <a href={PANORAMA_REPORT.pageHref} className="btn btn-success fw-bold">
+            {PANORAMA_REPORT.reportLabel}
+          </a>
+          <a href={PANORAMA_REPORT.excelHref} download={PANORAMA_REPORT.excelFileName} className="btn btn-outline-success fw-bold">
+            {PANORAMA_REPORT.excelLabel}
+          </a>
+        </div>
       </div>
       <Q7OutsideMedicineSection />
 
