@@ -7,25 +7,21 @@ import * as path from 'path';
 import * as XLSX from 'xlsx';
 
 const defaults = [
-  path.resolve(
-    process.cwd(),
-    '../stores/bc-ec95d99c-352b-4cd8-a816-64b76ce9a654/uploads/Nhap_khau_cap_nhat_thong_tin_hang_hoa (57).xlsx'
-  ),
-  path.resolve(
-    process.cwd(),
-    '../stores/bc-ec95d99c-352b-4cd8-a816-64b76ce9a654/uploads/Nhap_khau_cap_nhat_thong_tin_hang_hoa (56).xlsx'
-  ),
-];
+  '/cursor/stores/bc-ec95d99c-352b-4cd8-a816-64b76ce9a654/uploads/Nhap_khau_cap_nhat_thong_tin_hang_hoa (57).xlsx',
+  '/cursor/stores/bc-ec95d99c-352b-4cd8-a816-64b76ce9a654/uploads/Nhap_khau_cap_nhat_thong_tin_hang_hoa (56).xlsx',
+].map((p) => path.resolve(p));
 
 const inputs = process.argv.slice(2).length ? process.argv.slice(2) : defaults;
 
+/** Chỉ khóa theo Mã hàng hóa — không gắn barcode/parent để tránh lệch ĐVT (hộp vs viên). */
 const byKey = new Map<string, { price: number; sourceFile: string }>();
 
-function setPrice(key: string, price: number, sourceFile: string) {
-  const k = String(key || '').trim();
+function setPrice(maHang: string, price: number, sourceFile: string) {
+  const k = String(maHang || '').trim();
   if (!k || !Number.isFinite(price) || price <= 0) return;
-  const prev = byKey.get(k.toUpperCase());
-  if (!prev || price > 0) byKey.set(k.toUpperCase(), { price, sourceFile });
+  const key = k.toUpperCase();
+  const prev = byKey.get(key);
+  if (!prev || price < prev.price) byKey.set(key, { price, sourceFile });
 }
 
 for (const p of inputs) {
@@ -48,8 +44,6 @@ for (const p of inputs) {
     const cost = Number(row[iCost]);
     if (!ma || !Number.isFinite(cost) || cost <= 0) continue;
     setPrice(ma, cost, file);
-    setPrice(String(row[iParent] || '').trim(), cost, file);
-    setPrice(String(row[iBc] || '').trim(), cost, file);
   }
 }
 
