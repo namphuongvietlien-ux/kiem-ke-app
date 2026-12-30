@@ -7,12 +7,16 @@ import { PANORAMA_REPORT, PROCESS_STANDARD } from '@/lib/tool-cards';
 
 type BranchRow = {
   storeShort: string;
+  surplusQty: number;
+  surplusAmount: number;
   shortageQty: number;
   shortageAmount: number;
   pctShortageAmountOfStock: number | null;
   avgMonthlySales: number | null;
   shortageVsAvgSalesMonths: number | null;
   noPriceSku: number;
+  excludedFromMoneyLines: number;
+  excludedFromMoneyAmount: number;
   salesNote: string | null;
   warehouseNoPriceSku: number;
 };
@@ -27,6 +31,8 @@ type SummaryPayload = {
   q7ProgressPercent?: number | null;
   q7CountedSku?: number;
   q7UncountedSku?: number;
+  excludedLineCount?: number;
+  excludedAmountTotal?: number;
   error?: string;
 };
 
@@ -65,6 +71,12 @@ export default function BaoCaoNhanhPage() {
       )}
       {err && <div className="alert alert-danger">{err}</div>}
       {data?.priceNote && <p className="small">{data.priceNote}</p>}
+      {data?.excludedLineCount != null && data.excludedLineCount > 0 && (
+        <p className="small text-warning">
+          {data.excludedLineCount} dòng có Giá vốn &gt; Giá bán (cùng ĐVT) — bỏ khỏi tổng tiền:{' '}
+          <strong>{money(data.excludedAmountTotal)}</strong>
+        </p>
+      )}
       {data?.salesMeta && (
         <div className="alert alert-light border small mb-3">
           <span className="fw-bold">Doanh thu trung bình theo tháng.</span> {data.salesMeta.periodHeader}.{' '}
@@ -91,7 +103,7 @@ export default function BaoCaoNhanhPage() {
             Số mã trong danh mục tại Q7 chưa kiểm: <strong>{fmt(data.q7UncountedSku)}</strong>
           </li>
           <li>
-            % số lượng mã đã kiểm theo tiến độ: <strong>{data.q7ProgressPercent ?? '—'}%</strong>
+            Tiến độ (% mã còn tồn dương đã có số đếm): <strong>{data.q7ProgressPercent ?? '—'}%</strong>
           </li>
         </ul>
       )}
@@ -101,18 +113,23 @@ export default function BaoCaoNhanhPage() {
             <thead className="table-light">
               <tr>
                 <th>Chi nhánh</th>
-                <th className="text-end">Thiếu SL (vs tồn PM)</th>
-                <th className="text-end">Thiếu tiền (giá nhập)</th>
-                <th className="text-end">% thiếu / tồn tiền</th>
+                <th className="text-end">Dư SL</th>
+                <th className="text-end">Dư tiền (GV)</th>
+                <th className="text-end">Thiếu SL</th>
+                <th className="text-end">Thiếu tiền (GV)</th>
+                <th className="text-end">% thiếu GV / tồn GV</th>
                 <th className="text-end">TB doanh thu/tháng</th>
-                <th className="text-end">Thiếu / TB tháng</th>
-                <th className="text-end">Mã lệch thiếu giá nhập</th>
+                <th className="text-end">Thiếu GV / TB tháng</th>
+                <th className="text-end">Mã lệch thiếu GV</th>
+                <th className="text-end">Dòng bỏ tiền</th>
               </tr>
             </thead>
             <tbody>
               {data.branchSummaries.map((b) => (
                 <tr key={b.storeShort}>
                   <td>{b.storeShort}</td>
+                  <td className="text-end text-success">{fmt(b.surplusQty)}</td>
+                  <td className="text-end">{money(b.surplusAmount)}</td>
                   <td className="text-end text-danger">{fmt(b.shortageQty)}</td>
                   <td className="text-end">{money(b.shortageAmount)}</td>
                   <td className="text-end">
@@ -127,6 +144,7 @@ export default function BaoCaoNhanhPage() {
                       : '—'}
                   </td>
                   <td className="text-end">{b.noPriceSku}</td>
+                  <td className="text-end">{b.excludedFromMoneyLines ?? 0}</td>
                 </tr>
               ))}
             </tbody>

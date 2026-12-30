@@ -13,8 +13,10 @@ function varianceRows(lines: VarianceLine[]) {
     'Đã kiểm': l.counted,
     'Tồn kho PM': l.warehouseQty,
     'Chênh SL': l.chenh,
-    'Giá nhập': l.purchasePrice ?? '',
-    'Chênh tiền (giá nhập)': money(l.chenhAmount),
+    'Giá vốn': l.giaVon ?? '',
+    'Giá bán (MISA)': l.giaBan ?? '',
+    'Bỏ khỏi tổng tiền (GV>GB)': l.excludedCostAboveSale ? 'Có' : '',
+    'Chênh tiền (Giá vốn)': money(l.chenhAmount),
   }));
 }
 
@@ -55,37 +57,53 @@ export function buildPanoramaWorkbook(report: PanoramaReport): XLSX.WorkBook {
       'Theo mã còn tồn dương trong ảnh đợt',
     ],
     [
-      'Số mã tại Q7 đã kiểm khớp tồn sổ đợt',
+      'Số mã tại Q7 đã kiểm khớp tồn chụp lúc mở đợt',
       report.q7MatchSku ?? '',
       'mã',
       'Gồm cả ngoài danh mục nếu đã đếm',
     ],
     [
-      'Số mã tại Q7 đã kiểm còn lệch so với tồn sổ đợt',
+      'Số mã tại Q7 đã kiểm còn lệch so với tồn chụp lúc mở đợt',
       report.q7DiffSku ?? '',
       'mã',
       'Gồm cả ngoài danh mục nếu đã đếm',
     ],
     [],
-    ['Tổng hợp chênh so tồn vận hành (giá nhập)', '', '', report.priceNote],
+    ['Tổng hợp chênh so tồn vận hành (Giá vốn)', '', '', report.priceNote],
+    [
+      'Dòng loại trừ khỏi tổng tiền (Giá vốn > Giá bán)',
+      report.excludedLineCount,
+      'dòng',
+      money(report.excludedAmountTotal),
+    ],
     [
       'Chi nhánh',
-      'Chênh thiếu SL',
-      'Chênh thiếu tiền',
+      'Dư SL',
+      'Dư tiền',
+      'Thiếu SL',
+      'Thiếu tiền',
       '% thiếu tiền / tồn tiền PM',
       'TB doanh thu/tháng',
       'Thiếu tiền ≈ bao nhiêu tháng bán',
+      'Mã lệch thiếu Giá vốn',
+      'Dòng bỏ tiền (GV>GB)',
+      'Tiền đã bỏ (GV>GB)',
     ],
   ];
 
   for (const b of report.branchSummaries) {
     tomTat.push([
       b.storeShort,
-      -b.shortageQty,
+      Math.round(b.surplusQty),
+      money(b.surplusAmount),
+      Math.round(b.shortageQty),
       money(b.shortageAmount),
       b.pctShortageAmountOfStock != null ? Math.round(b.pctShortageAmountOfStock * 10) / 10 : '',
       b.avgMonthlySales != null ? money(b.avgMonthlySales) : b.salesNote || '—',
       b.shortageVsAvgSalesMonths != null ? Math.round(b.shortageVsAvgSalesMonths * 100) / 100 : '',
+      b.noPriceSku,
+      b.excludedFromMoneyLines,
+      money(b.excludedFromMoneyAmount),
     ]);
   }
 
@@ -108,13 +126,16 @@ export function buildPanoramaWorkbook(report: PanoramaReport): XLSX.WorkBook {
       'Đã kiểm mã',
       'Chưa kiểm',
       'Tồn PM SL',
-      'Tồn PM tiền (giá nhập)',
-      'Mã tồn chưa giá nhập',
+      'Tồn PM tiền (Giá vốn)',
+      'Mã tồn chưa Giá vốn',
+      'Mã tồn bỏ tiền (GV>GB)',
       'Dư SL',
       'Thiếu SL',
       'Dư tiền',
       'Thiếu tiền',
-      'Mã lệch chưa giá nhập',
+      'Mã lệch chưa Giá vốn',
+      'Dòng bỏ tiền (GV>GB)',
+      'Tiền đã bỏ (GV>GB)',
       '% thiếu tiền/tồn tiền',
     ],
     ...report.branchSummaries.map((b) => [
@@ -125,11 +146,14 @@ export function buildPanoramaWorkbook(report: PanoramaReport): XLSX.WorkBook {
       Math.round(b.warehouseStockQty),
       money(b.warehouseStockAmount),
       b.warehouseNoPriceSku,
+      b.warehouseExcludedCostAboveSaleSku,
       Math.round(b.surplusQty),
       Math.round(b.shortageQty),
       money(b.surplusAmount),
       money(b.shortageAmount),
       b.noPriceSku,
+      b.excludedFromMoneyLines,
+      money(b.excludedFromMoneyAmount),
       b.pctShortageAmountOfStock != null ? Math.round(b.pctShortageAmountOfStock * 10) / 10 : '',
     ]),
   ];
@@ -154,6 +178,22 @@ export function buildPanoramaWorkbook(report: PanoramaReport): XLSX.WorkBook {
     ...report.causes.map((c) => [c.cause, c.count, c.kind === 'inferred' ? 'Suy luận' : 'Ghi nhận', c.note]),
   ];
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(causes), sheetName('Nguyen nhan'));
+
+  const excluded = report.excludedMoneyLines.map((e) => ({
+    'Chi nhánh': e.storeShort,
+    'Mã hàng': e.maHang,
+    'Tên hàng': e.tenHang,
+    'ĐVT đếm': e.dvt,
+    'ĐVT MISA': e.misaDvtMatched ?? '',
+    'Hướng': e.direction === 'shortage' ? 'Thiếu' : 'Dư',
+    'SL': e.qty,
+    'Giá vốn': e.giaVon,
+    'Giá bán': e.giaBan,
+    'Tiền loại trừ': money(e.excludedAmount),
+  }));
+  if (excluded.length) {
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(excluded), sheetName('Bo khoi tong tien'));
+  }
 
   XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(varianceRows(report.top50QtyOverall)), sheetName('Top50 SL toan he'));
 
