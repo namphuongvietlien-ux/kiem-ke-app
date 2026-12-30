@@ -7,6 +7,8 @@ import { PANORAMA_REPORT, PROCESS_STANDARD } from '@/lib/tool-cards';
 
 type BranchRow = {
   storeShort: string;
+  surplusQty: number;
+  surplusAmount: number;
   shortageQty: number;
   shortageAmount: number;
   pctShortageAmountOfStock: number | null;
@@ -91,7 +93,7 @@ export default function BaoCaoNhanhPage() {
             Số mã trong danh mục tại Q7 chưa kiểm: <strong>{fmt(data.q7UncountedSku)}</strong>
           </li>
           <li>
-            % số lượng mã đã kiểm theo tiến độ: <strong>{data.q7ProgressPercent ?? '—'}%</strong>
+            Tiến độ (% mã còn tồn dương đã có số đếm): <strong>{data.q7ProgressPercent ?? '—'}%</strong>
           </li>
         </ul>
       )}
@@ -101,8 +103,10 @@ export default function BaoCaoNhanhPage() {
             <thead className="table-light">
               <tr>
                 <th>Chi nhánh</th>
-                <th className="text-end">Thiếu SL (vs tồn PM)</th>
-                <th className="text-end">Thiếu tiền (giá nhập)</th>
+                <th className="text-end">Dư SL</th>
+                <th className="text-end">Dư tiền</th>
+                <th className="text-end">Thiếu SL</th>
+                <th className="text-end">Thiếu tiền</th>
                 <th className="text-end">% thiếu / tồn tiền</th>
                 <th className="text-end">TB doanh thu/tháng</th>
                 <th className="text-end">Thiếu / TB tháng</th>
@@ -113,6 +117,8 @@ export default function BaoCaoNhanhPage() {
               {data.branchSummaries.map((b) => (
                 <tr key={b.storeShort}>
                   <td>{b.storeShort}</td>
+                  <td className="text-end text-success">{fmt(b.surplusQty)}</td>
+                  <td className="text-end">{money(b.surplusAmount)}</td>
                   <td className="text-end text-danger">{fmt(b.shortageQty)}</td>
                   <td className="text-end">{money(b.shortageAmount)}</td>
                   <td className="text-end">

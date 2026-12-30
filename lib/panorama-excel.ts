@@ -55,13 +55,13 @@ export function buildPanoramaWorkbook(report: PanoramaReport): XLSX.WorkBook {
       'Theo mã còn tồn dương trong ảnh đợt',
     ],
     [
-      'Số mã tại Q7 đã kiểm khớp tồn sổ đợt',
+      'Số mã tại Q7 đã kiểm khớp tồn chụp lúc mở đợt',
       report.q7MatchSku ?? '',
       'mã',
       'Gồm cả ngoài danh mục nếu đã đếm',
     ],
     [
-      'Số mã tại Q7 đã kiểm còn lệch so với tồn sổ đợt',
+      'Số mã tại Q7 đã kiểm còn lệch so với tồn chụp lúc mở đợt',
       report.q7DiffSku ?? '',
       'mã',
       'Gồm cả ngoài danh mục nếu đã đếm',
@@ -70,22 +70,28 @@ export function buildPanoramaWorkbook(report: PanoramaReport): XLSX.WorkBook {
     ['Tổng hợp chênh so tồn vận hành (giá nhập)', '', '', report.priceNote],
     [
       'Chi nhánh',
-      'Chênh thiếu SL',
-      'Chênh thiếu tiền',
+      'Dư SL',
+      'Dư tiền',
+      'Thiếu SL',
+      'Thiếu tiền',
       '% thiếu tiền / tồn tiền PM',
       'TB doanh thu/tháng',
       'Thiếu tiền ≈ bao nhiêu tháng bán',
+      'Mã lệch thiếu giá',
     ],
   ];
 
   for (const b of report.branchSummaries) {
     tomTat.push([
       b.storeShort,
-      -b.shortageQty,
+      Math.round(b.surplusQty),
+      money(b.surplusAmount),
+      Math.round(b.shortageQty),
       money(b.shortageAmount),
       b.pctShortageAmountOfStock != null ? Math.round(b.pctShortageAmountOfStock * 10) / 10 : '',
       b.avgMonthlySales != null ? money(b.avgMonthlySales) : b.salesNote || '—',
       b.shortageVsAvgSalesMonths != null ? Math.round(b.shortageVsAvgSalesMonths * 100) / 100 : '',
+      b.noPriceSku,
     ]);
   }
 

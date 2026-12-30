@@ -1,0 +1,13 @@
+{
+  "readDateLabel": "30/12/2026",
+  "source": "Ma trận tồn tháng 12/2026 — cột Tồn (178 đường Hoàng Diệu), chỉ đọc",
+  "note": "Q4 cũ đã gộp với Q4 mới. Kho đã hết hàng thực tế. Số còn trên cột là tồn sổ hệ thống còn sót, dự kiến chuyển về Q7 — lần báo cáo này chưa chuyển.",
+  "skuNonZero": 71,
+  "totalQty": 1187,
+  "positiveQty": 1301,
+  "positiveSku": 67,
+  "negativeQty": -114,
+  "negativeSku": 4,
+  "warehouseCode": "Q4_178",
+  "noPurchasePriceMatch": true
+}

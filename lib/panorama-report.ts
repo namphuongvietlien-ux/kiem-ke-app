@@ -1,6 +1,10 @@
 import type { Q7Followup } from '@/lib/q7-followup';
 import type { PanoramaRawData } from '@/lib/panorama-data';
 import salesSnapshot from '@/data/panorama-sales-snapshot.json';
+import q4CuSnapshot from '@/data/q4-cu-leftover-snapshot.json';
+import { misaPurchaseMeta } from '@/lib/misa-purchase-prices';
+import { purchaseUnitPrice } from '@/lib/purchase-price';
+import { STORE_LIST } from '@/lib/stores';
 import {
   buildVarianceLines,
   summarizeBranchFromLines,
@@ -58,6 +62,16 @@ export type PanoramaReport = {
   followup: Q7Followup;
   liveUpdatedAt: PanoramaRawData['liveUpdatedAt'];
   missingStores: string[];
+  q4CuLeftover: typeof q4CuSnapshot;
+  priceSearchNote: string;
+  storeSessions: {
+    storeShort: string;
+    sessionId: number;
+    sessionStatus: string;
+    stockTakenAt: string | null;
+    countedSku: number;
+    uncountedSku: number;
+  }[];
 };
 
 const ACTION_CAUSE: Record<string, string> = {
@@ -66,7 +80,7 @@ const ACTION_CAUSE: Record<string, string> = {
   giam_ton: 'Thiếu hàng — đề xuất giảm tồn hệ thống',
   misa_vat_tu: 'Vật tư y tế — điều chỉnh trên MISA',
   kiem_tiep: 'Chưa kiểm xong — cần kiểm tiếp',
-  khop: 'Khớp tồn sau đối chiếu',
+  khop: 'Khớp tồn sau đối chiếu (không liệt kê là nguyên nhân)',
   tang_so: 'Sau điều chuyển — tăng sổ Q7',
   giam_so: 'Sau điều chuyển — giảm sổ Q7',
   chua_kiem: 'Q7 chưa kiểm mã còn tồn',
@@ -80,6 +94,7 @@ export function buildCauseRows(followup: Q7Followup): PanoramaCauseRow[] {
   const counts = new Map<string, { count: number; kind: PanoramaCauseRow['kind']; note: string }>();
 
   for (const row of followup.remaining.byAction) {
+    if (row.action === 'khop') continue;
     const label = ACTION_CAUSE[row.action] || row.action;
     const prev = counts.get(label);
     const add = row.sku || 0;
@@ -116,6 +131,67 @@ export function buildCauseRows(followup: Q7Followup): PanoramaCauseRow[] {
   return [...counts.entries()]
     .map(([cause, v]) => ({ cause, count: v.count, kind: v.kind, note: v.note }))
     .sort((a, b) => b.count - a.count);
+}
+
+const STORE_ORDER = new Map(STORE_LIST.map((s, i) => [s.short, i]));
+
+function sortBranches<T extends { storeShort: string }>(rows: T[]): T[] {
+  return [...rows].sort((a, b) => {
+    const oa = STORE_ORDER.get(a.storeShort) ?? 999;
+    const ob = STORE_ORDER.get(b.storeShort) ?? 999;
+    return oa - ob;
+  });
+}
+
+function appendQ4CuIfMissing(
+  raw: PanoramaRawData,
+  branchSummaries: PanoramaReport['branchSummaries']
+) {
+  const short = 'K9 Quận 4 Cũ';
+  if (branchSummaries.some((b) => b.storeShort === short)) return;
+  const live = raw.liveByWh.get(q4CuSnapshot.warehouseCode) || new Map();
+  const seen = new Set<string>();
+  let warehouseStockQty = 0;
+  let warehouseStockAmount = 0;
+  let warehouseNoPriceSku = 0;
+  for (const [key, qty] of live) {
+    const n = Number(qty) || 0;
+    if (n === 0) continue;
+    const [ma] = key.split('|');
+    const code = String(ma || '').trim();
+    if (!code || seen.has(code)) continue;
+    seen.add(code);
+    warehouseStockQty += Math.abs(n);
+    const { unitPrice, hasPrice } = purchaseUnitPrice(raw.catalog, code);
+    if (hasPrice && unitPrice != null) warehouseStockAmount += Math.abs(n) * unitPrice;
+    else warehouseNoPriceSku += 1;
+  }
+  const sales = salesForStore(short);
+  branchSummaries.push({
+    storeShort: short,
+    warehouseCode: q4CuSnapshot.warehouseCode,
+    sessionId: 0,
+    countedSku: 0,
+    uncountedSku: 0,
+    warehouseStockQty,
+    warehouseStockAmount,
+    warehouseNoPriceSku,
+    surplusQty: 0,
+    shortageQty: 0,
+    surplusAmount: 0,
+    shortageAmount: 0,
+    netQty: 0,
+    netAmount: 0,
+    noPriceSku: 0,
+    pctShortageAmountOfStock: null,
+    avgMonthlySales: sales?.avgMonthlyRevenue ?? null,
+    salesMonthCount: sales?.monthCount ?? 0,
+    salesRange: sales ? `${sales.monthFrom} → ${sales.monthTo}` : null,
+    salesTotalRevenue: sales?.totalRevenue ?? null,
+    shortageVsAvgSalesMonths: null,
+    salesNote:
+      'Chưa có đợt kiểm kê trên app — bảng chênh thiếu/dư theo số đếm để trống. Vẫn ghi doanh thu từ sổ bán và tồn sót sổ 178 Hoàng Diệu (mục 8).',
+  });
 }
 
 export function buildPanoramaReport(raw: PanoramaRawData, progress?: { percent: number; matchCount: number; diffCount: number } | null): PanoramaReport {
@@ -173,6 +249,39 @@ export function buildPanoramaReport(raw: PanoramaRawData, progress?: { percent: 
     });
   }
 
+  appendQ4CuIfMissing(raw, branchSummaries);
+  sortBranches(branchSummaries);
+
+  const misa = misaPurchaseMeta();
+  const priceSearchNote =
+    `Đã tra: cột last_purchase_price, cost_price, average_cost trên public.products (hiện chưa có giá > 0 trên toàn danh mục); ` +
+    `file nhập khẩu MISA «Giá vốn» (${misa.skuCount} khóa mã/barcode). Không dùng giá bán hay sổ chi tiết bán hàng. Sổ bán chỉ phục vụ doanh thu trung bình.`;
+
+  const storeSessions = raw.storeBundles.map((b) => {
+    const countedSku = b.rows.filter((r) => r.daKiem && !r.ngoaiDanhMuc).length;
+    const uncountedSku = b.rows.filter((r) => !r.daKiem && !r.ngoaiDanhMuc).length;
+    return {
+      storeShort: b.storeShort,
+      sessionId: b.sessionId,
+      sessionStatus: b.sessionStatus,
+      stockTakenAt: b.stockTakenAt,
+      countedSku,
+      uncountedSku,
+    };
+  });
+
+  if (!storeSessions.some((s) => s.storeShort === 'K9 Quận 4 Cũ')) {
+    storeSessions.push({
+      storeShort: 'K9 Quận 4 Cũ',
+      sessionId: 0,
+      sessionStatus: 'Chưa có đợt kiểm kê',
+      stockTakenAt: null,
+      countedSku: 0,
+      uncountedSku: 0,
+    });
+  }
+  sortBranches(storeSessions);
+
   const top50QtyOverall = topN(allVariance, 50, (l) => Math.abs(l.chenh));
   const top50AmountOverall = topN(
     allVariance.filter((l) => l.chenhAmount != null),
@@ -203,7 +312,7 @@ export function buildPanoramaReport(raw: PanoramaRawData, progress?: { percent: 
     generatedAt: raw.generatedAt,
     reportDateLabel,
     priceNote:
-      'Tiền chênh lệch và giá trị tồn kho dùng giá nhập (last_purchase_price). Mã không có giá nhập vẫn vào số lượng; cột tiền bỏ qua và ghi số mã/dòng thiếu giá.',
+      'Tiền chênh lệch và giá trị tồn PM: ưu tiên giá nhập/cost trên phần mềm; nếu trống thì dùng «Giá vốn» từ file nhập khẩu MISA. Không dùng giá bán. Mã không có nguồn giá vẫn vào số lượng; cột tiền bỏ qua và ghi số mã thiếu giá.',
     salesMeta: {
       amountBasis: salesSnapshot.amountBasis,
       periodHeader: salesSnapshot.periodHeader,
@@ -226,5 +335,8 @@ export function buildPanoramaReport(raw: PanoramaRawData, progress?: { percent: 
     followup: raw.followup,
     liveUpdatedAt: raw.liveUpdatedAt,
     missingStores: raw.missingStores,
+    q4CuLeftover: q4CuSnapshot,
+    priceSearchNote,
+    storeSessions,
   };
 }

@@ -34,12 +34,14 @@ export async function loadCatalogPrices(): Promise<{
   for (let from = 0; ; from += PAGE) {
     const { data, error } = await webDb()
       .from('products')
-      .select('id,slug,sku_industry,cost_price,average_cost,last_purchase_price,price')
+      .select('id,slug,parent_sku,barcode,sku_industry,cost_price,average_cost,last_purchase_price,price')
       .range(from, from + PAGE - 1);
     if (error) throw error;
     const page = (data || []) as {
       id: string;
       slug: string;
+      parent_sku: string | null;
+      barcode: string | null;
       sku_industry: string | null;
       cost_price: number | null;
       average_cost: number | null;
@@ -58,8 +60,15 @@ export async function loadCatalogPrices(): Promise<{
         lastPurchasePrice: p.last_purchase_price == null ? null : Number(p.last_purchase_price),
         salePrice: p.price == null ? null : Number(p.price),
       };
-      catalog.set(p.slug, row);
-      catalog.set(p.slug.trim().toUpperCase(), row);
+      const keys = new Set<string>();
+      for (const k of [p.slug, p.parent_sku, p.barcode]) {
+        const t = String(k || '').trim();
+        if (!t) continue;
+        keys.add(t);
+        keys.add(t.toUpperCase());
+        keys.add(t.toLowerCase());
+      }
+      for (const k of keys) catalog.set(k, row);
       slugByProductId.set(p.id, p.slug);
       if (picked.unitPrice) {
         priceByMa.set(p.slug, picked.unitPrice);
