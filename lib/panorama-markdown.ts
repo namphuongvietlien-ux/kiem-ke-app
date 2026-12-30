@@ -53,13 +53,17 @@ export function buildPanoramaMarkdown(report: PanoramaReport): string {
   lines.push('## 2. Chênh lệch theo chi nhánh (so tồn phần mềm vận hành)');
   lines.push('');
   lines.push(
-    'Công thức: **số đã kiểm** (đã trừ bán dư nếu có) **− tồn PM**; nếu không đọc được tồn PM thì dùng **tồn chụp lúc mở đợt**. Thiếu/dư tách riêng. Tiền chỉ tính khi có nguồn giá nhập/vốn (xem đầu báo cáo).'
+    'Công thức: **số đã kiểm** (đã trừ bán dư nếu có) **− tồn PM**; nếu không đọc được tồn PM thì dùng **tồn chụp lúc mở đợt**. Thiếu/dư tách riêng. Cột tiền dùng **Giá vốn** MISA đúng ĐVT (không dùng giá bán). Dòng **Giá vốn > Giá bán** cùng ĐVT: giữ SL thiếu/dư, **bỏ tiền** khỏi tổng (không thay bằng giá bán).'
   );
   lines.push('');
   lines.push(
-    '| Chi nhánh | Dư SL | Dư tiền | Thiếu SL | Thiếu tiền | % thiếu tiền / tồn tiền PM | TB doanh thu/tháng | Thiếu tiền / TB tháng | Mã lệch thiếu giá |'
+    `Tổng **${report.excludedLineCount}** dòng loại trừ khỏi tổng tiền — giá trị Giá vốn tương ứng **${money(report.excludedAmountTotal)}** (chi tiết sheet «Bo khoi tong tien» trong Excel).`
   );
-  lines.push('|---|---:|---:|---:|---:|---:|---:|---:|---:|');
+  lines.push('');
+  lines.push(
+    '| Chi nhánh | Dư SL | Dư tiền (GV) | Thiếu SL | Thiếu tiền (GV) | % thiếu GV / tồn GV PM | TB doanh thu/tháng | Thiếu GV / TB tháng | Mã lệch thiếu GV | Dòng bỏ tiền |'
+  );
+  lines.push('|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|');
   for (const b of report.branchSummaries) {
     const pct =
       b.pctShortageAmountOfStock != null ? `${Math.round(b.pctShortageAmountOfStock * 10) / 10}%` : '—';
@@ -67,10 +71,18 @@ export function buildPanoramaMarkdown(report: PanoramaReport): string {
     const months =
       b.shortageVsAvgSalesMonths != null ? String(Math.round(b.shortageVsAvgSalesMonths * 100) / 100) : '—';
     lines.push(
-      `| ${b.storeShort} | ${fmt(b.surplusQty)} | ${money(b.surplusAmount)} | ${fmt(b.shortageQty)} | ${money(b.shortageAmount)} | ${pct} | ${sales} | ${months} | ${b.noPriceSku} |`
+      `| ${b.storeShort} | ${fmt(b.surplusQty)} | ${money(b.surplusAmount)} | ${fmt(b.shortageQty)} | ${money(b.shortageAmount)} | ${pct} | ${sales} | ${months} | ${b.noPriceSku} | ${b.excludedFromMoneyLines} |`
     );
   }
   lines.push('');
+  if (report.unitPriceAudit?.length) {
+    for (const u of report.unitPriceAudit) {
+      lines.push(
+        `Đối chiếu ĐVT đếm **${u.maHang}**: đơn vị trên phiên kiểm «${u.countDvt}», đơn vị MISA khớp «${u.misaDvt}».`
+      );
+    }
+    lines.push('');
+  }
   lines.push('### Doanh thu trung bình (so sánh với thiếu tiền)');
   lines.push('');
   lines.push(`- ${report.salesMeta.periodHeader}`);
@@ -148,7 +160,7 @@ export function buildPanoramaMarkdown(report: PanoramaReport): string {
     }
     lines.push('');
     lines.push(
-      'Lưu ý: bảng trên dùng nguồn giá trong `followup.inventory` của API chênh lệch (có thể là giá bán khi vốn trống). **Mục 2** của báo cáo này dùng quy tắc giá nhập/vốn MISA, không dùng giá bán.'
+      'Lưu ý: bảng trên dùng nguồn giá trong `followup.inventory` của API chênh lệch (có thể là giá bán khi vốn trống). **Mục 2** dùng **Giá vốn** MISA theo ĐVT và quy tắc loại trừ Giá vốn > Giá bán.'
     );
     lines.push('');
   }
@@ -180,7 +192,7 @@ export function buildPanoramaMarkdown(report: PanoramaReport): string {
   lines.push('## 9. Top 50 và Excel chi tiết');
   lines.push('');
   lines.push(
-    'File Excel có sheet **Thiếu** / **Dư** theo chi nhánh, **Top 50** theo |chênh lệch số lượng| và |chênh lệch tiền| (giá nhập/vốn), sheet **Chenh vs ton PM** (đủ cột dư/thiếu), **Ban hang TB thang**, **Nguyen nhan**. Sheet **Tom tat** không có cột «Nguồn»; cột «Ghi chú» dẫn sang **Huong dan**.'
+    'File Excel có sheet **Thiếu** / **Dư** theo chi nhánh, **Top 50** theo |chênh lệch số lượng| và |chênh lệch tiền (Giá vốn)|, **Bo khoi tong tien**, **Chenh vs ton PM**, **Ban hang TB thang**, **Nguyen nhan**. Sheet **Tom tat** cột «Ghi chú» dẫn sang **Huong dan**.'
   );
   lines.push('');
 

@@ -1,10 +1,10 @@
 {
-  "source": "File nhap khau — cot Gia von, chi khoa Ma hang hoa; trung ma lay Gia von nho nhat (don vi co so)",
+  "source": "File nhập khẩu cập nhật thông tin hàng hóa (MISA/eShop) — cột «Giá vốn», không dùng cột Giá bán",
   "sourceFiles": [
     "Nhap_khau_cap_nhat_thong_tin_hang_hoa (57).xlsx",
     "Nhap_khau_cap_nhat_thong_tin_hang_hoa (56).xlsx"
   ],
-  "builtAt": "2026-12-30T09:44:34.032Z",
+  "builtAt": "2026-12-30T09:50:24.077Z",
   "skuCount": 3296,
   "prices": {
     "B-101": {

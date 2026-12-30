@@ -3,15 +3,17 @@ import type { PanoramaRawData } from '@/lib/panorama-data';
 import salesSnapshot from '@/data/panorama-sales-snapshot.json';
 import q4CuSnapshot from '@/data/q4-cu-leftover-snapshot.json';
 import { misaPurchaseMeta } from '@/lib/misa-purchase-prices';
-import { purchaseUnitPrice } from '@/lib/purchase-price';
 import { STORE_LIST } from '@/lib/stores';
 import {
   buildVarianceLines,
   summarizeBranchFromLines,
   topN,
+  excludedLinesFromVariance,
   type BranchVarianceSummary,
+  type ExcludedMoneyLine,
   type VarianceLine,
 } from '@/lib/panorama-variance';
+import { panoramaStockUnitPrice, pickMisaUnitRow } from '@/lib/misa-unit-pricing';
 
 export type SalesBranchSnapshot = {
   storeShort: string;
@@ -63,6 +65,10 @@ export type PanoramaReport = {
   liveUpdatedAt: PanoramaRawData['liveUpdatedAt'];
   missingStores: string[];
   q4CuLeftover: typeof q4CuSnapshot;
+  excludedMoneyLines: ExcludedMoneyLine[];
+  excludedLineCount: number;
+  excludedAmountTotal: number;
+  unitPriceAudit?: { maHang: string; countDvt: string; misaDvt: string }[];
   priceSearchNote: string;
   storeSessions: {
     storeShort: string;
@@ -151,20 +157,37 @@ function appendQ4CuIfMissing(
   if (branchSummaries.some((b) => b.storeShort === short)) return;
   const live = raw.liveByWh.get(q4CuSnapshot.warehouseCode) || new Map();
   const seen = new Set<string>();
+  const stockSkuSeen = new Set<string>();
   let warehouseStockQty = 0;
   let warehouseStockAmount = 0;
   let warehouseNoPriceSku = 0;
+  let warehouseExcludedCostAboveSaleSku = 0;
   for (const [key, qty] of live) {
     const n = Number(qty) || 0;
     if (n === 0) continue;
-    const [ma] = key.split('|');
+    const [ma, unitPart] = key.split('|');
     const code = String(ma || '').trim();
-    if (!code || seen.has(code)) continue;
-    seen.add(code);
+    const dvt = unitPart ? String(unitPart).trim() : '';
+    const dedupe = `${code}|${dvt}`;
+    if (!code || seen.has(dedupe)) continue;
+    seen.add(dedupe);
     warehouseStockQty += Math.abs(n);
-    const { unitPrice, hasPrice } = purchaseUnitPrice(raw.catalog, code);
-    if (hasPrice && unitPrice != null) warehouseStockAmount += Math.abs(n) * unitPrice;
-    else warehouseNoPriceSku += 1;
+    const price = panoramaStockUnitPrice(raw.catalog, code, dvt || undefined);
+    const skuKey = code.toUpperCase();
+    if (price.excludedCostAboveSale) {
+      if (!stockSkuSeen.has(skuKey)) {
+        stockSkuSeen.add(skuKey);
+        warehouseExcludedCostAboveSaleSku += 1;
+      }
+      continue;
+    }
+    if (price.hasPriceForMoney && price.unitPrice != null) warehouseStockAmount += Math.abs(n) * price.unitPrice;
+    else {
+      if (!stockSkuSeen.has(skuKey)) {
+        stockSkuSeen.add(skuKey);
+        warehouseNoPriceSku += 1;
+      }
+    }
   }
   const sales = salesForStore(short);
   branchSummaries.push({
@@ -176,6 +199,7 @@ function appendQ4CuIfMissing(
     warehouseStockQty,
     warehouseStockAmount,
     warehouseNoPriceSku,
+    warehouseExcludedCostAboveSaleSku,
     surplusQty: 0,
     shortageQty: 0,
     surplusAmount: 0,
@@ -183,7 +207,10 @@ function appendQ4CuIfMissing(
     netQty: 0,
     netAmount: 0,
     noPriceSku: 0,
+    excludedFromMoneyLines: 0,
+    excludedFromMoneyAmount: 0,
     pctShortageAmountOfStock: null,
+    pctSurplusAmountOfStock: null,
     avgMonthlySales: sales?.avgMonthlyRevenue ?? null,
     salesMonthCount: sales?.monthCount ?? 0,
     salesRange: sales ? `${sales.monthFrom} → ${sales.monthTo}` : null,
@@ -252,10 +279,27 @@ export function buildPanoramaReport(raw: PanoramaRawData, progress?: { percent: 
   appendQ4CuIfMissing(raw, branchSummaries);
   sortBranches(branchSummaries);
 
+  const excludedMoneyLines = excludedLinesFromVariance(allVariance);
+  const excludedAmountTotal = excludedMoneyLines.reduce((s, e) => s + e.excludedAmount, 0);
+
   const misa = misaPurchaseMeta();
   const priceSearchNote =
     `Đã tra: cột last_purchase_price, cost_price, average_cost trên public.products (hiện chưa có giá > 0 trên toàn danh mục); ` +
-    `file nhập khẩu MISA «Giá vốn» (${misa.skuCount} khóa mã/barcode). Không dùng giá bán hay sổ chi tiết bán hàng. Sổ bán chỉ phục vụ doanh thu trung bình.`;
+    `file nhập khẩu MISA «Giá vốn» theo (mã, ĐVT) (${misa.skuCount} mã tổng hợp). Dòng có Giá vốn > Giá bán cùng ĐVT: bỏ khỏi tổng tiền, không thay bằng Giá bán (${excludedMoneyLines.length} dòng). Sổ bán chỉ phục vụ doanh thu trung bình.`;
+
+  const unitPriceAudit: PanoramaReport['unitPriceAudit'] = [];
+  for (const bundle of raw.storeBundles) {
+    for (const row of bundle.rows) {
+      if (row.maHang.trim().toUpperCase() !== 'HCNXXX1001' || !row.daKiem) continue;
+      const misaRow = pickMisaUnitRow(row.maHang, row.dvt);
+      unitPriceAudit.push({
+        maHang: 'HCNXXX1001',
+        countDvt: row.dvt,
+        misaDvt: misaRow?.dvt ?? '(không có dòng MISA)',
+      });
+      break;
+    }
+  }
 
   const storeSessions = raw.storeBundles.map((b) => {
     const countedSku = b.rows.filter((r) => r.daKiem && !r.ngoaiDanhMuc).length;
@@ -312,7 +356,7 @@ export function buildPanoramaReport(raw: PanoramaRawData, progress?: { percent: 
     generatedAt: raw.generatedAt,
     reportDateLabel,
     priceNote:
-      'Tiền chênh lệch và giá trị tồn PM: ưu tiên giá nhập/cost trên phần mềm; nếu trống thì dùng «Giá vốn» từ file nhập khẩu MISA. Không dùng giá bán. Mã không có nguồn giá vẫn vào số lượng; cột tiền bỏ qua và ghi số mã thiếu giá.',
+      'Tiền chênh lệch và tồn PM: «Giá vốn» MISA đúng ĐVT đếm (hoặc giá nhập/cost trên phần mềm khi không có dòng MISA). Cột tiền ghi «Giá vốn» — không dùng giá bán. Khi Giá vốn > Giá bán cùng ĐVT: giữ SL thiếu/dư, bỏ tiền khỏi tổng và liệt kê ở mục dòng loại trừ. Mã thiếu nguồn giá vốn: vẫn có SL, không có tiền.',
     salesMeta: {
       amountBasis: salesSnapshot.amountBasis,
       periodHeader: salesSnapshot.periodHeader,
@@ -336,6 +380,10 @@ export function buildPanoramaReport(raw: PanoramaRawData, progress?: { percent: 
     liveUpdatedAt: raw.liveUpdatedAt,
     missingStores: raw.missingStores,
     q4CuLeftover: q4CuSnapshot,
+    excludedMoneyLines,
+    excludedLineCount: excludedMoneyLines.length,
+    excludedAmountTotal,
+    unitPriceAudit,
     priceSearchNote,
     storeSessions,
   };

@@ -16,6 +16,12 @@ const inputs = process.argv.slice(2).length ? process.argv.slice(2) : defaults;
 /** Chỉ khóa theo Mã hàng hóa — không gắn barcode/parent để tránh lệch ĐVT (hộp vs viên). */
 const byKey = new Map<string, { price: number; sourceFile: string }>();
 
+/** Theo (mã, ĐVT) — dùng báo cáo panorama khi khớp đơn vị đếm. */
+const unitRows = new Map<
+  string,
+  { maHang: string; dvt: string; giaVon: number; giaBan: number; sourceFile: string }
+>();
+
 function setPrice(maHang: string, price: number, sourceFile: string) {
   const k = String(maHang || '').trim();
   if (!k || !Number.isFinite(price) || price <= 0) return;
@@ -34,9 +40,9 @@ for (const p of inputs) {
   const rows = XLSX.utils.sheet_to_json(sh, { header: 1, defval: '' }) as unknown[][];
   const hdr = (rows[1] || []).map(String);
   const iMa = hdr.indexOf('Mã hàng hóa');
+  const iDvt = hdr.indexOf('Đơn vị tính');
   const iCost = hdr.indexOf('Giá vốn');
-  const iParent = hdr.indexOf('Mã hàng hóa cha');
-  const iBc = hdr.indexOf('Mã vạch');
+  const iSale = hdr.indexOf('Giá bán');
   const file = path.basename(p);
   for (let r = 2; r < rows.length; r++) {
     const row = rows[r] || [];
@@ -44,6 +50,14 @@ for (const p of inputs) {
     const cost = Number(row[iCost]);
     if (!ma || !Number.isFinite(cost) || cost <= 0) continue;
     setPrice(ma, cost, file);
+    const dvt = String(row[iDvt] || '').trim() || '(trống)';
+    const sale = Number(row[iSale]);
+    const unitKey = `${ma.toUpperCase()}|${dvt}`;
+    const prevU = unitRows.get(unitKey);
+    const saleN = Number.isFinite(sale) && sale > 0 ? sale : 0;
+    if (!prevU || cost < prevU.giaVon) {
+      unitRows.set(unitKey, { maHang: ma, dvt, giaVon: cost, giaBan: saleN, sourceFile: file });
+    }
   }
 }
 
@@ -65,3 +79,24 @@ fs.writeFileSync(
   )
 );
 console.log('Wrote', out, Object.keys(prices).length, 'keys');
+
+const unitsOut = path.join(process.cwd(), 'data/purchase-price-misa-units.json');
+const unitsList = [...unitRows.values()].sort((a, b) =>
+  `${a.maHang}|${a.dvt}`.localeCompare(`${b.maHang}|${b.dvt}`, 'vi')
+);
+fs.writeFileSync(
+  unitsOut,
+  JSON.stringify(
+    {
+      source:
+        'File nhập khẩu — cột Giá vốn và Giá bán theo từng (Mã hàng hóa, Đơn vị tính)',
+      sourceFiles: inputs.map((p) => path.basename(p)),
+      builtAt: new Date().toISOString(),
+      rowCount: unitsList.length,
+      rows: unitsList,
+    },
+    null,
+    2
+  )
+);
+console.log('Wrote', unitsOut, unitsList.length, 'unit rows');

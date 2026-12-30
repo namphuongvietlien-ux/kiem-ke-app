@@ -309,8 +309,8 @@ function main() {
         stockAmountGiaVon: Math.round(stockAmount),
       };
       branch.q4CuLeftoverBook178 = {
-        note: 'Tồn sót sổ ma trận 178 Hoàng Diệu (phân tích, chưa chuyển Q7) — tách riêng khỏi PM',
         ...q4Leftover,
+        note: 'Tồn sót sổ ma trận 178 Hoàng Diệu (phân tích, chưa chuyển Q7) — tách riêng khỏi PM',
       };
     }
 
