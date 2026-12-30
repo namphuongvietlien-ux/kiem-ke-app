@@ -72,6 +72,19 @@ export const TOOL_GROUPS: ToolGroup[] = [
         ],
       },
       {
+        href: '/bao-cao-nhanh',
+        label: 'Báo cáo nhanh',
+        groupId: 'bao-cao',
+        summary: 'Tóm tắt chênh lệch theo chi nhánh (tồn PM, giá nhập), doanh thu TB/tháng và phân loại lệch.',
+        who: 'Ban giám đốc, kế toán, Phuong, admin.',
+        when: 'Khi cần xem nhanh trước khi mở báo cáo tổng hợp hoặc Excel.',
+        steps: [
+          'Mở Báo cáo nhanh — trang tự tải /api/panorama-report.',
+          'Xem bảng thiếu tiền so tồn PM và so với doanh thu trung bình tháng.',
+          'Tải Excel hoặc quy trình chuẩn nếu cần chi tiết.',
+        ],
+      },
+      {
         href: '/chenh-lech-q7',
         label: 'Chênh lệch Q7',
         groupId: 'bao-cao',
@@ -232,6 +245,17 @@ export const PROCESS_DECK = {
   href: '/tai-lieu/quy-trinh-kiem-ke-sua-so.pptx',
   fileName: 'quy-trinh-kiem-ke-sua-so.pptx',
   label: 'Tải slide quy trình kiểm kê → sửa số',
+};
+
+export const PROCESS_STANDARD = {
+  href: '/tai-lieu/quy-trinh-kiem-ke-chuan.md',
+  fileName: 'quy-trinh-kiem-ke-chuan.md',
+  label: 'Tải quy trình kiểm kê chuẩn (Markdown)',
+};
+
+export const QUICK_REPORT = {
+  pageHref: '/bao-cao-nhanh',
+  label: 'Báo cáo nhanh',
 };
 
 export const PANORAMA_REPORT = {

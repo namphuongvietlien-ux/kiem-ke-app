@@ -157,7 +157,7 @@ export function stockKey(maHang: string, dvt: string): string {
   return `${maHang.trim()}|${dvt.trim().toLowerCase()}`;
 }
 
-function liveOf(map: LiveStockMap, maHang: string, dvt: string): number | null {
+export function liveOf(map: LiveStockMap, maHang: string, dvt: string): number | null {
   const key = stockKey(maHang, dvt);
   if (map.has(key)) {
     const n = Number(map.get(key));

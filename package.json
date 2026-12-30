@@ -6,7 +6,9 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "panorama:generate": "tsx scripts/generate-panorama-report.ts",
+    "panorama:from-url": "tsx scripts/generate-panorama-from-url.ts"
   },
   "dependencies": {
     "@supabase/supabase-js": "2.120.0",
@@ -24,9 +26,11 @@
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "dotenv": "^18.0.10",
     "eslint": "^9",
     "eslint-config-next": "16.2.11",
     "tailwindcss": "^4",
+    "tsx": "^4.23.18",
     "typescript": "^5"
   }
 }

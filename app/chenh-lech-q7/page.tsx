@@ -171,8 +171,8 @@ export default function ChenhLechQ7Page() {
         id="bao-cao-tong-hop"
       >
         <div className="small">
-          <span className="fw-bold">Báo cáo phân tích tổng hợp.</span> Kiểm kê, chỗ khớp lệch, điều chuyển Q7 và
-          thuốc ngoài danh mục ngày 29/12/2026. Chỉ đọc, không đổi tồn.
+          <span className="fw-bold">Báo cáo phân tích tổng hợp.</span> Làm mới theo ngày hiển thị trên{' '}
+          <a href="/bao-cao-tong-hop">báo cáo đầy đủ</a> (30/12/2026). Chỉ đọc, không đổi tồn.
         </div>
         <div className="d-flex flex-wrap gap-2">
           <a href={PANORAMA_REPORT.pageHref} className="btn btn-success fw-bold">

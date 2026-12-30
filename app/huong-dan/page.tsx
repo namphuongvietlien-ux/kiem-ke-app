@@ -3,7 +3,7 @@
 import React from 'react';
 import 'bootstrap/dist/css/bootstrap.min.css';
 import ToolNav from '@/components/ToolNav';
-import { PANORAMA_REPORT, PROCESS_DECK, TOOL_GROUPS } from '@/lib/tool-cards';
+import { PANORAMA_REPORT, PROCESS_DECK, PROCESS_STANDARD, TOOL_GROUPS } from '@/lib/tool-cards';
 
 function cardAnchor(href: string) {
   return href === '/' ? 'kiem-ke' : href.slice(1);
@@ -21,16 +21,26 @@ export default function HuongDanPage() {
 
       <div className="alert alert-success d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
         <div className="small">
-          <span className="fw-bold">Tài liệu trình bày.</span> 9 slide quy trình kiểm kê → sửa số (PowerPoint).
+          <span className="fw-bold">Quy trình chuẩn (dự thảo trình ký).</span> Markdown chi tiết thay slide — các vai trò chưa
+          chốt được đánh dấu chờ xác nhận.
         </div>
-        <a href={PROCESS_DECK.href} download={PROCESS_DECK.fileName} className="btn btn-success btn-sm fw-bold">
+        <a href={PROCESS_STANDARD.href} download={PROCESS_STANDARD.fileName} className="btn btn-success btn-sm fw-bold">
+          {PROCESS_STANDARD.label}
+        </a>
+      </div>
+
+      <div className="alert alert-light border d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <div className="small">
+          <span className="fw-bold">Slide quy trình cũ.</span> 9 slide kiểm kê → sửa số (PowerPoint).
+        </div>
+        <a href={PROCESS_DECK.href} download={PROCESS_DECK.fileName} className="btn btn-outline-secondary btn-sm fw-bold">
           {PROCESS_DECK.label}
         </a>
       </div>
 
       <div className="alert alert-success d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
         <div className="small">
-          <span className="fw-bold">Báo cáo phân tích tổng hợp.</span> Bức tranh kiểm kê ngày 29/12/2026, chỉ đọc,
+          <span className="fw-bold">Báo cáo phân tích tổng hợp.</span> Bức tranh kiểm kê (ngày trên trang báo cáo, hiện 30/12/2026), chỉ đọc,
           không đổi tồn.
         </div>
         <div className="d-flex flex-wrap gap-2">
