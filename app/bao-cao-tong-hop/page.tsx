@@ -23,7 +23,7 @@ export default async function BaoCaoTongHopPage() {
       <ToolNav current="/bao-cao-tong-hop" />
       <h1 className="h4 fw-bold text-primary mb-2">Báo cáo phân tích tổng hợp</h1>
       <p className="text-muted">
-        Trang chỉ đọc. Báo cáo ngày 29/12/2026, không ghi số kiểm kê và không đổi tồn.
+        Trang chỉ đọc. Báo cáo làm mới ngày 30/12/2026, không ghi số kiểm kê và không đổi tồn.
       </p>
       <div className="alert alert-success d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
         <div className="small">

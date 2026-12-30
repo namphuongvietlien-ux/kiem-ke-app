@@ -7,7 +7,7 @@ cursor:
 
 Kính gửi Ban giám đốc và các bộ phận liên quan,
 
-Báo cáo này gom các phân tích đã làm thành một bức tranh: kiểm kê đang ở đâu, chỗ nào khớp, chỗ nào lệch, phương án điều chuyển Q7, việc chỉnh sổ Q7 sau điều chuyển, và thuốc ngoài danh mục. Số liệu làm mới ngày **29/12/2026** từ hệ thống production [https://kiem-ke-app-mauve.vercel.app](https://kiem-ke-app-mauve.vercel.app). Báo cáo chỉ đọc. Không ghi điều chỉnh tồn vào Google Sheet, Apps Script hay app.
+Báo cáo này gom các phân tích đã làm thành một bức tranh: kiểm kê đang ở đâu, chỗ nào khớp, chỗ nào lệch, phương án điều chuyển Q7, việc chỉnh sổ Q7 sau điều chuyển, và thuốc ngoài danh mục. Phần lớn số liệu đọc ngày **29/12/2026** từ hệ thống production [https://kiem-ke-app-mauve.vercel.app](https://kiem-ke-app-mauve.vercel.app). Ngày **30/12/2026** đã làm mới giá trị ngoài danh mục Q7, số lượng đã đếm Q7, tồn sót Q4 cũ, lần đưa tồn chưa kiểm về 0, và tồn Molnup. Báo cáo chỉ đọc. Không ghi điều chỉnh tồn vào Google Sheet, Apps Script hay app.
 
 File Excel kèm theo: `docs/phan-tich-tong-hop-toan-canh.xlsx`. Mỗi sheet một phần, số liệu để dạng số.
 
@@ -37,6 +37,8 @@ Tiến độ là tỷ lệ mã còn tồn dương đã kiểm. Cột khớp và 
 Q7 đợt 13 vẫn mở. Trong danh mục, Q7 đã kiểm **2.471** mã và còn **750** mã chưa kiểm. Nguồn: `/api/q7-discrepancy` lúc 29/12/2026 09:27. Vì đợt còn mở, số kiểm Q7 còn đổi được. Ba đợt đã chốt thì số kiểm của đợt đó không còn là đợt đang mở; nếu mở đợt mới thì số sẽ khác.
 
 Tồn sổ vận hành dùng cho phương án được cập nhật ngày 29/12/2026: Q7 lúc 08:47, các chi nhánh lúc 08:23. Nguồn: `liveUpdatedAt` trên `/api/q7-discrepancy`.
+
+Q4 cũ, cột 178 Hoàng Diệu, đọc lại ngày 30/12/2026: kho đã gộp với Q4 mới và đã hết hàng. Còn **71** mã tồn sổ khác 0, tổng số lượng **1.187**. Số này sẽ xử lý chuyển về Q7. Chi tiết ở mục 8. Lần đọc này không ghi tồn.
 
 ## 2. Chỗ khớp và chỗ lệch
 
@@ -82,10 +84,10 @@ Nguồn: `/api/zones` đợt 13, ngày 29/12/2026. API này chỉ trả số đ�
 |---|---:|---:|---:|---|
 | Tầng trệt | 46 | 3.056 | 55.126 | 25/12/2026 03:18 |
 | Tầng 2 | 32 | 630 | 132.805 | 26/12/2026 09:31 |
-| Khu còn lại | 136 | 6.435 | 253.756 | 27/12/2026 19:40 |
-| **Tổng** | **214** | **10.121** | **441.687** | **27/12/2026 19:40** |
+| Khu còn lại | 136 | 6.435 | 108.758 | 27/12/2026 19:40 |
+| **Tổng** | **214** | **10.121** | **296.689** | **27/12/2026 19:40** |
 
-Tầng trệt gồm `Tầng G`, `G141`, `Vaccin tầng G` và các vị trí G. Tầng 2 gồm `L2`, `L2-…`, `Lầu 2`. Kệ `L213`, `L249` không phải tầng 2. Khu còn lại gồm tầng hầm, phòng mổ, lầu 1 và vị trí trống. Vị trí trống đang giữ 146.888 đơn vị đã đếm.
+Tầng trệt gồm `Tầng G`, `G141`, `Vaccin tầng G` và các vị trí G. Tầng 2 gồm `L2`, `L2-…`, `Lầu 2`. Kệ `L213`, `L249` không phải tầng 2. Khu còn lại gồm tầng hầm, phòng mổ, lầu 1 và vị trí trống. Vị trí trống đang giữ 1.890 đơn vị đã đếm. Số này đã trừ hai lượt áo Noel sửa số lượng ngày 29/12/2026: 75.000 thành 1 và 70.000 thành 1. Lượt đếm vẫn 10.121 vì chỉ đổi số lượng trên hai lượt cũ.
 
 Phần khớp lệch theo khu chỉ có ở thuốc ngoài danh mục, mục 4: tầng trệt so Kho 269A, tầng 2 và khu còn lại so Kho Công Ty.
 
@@ -106,7 +108,7 @@ Q7 thiếu vật tư so với sổ đợt. Hướng xử lý là kiểm lại r�
 
 ### 2.5 Giá trị tồn thực tế
 
-Công thức: số đã kiểm × đơn giá. Giá vốn đang trống, nên hàng trong danh mục dùng giá bán. Nguồn: `followup.inventory` ngày 29/12/2026 09:27. Danh mục 4.383 mã, 4.055 mã có giá bán.
+Công thức: số đã kiểm × đơn giá. Giá vốn đang trống, nên hàng trong danh mục dùng giá bán. Nguồn giá trị trong danh mục: `followup.inventory` ngày 29/12/2026. Giá trị ngoài danh mục Q7 đọc lại trên trang `/chenh-lech-q7` ngày 30/12/2026: **83.824.615 đ**, số lượng **10.688**, **275** dòng chưa có giá. Danh mục lúc đọc 29/12 có 4.383 mã và 4.055 mã có giá bán.
 
 | Kho | Giá trị trong danh mục | Giá trị ngoài danh mục | Tổng |
 |---|---:|---:|---:|
@@ -115,10 +117,10 @@ Công thức: số đã kiểm × đơn giá. Giá vốn đang trống, nên hà
 | K9 Phạm Hùng | 921.438.000 đ | 0 đ | 921.438.000 đ |
 | K9 Quận 5 | 491.454.000 đ | 0 đ | 491.454.000 đ |
 | K9 Quận 1 | 884.484.000 đ | 0 đ | 884.484.000 đ |
-| K9 Quận 7 | 7.655.576.000 đ | 10.608.679.615 đ | 18.264.255.615 đ |
-| **Tổng** | **12.212.630.000 đ** | **10.608.679.615 đ** | **22.821.309.615 đ** |
+| K9 Quận 7 | 7.655.576.000 đ | 83.824.615 đ | 7.739.400.615 đ |
+| **Tổng** | **12.212.630.000 đ** | **83.824.615 đ** | **12.296.454.615 đ** |
 
-Giá trị ngoài danh mục Q7 bị hai dòng áo Noel đẩy lên: số 14 số lượng 75.000, số 12 số lượng 70.000, cộng 10.525.000.000 đ. Tách hai dòng này thì phần ngoài danh mục Q7 còn khoảng 83.679.615 đ. Hai dòng chưa được sửa. Một dòng kem đánh răng bioline đang lưu giá 10, số lượng 1, cũng chưa sửa.
+Hai lượt áo Noel đã được sửa số lượng ngày 29/12/2026 lúc 11:06 và 11:07. Áo số 12, lượt 17391, số lượng từ 70.000 thành 1, đơn giá vẫn 70.000. Áo số 14, lượt 17514, số lượng từ 75.000 thành 1, đơn giá vẫn 75.000. 70.000 và 75.000 hiện là đơn giá, không còn là số lượng. Giá trị ngoài danh mục Q7 vì vậy là 83.824.615 đ. Một dòng kem đánh răng bioline đang lưu giá 10, số lượng 1, vẫn chưa sửa.
 
 ## 3. Điều chuyển Q7 và chỉnh sổ sau điều chuyển
 
@@ -247,7 +249,7 @@ Tồn Levothyroxin tại Kho Công Ty trên API ngày 29/12 là **258**. Báo c�
 Còn chờ người xác nhận:
 
 - Chốt đợt Q7 số 13, Quận 4 Mới số 12, Quận 5 số 11. Ba đợt này còn mở.
-- Đếm lại HĐTHTR1005, TKS2018, hai dòng áo Noel; xác nhận giá 10.
+- Đếm lại HĐTHTR1005 và TKS2018; xác nhận giá 10. Hai lượt áo Noel đã sửa số lượng thành 1.
 - Dược và kho xác nhận từng thuốc gần đúng, kể cả chỗ lệch đơn vị.
 - Người giữ danh mục kho quyết định thêm mã cho 11 dòng chưa có mã.
 - Ban giám đốc duyệt số điều chuyển 10.702 và 75.134,5, và quyết phần còn lại 18.034,5.
@@ -259,7 +261,7 @@ Ghi chú trên API ngày 29/12 vẫn nói sổ bán POS chưa được áp vào 
 ## 6. Việc tiếp theo
 
 1. Kiểm tiếp 750 mã trong danh mục Q7 chưa kiểm. 736 mã trong số đó sổ còn tồn.
-2. Đếm lại các mã Q7 lệch rất lớn và hai dòng áo Noel. Xác nhận giá 10.
+2. Đếm lại các mã Q7 lệch rất lớn. Xác nhận giá 10. Hai lượt áo Noel đã sửa số lượng thành 1.
 3. Chốt số các đợt còn mở trước khi duyệt lệnh.
 4. Xác nhận thuốc gần đúng và thuốc chưa có mã. Không tự sửa.
 5. Sau khi số Q7 không còn đổi, duyệt 3 thuốc khớp mã. Chỉ ghi đúng kho của từng tầng.
@@ -278,7 +280,7 @@ Ghi chú trên API ngày 29/12 vẫn nói sổ bán POS chưa được áp vào 
 
 ## Tóm tắt để trình bày
 
-Kiểm kê ngày 29/12/2026: Q7 đợt 13 còn mở, đã kiểm 2.471 mã trong danh mục, còn 750 mã chưa kiểm, tiến độ 74%. Số kiểm Q7 còn đổi được. Quận 4 Mới và Quận 5 cũng còn mở. Quận 8, Phạm Hùng và Quận 1 đã chốt.
+Kiểm kê ngày 29/12/2026: Q7 đợt 13 còn mở, đã kiểm 2.471 mã trong danh mục, còn 750 mã chưa kiểm, tiến độ 74%. Số lượng đã đếm Q7 ngày 30/12/2026 là 296.689, sau khi sửa hai lượt áo Noel. Số kiểm Q7 còn đổi được. Quận 4 Mới và Quận 5 cũng còn mở. Quận 8, Phạm Hùng và Quận 1 đã chốt.
 
 Chi nhánh đã kiểm phần lớn mã, nhưng sổ vẫn lệch. Phần thiếu 79.150 lớn hơn phần dư 24.721, sau khi đã trừ vật tư. Vật tư y tế không điều chuyển. Q7 đang lệch vật tư 74 mã, thiếu 140.275.
 
@@ -287,3 +289,130 @@ Phương án hiện tại lấy phần dư chi nhánh từ tồn sổ Q7. Q7 chu
 Thuốc ngoài danh mục tại Q7: 3 mặt hàng khớp mã đã có hướng sửa; 9 mặt hàng gần đúng chờ xác nhận; 11 dòng chưa có mã. Tầng trệt so Kho 269A, tầng 2 và khu khác so Kho Công Ty. Chưa ghi sheet.
 
 Việc cần làm trước: kiểm tiếp Q7, đếm lại các mã lệch lớn, chốt đợt còn mở, xác nhận thuốc chưa chắc mã, rồi mới duyệt điều chuyển và chỉnh sổ.
+
+Giá trị ngoài danh mục Q7 ngày 30/12/2026 là 83.824.615 đ. Hai lượt áo Noel đã sửa số lượng thành 1; 70.000 và 75.000 là đơn giá.
+
+Tồn web chưa kiểm đã đưa về 0: 316 mã. Chi tiết ở `docs/bao-cao-ton-chua-kiem-ve-0.md`.
+
+Molnup, Molnupiravir 400mg, tồn 11 tại 140 Nguyễn Văn Cừ.
+
+Q4 cũ 178 Hoàng Diệu đã gộp với Q4 mới. Ngày 30/12/2026 cột này còn 71 mã tồn sổ, tổng 1.187. Kho đã hết hàng; số sót sẽ chuyển về Q7. Chưa chuyển, chưa đưa về 0.
+
+## 8. Tồn sổ còn lại tại Q4 cũ — 178 Hoàng Diệu
+
+
+Ngày đọc lại ma trận: **30/12/2026**. Cột `Tồn (178 đường Hoàng Diệu)`, tháng 12/2026. Chỉ đọc. Không ghi tồn, không chuyển kho, không đưa cột này về 0.
+
+Q4 cũ (178 Hoàng Diệu) đã gộp với Q4 mới. Kho đã hết hàng. Số còn trên cột này là tồn sổ hệ thống còn sót, sẽ xử lý chuyển số này về Q7. Lần này chưa chuyển.
+
+178 Hoàng Diệu không có đợt kiểm kê, nên lần đẩy tồn chưa kiểm về 0 không đụng cột này. Đọc lại sau lần ghi đó, và đọc lại ngày 30/12/2026, cột không đổi.
+
+| Chỉ số | Số |
+|---|---:|
+| Mã còn tồn khác 0 | 71 |
+| Tổng số lượng, cộng một lần mỗi mã | 1.187 |
+| Trong đó tồn dương | 1.301 trên 67 mã |
+| Trong đó tồn âm | −114 trên 4 mã |
+
+Ma trận có hai dòng Ceftri 1g giống nhau, cả hai đều tồn 3. Báo cáo đếm một mã, số lượng 3.
+
+Bốn mã tồn âm: Ciclosporin Ciclosporin -29 Viên; DV055 Levothyroxin / Levothyroxine 100mg -60 Viên; Natri clorid 100ml Natri clorid 100ml -10 Chai; SP7161 Flagyl 250mg -15 Viên.
+
+Giá trị: phân tích trước lấy đơn giá từ danh mục web, khớp mã hàng với `slug` hoặc mã vạch, ưu tiên giá vốn rồi giá bán. Giá vốn đang trống. 71 mã này không khớp danh mục đó, và báo cáo trước cũng không có đơn giá cho các mã này. Vì vậy chưa có giá trị theo đơn giá.
+
+Danh sách từng mã:
+
+| Mã | Tên | ĐVT | Số lượng |
+|---|---|---|---:|
+| 647808 | Dolvit Calm mini | Viên | 40 |
+| 5390387001031 | Rowatinex | Viên | 80 |
+| 8936004136051 | Brom viên | Viên | 207 |
+| 8936047717484 | Pet Nutri Bio | Viên | 39 |
+| Balo Màu 2 Túi | Balo Màu 2 Túi | Cái | 1 |
+| balo phi hàng gia vuông | balo phi hàng gia vuông | Cái | 1 |
+| Boplate Viên | Boplate Viên | Viên | 3 |
+| Cần câu mèo đính hạt BK | Cần câu mèo đính hạt BK | Cái | 1 |
+| Carbon | Carbon | Viên | 81 |
+| Ceftri 1g | Ceftri 1g | Lọ | 3 |
+| Chuồng cao cấp đế nhựa có mái 1300 | Chuồng cao cấp đế nhựa có mái 1300 | Cái | 1 |
+| Ciclosporin | Ciclosporin | Viên | -29 |
+| Dexamethasone ống 4mg | Dexamethasone ống 4mg | Ống | 9 |
+| Diazepam Ống | Diazepam Ống | Ống | 1 |
+| Diazepam Viên | Diazepam Viên | Viên | 8 |
+| đồ chơi 3 tầng cho mèo | đồ chơi 3 tầng cho mèo | Cái | 1 |
+| DV055 | Levothyroxin / Levothyroxine 100mg | Viên | -60 |
+| Glucoso 30% | Glucose 30% | Chai | 14 |
+| Kéo cắt tỉa lông | Kéo cắt tỉa lông | Cái | 1 |
+| Kéo thẳng | Kéo thẳng | Cái | 2 |
+| KVS 270 | KVS 270 | Cái | 1 |
+| LIV-VON | LIV-VON | Viên | 54 |
+| lồng inox 900 | lồng inox 900 | Cái | 1 |
+| Lồng Vận Chuyển 900 | Lồng Vận Chuyển 900 | Cái | 1 |
+| Meloxicam | Meloxicam | Viên | 14 |
+| Metoclopramide 10mg | Metoclopramide 10mg / Vincomid | Ống | 4 |
+| Natri clorid 100ml | Natri clorid 100ml | Chai | -10 |
+| nệm chữ nhật size s | nệm chữ nhật size s | Cái | 1 |
+| nệm pikachu size 1 | nệm pikachu size 1 | Cái | 1 |
+| nệm tròn kamt l | nệm tròn kamt l | Cái | 1 |
+| nệm tròn kamt M | nệm tròn kamt M | Cái | 1 |
+| Nệm vuông 3d cao | Nệm vuông 3d cao | Cái | 1 |
+| nệm vuông hình xương xl | nệm vuông hình xương xl | Cái | 1 |
+| Nệm vuông hk2 | Nệm vuông hk2 | Cái | 2 |
+| nệm vuông ht | nệm vuông ht | Cái | 1 |
+| nệm vuông kamt l | nệm vuông kamt l | Cái | 2 |
+| NVS Mèo kín | NVS Mèo kín | Cái | 1 |
+| SP7026 | Fv-charvet | Chai | 1 |
+| SP7034 | Urinarymet mini | Viên | 30 |
+| SP7045 | Itra tab 25mg | Viên | 94 |
+| SP7047 | Alpha chymotrypsin | Viên | 98 |
+| SP7061 | Enalapril 5mg | Viên | 8 |
+| SP7115 | Hepato Tab | Viên | 21 |
+| SP7136 | Pet Liver | Gói | 19 |
+| SP7145 | Renovet | Viên | 60 |
+| SP7156 | Ursodiol 250mg | Viên | 14 |
+| SP7158 | Veto Skin (60v) | Viên | 71 |
+| SP7161 | Flagyl 250mg | Viên | -15 |
+| SP7162 | Test huỳnh quang Fluorescein | Que | 4 |
+| SP7163 | Famiclovir 200mg | Viên | 6 |
+| SP7164 | Cyclosporin 25mg | Viên | 29 |
+| SP7165 | Dầu cá hồi Kamt | Chai | 2 |
+| SP7166 | Furosemid 40mg | Viên | 13 |
+| SP7167 | Bột cầm máu | Lọ | 1 |
+| Vinphyton 10mg | Vitamin K1 ống 10mg | Ống | 3 |
+| SP7169 | Nhỏ mắt Natri | Chai | 4 |
+| SP7171 | Bột nhổ lông tai | Lọ | 4 |
+| SP7172 | Cimetidine 300mg | Ống | 10 |
+| SP7173 | Adrenalin / Adrenaline | Ống | 3 |
+| SP7183 | No-spa | Viên | 20 |
+| SP7185 | Ngừa thai | lọ | 4 |
+| SP7234 | Vaccine mèo 4B | Liều | 2 |
+| SP7250 | Gabapentin 300mg | Viên | 30 |
+| thảm gòn xk | thảm gòn xk | trống | 1 |
+| Tranexamic acid | Tranexamic acid / Transamin 500mg | Ống | 7 |
+| trụ cào 160 | trụ cào 160 | trống | 1 |
+| trụ cào 400 | trụ cào 400 | trống | 1 |
+| Urinodol mini | Urinodol mini | Viên | 60 |
+| Urinovet Cat Dilution | Urinovet Cat Dilution | Viên | 29 |
+| Viewvet | Viewvet bổ mắt | Viên | 70 |
+| Tô lnox tròn dấu chân 2201 | Tô lnox tròn dấu chân 2201 | Cái | 1 |
+| **Tổng 71 mã** |  |  | **1.187** |
+
+## 9. Tồn chưa kiểm đã đưa về 0
+
+Ngày ghi 30/12/2026. Món trên web còn tồn mà đợt kiểm của kho đó không có dòng kiểm đã được đưa về 0. Tổng **316** mã. Mã đã kiểm được giữ nguyên. 178 Hoàng Diệu không đưa về 0. Báo cáo từng mã: `docs/bao-cao-ton-chua-kiem-ve-0.md`.
+
+| Kho | Mã đưa về 0 |
+|---|---:|
+| Kho 269A | 12 |
+| Kho Công Ty | 118 |
+| L22-24 Cư Xá Vĩnh Hội | 32 |
+| 86A-88 Dương Bá Trạc | 49 |
+| 237-239 Phạm Hùng | 45 |
+| 7 Trần Hưng Đạo | 28 |
+| 140 Nguyễn Văn Cừ | 32 |
+| 178 Hoàng Diệu | 0 |
+| Tổng kho có đợt kiểm | 316 |
+
+## 10. Molnup tại 140 Nguyễn Văn Cừ
+
+Mã app **Molnup**, tên Molnupiravir 400mg, đơn vị Viên, số kiểm 11. Đọc lại ma trận ngày 30/12/2026: tồn 140 Nguyễn Văn Cừ là **11**. Không ghi số này vào SP7247 Molravir 400.
