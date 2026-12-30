@@ -75,14 +75,6 @@ export function buildPanoramaMarkdown(report: PanoramaReport): string {
     );
   }
   lines.push('');
-  if (report.unitPriceAudit?.length) {
-    for (const u of report.unitPriceAudit) {
-      lines.push(
-        `Đối chiếu ĐVT đếm **${u.maHang}**: đơn vị trên phiên kiểm «${u.countDvt}», đơn vị MISA khớp «${u.misaDvt}».`
-      );
-    }
-    lines.push('');
-  }
   lines.push('### Doanh thu trung bình (so sánh với thiếu tiền)');
   lines.push('');
   lines.push(`- ${report.salesMeta.periodHeader}`);

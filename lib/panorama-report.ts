@@ -13,7 +13,7 @@ import {
   type ExcludedMoneyLine,
   type VarianceLine,
 } from '@/lib/panorama-variance';
-import { panoramaStockUnitPrice, pickMisaUnitRow } from '@/lib/misa-unit-pricing';
+import { panoramaStockUnitPrice } from '@/lib/misa-unit-pricing';
 
 export type SalesBranchSnapshot = {
   storeShort: string;
@@ -68,7 +68,6 @@ export type PanoramaReport = {
   excludedMoneyLines: ExcludedMoneyLine[];
   excludedLineCount: number;
   excludedAmountTotal: number;
-  unitPriceAudit?: { maHang: string; countDvt: string; misaDvt: string }[];
   priceSearchNote: string;
   storeSessions: {
     storeShort: string;
@@ -287,20 +286,6 @@ export function buildPanoramaReport(raw: PanoramaRawData, progress?: { percent: 
     `Đã tra: cột last_purchase_price, cost_price, average_cost trên public.products (hiện chưa có giá > 0 trên toàn danh mục); ` +
     `file nhập khẩu MISA «Giá vốn» theo (mã, ĐVT) (${misa.skuCount} mã tổng hợp). Dòng có Giá vốn > Giá bán cùng ĐVT: bỏ khỏi tổng tiền, không thay bằng Giá bán (${excludedMoneyLines.length} dòng). Sổ bán chỉ phục vụ doanh thu trung bình.`;
 
-  const unitPriceAudit: PanoramaReport['unitPriceAudit'] = [];
-  for (const bundle of raw.storeBundles) {
-    for (const row of bundle.rows) {
-      if (row.maHang.trim().toUpperCase() !== 'HCNXXX1001' || !row.daKiem) continue;
-      const misaRow = pickMisaUnitRow(row.maHang, row.dvt);
-      unitPriceAudit.push({
-        maHang: 'HCNXXX1001',
-        countDvt: row.dvt,
-        misaDvt: misaRow?.dvt ?? '(không có dòng MISA)',
-      });
-      break;
-    }
-  }
-
   const storeSessions = raw.storeBundles.map((b) => {
     const countedSku = b.rows.filter((r) => r.daKiem && !r.ngoaiDanhMuc).length;
     const uncountedSku = b.rows.filter((r) => !r.daKiem && !r.ngoaiDanhMuc).length;
@@ -383,7 +368,6 @@ export function buildPanoramaReport(raw: PanoramaRawData, progress?: { percent: 
     excludedMoneyLines,
     excludedLineCount: excludedMoneyLines.length,
     excludedAmountTotal,
-    unitPriceAudit,
     priceSearchNote,
     storeSessions,
   };
