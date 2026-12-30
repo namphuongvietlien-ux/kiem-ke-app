@@ -42,7 +42,6 @@ export async function GET(request: Request) {
         excludedLineCount: report.excludedLineCount,
         excludedAmountTotal: report.excludedAmountTotal,
         excludedMoneyLines: report.excludedMoneyLines,
-        unitPriceAudit: report.unitPriceAudit,
         q7ProgressPercent: report.q7ProgressPercent,
         q7CountedSku: report.q7CountedSku,
         q7UncountedSku: report.q7UncountedSku,
