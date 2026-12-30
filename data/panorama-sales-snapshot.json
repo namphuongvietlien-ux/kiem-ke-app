@@ -1,0 +1,69 @@
+{
+  "generatedAt": "2026-12-30T09:20:00.000Z",
+  "sourceFiles": [
+    "/cursor/stores/bc-ec95d99c-352b-4cd8-a816-64b76ce9a654/internal/so-ban-hang/SỔ CHI TIẾT BÁN HÀNG (1).xlsx",
+    "/cursor/stores/bc-ec95d99c-352b-4cd8-a816-64b76ce9a654/internal/so-ban-hang/SỔ CHI TIẾT BÁN HÀNG (2).xlsx",
+    "/cursor/stores/bc-ec95d99c-352b-4cd8-a816-64b76ce9a654/internal/so-ban-hang/SỔ CHI TIẾT BÁN HÀNG (3).xlsx"
+  ],
+  "amountBasis": "Thành tiền sau thuế từng dòng hàng trên sổ chi tiết bán hàng eShop (không trừ khuyến mãi đơn riêng nếu đã nằm trong cột).",
+  "periodHeader": "Từ ngày 01/01/2026 đến ngày 31/12/2026",
+  "note": "Ba file cùng cấu trúc sheet «SỔ CHI TIẾT BÁN HÀNG». Dữ liệu thực tế có dòng bán từ 01/07/2026; tháng 1–6/2026 không có dòng trong các file đã nộp. Một số đơn có mã tiền tố lạ (marketplace offline) không gắn chi nhánh — bỏ qua khi gộp theo kho.",
+  "branches": [
+    {
+      "storeShort": "K9 Quận 4 Mới",
+      "monthCount": 6,
+      "monthFrom": "2026-07",
+      "monthTo": "2026-12",
+      "totalRevenue": 8828306000,
+      "avgMonthlyRevenue": 1471384333
+    },
+    {
+      "storeShort": "K9 Quận 8",
+      "monthCount": 6,
+      "monthFrom": "2026-07",
+      "monthTo": "2026-12",
+      "totalRevenue": 3786580000,
+      "avgMonthlyRevenue": 631096667
+    },
+    {
+      "storeShort": "K9 Phạm Hùng",
+      "monthCount": 6,
+      "monthFrom": "2026-07",
+      "monthTo": "2026-12",
+      "totalRevenue": 5231799000,
+      "avgMonthlyRevenue": 871966500
+    },
+    {
+      "storeShort": "K9 Quận 5",
+      "monthCount": 6,
+      "monthFrom": "2026-07",
+      "monthTo": "2026-12",
+      "totalRevenue": 1962131000,
+      "avgMonthlyRevenue": 327021833
+    },
+    {
+      "storeShort": "K9 Quận 1",
+      "monthCount": 6,
+      "monthFrom": "2026-07",
+      "monthTo": "2026-12",
+      "totalRevenue": 4460511000,
+      "avgMonthlyRevenue": 743418500
+    },
+    {
+      "storeShort": "K9 Quận 7",
+      "monthCount": 6,
+      "monthFrom": "2026-07",
+      "monthTo": "2026-12",
+      "totalRevenue": 10759351705,
+      "avgMonthlyRevenue": 1793225284
+    },
+    {
+      "storeShort": "K9 Quận 4 Cũ",
+      "monthCount": 5,
+      "monthFrom": "2026-07",
+      "monthTo": "2026-11",
+      "totalRevenue": 1128073000,
+      "avgMonthlyRevenue": 225614600
+    }
+  ]
+}

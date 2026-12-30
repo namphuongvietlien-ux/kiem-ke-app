@@ -1,0 +1,179 @@
+import * as XLSX from 'xlsx';
+import type { PanoramaReport } from '@/lib/panorama-report';
+import type { VarianceLine } from '@/lib/panorama-variance';
+
+const money = (n: number | null | undefined) => (n == null || !Number.isFinite(n) ? '' : Math.round(n));
+
+function varianceRows(lines: VarianceLine[]) {
+  return lines.map((l) => ({
+    'Chi nhánh': l.storeShort,
+    'Mã hàng': l.maHang,
+    'Tên hàng': l.tenHang,
+    'ĐVT': l.dvt,
+    'Đã kiểm': l.counted,
+    'Tồn kho PM': l.warehouseQty,
+    'Chênh SL': l.chenh,
+    'Giá nhập': l.purchasePrice ?? '',
+    'Chênh tiền (giá nhập)': money(l.chenhAmount),
+  }));
+}
+
+function sheetName(base: string) {
+  return base.replace(/[\\/?*[\]:]/g, ' ').slice(0, 31);
+}
+
+export function buildPanoramaWorkbook(report: PanoramaReport): XLSX.WorkBook {
+  const wb = XLSX.utils.book_new();
+
+  const tomTat: (string | number)[][] = [
+    ['Phân tích tổng hợp toàn cảnh kiểm kê', '', '', ''],
+    [
+      'Ngày làm báo cáo',
+      report.reportDateLabel,
+      '',
+      'Giải thích cột và nguồn: xem sheet «Huong dan»',
+    ],
+    [
+      'Chưa ghi',
+      'Không ghi điều chỉnh tồn vào Google Sheet, Apps Script hay app',
+      '',
+      '',
+    ],
+    [],
+    ['Chỉ số', 'Giá trị', 'Đơn vị', 'Ghi chú ngắn'],
+    [
+      'Số mã trong danh mục tại Q7 đã kiểm',
+      report.q7CountedSku,
+      'mã',
+      'Đếm trong ảnh đợt Q7',
+    ],
+    ['Số mã trong danh mục tại Q7 chưa kiểm', report.q7UncountedSku, 'mã', ''],
+    [
+      '% số lượng mã đã kiểm theo tiến độ (Q7)',
+      report.q7ProgressPercent ?? '',
+      '%',
+      'Theo mã còn tồn dương trong ảnh đợt',
+    ],
+    [
+      'Số mã tại Q7 đã kiểm khớp tồn sổ đợt',
+      report.q7MatchSku ?? '',
+      'mã',
+      'Gồm cả ngoài danh mục nếu đã đếm',
+    ],
+    [
+      'Số mã tại Q7 đã kiểm còn lệch so với tồn sổ đợt',
+      report.q7DiffSku ?? '',
+      'mã',
+      'Gồm cả ngoài danh mục nếu đã đếm',
+    ],
+    [],
+    ['Tổng hợp chênh so tồn vận hành (giá nhập)', '', '', report.priceNote],
+    [
+      'Chi nhánh',
+      'Chênh thiếu SL',
+      'Chênh thiếu tiền',
+      '% thiếu tiền / tồn tiền PM',
+      'TB doanh thu/tháng',
+      'Thiếu tiền ≈ bao nhiêu tháng bán',
+    ],
+  ];
+
+  for (const b of report.branchSummaries) {
+    tomTat.push([
+      b.storeShort,
+      -b.shortageQty,
+      money(b.shortageAmount),
+      b.pctShortageAmountOfStock != null ? Math.round(b.pctShortageAmountOfStock * 10) / 10 : '',
+      b.avgMonthlySales != null ? money(b.avgMonthlySales) : b.salesNote || '—',
+      b.shortageVsAvgSalesMonths != null ? Math.round(b.shortageVsAvgSalesMonths * 100) / 100 : '',
+    ]);
+  }
+
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(tomTat), sheetName('Tom tat'));
+
+  const huongDan = [
+    ['Huong dan doc bao cao'],
+    ['Cot «Chênh SL»', 'Số đã kiểm (đã trừ bán dư nếu có) trừ tồn phần mềm vận hành; nếu không đọc được tồn PM thì dùng tồn sổ đợt.'],
+    ['Cot tien', report.priceNote],
+    ['Doanh thu trung binh', `${report.salesMeta.periodHeader}. ${report.salesMeta.amountBasis} ${report.salesMeta.note}`],
+    ['Nguyen nhan', 'Sheet Nguyen nhan: tan suat theo phan loai; muc «suy luan» khong phai bien ban da ky.'],
+    ['Nguon API', 'https://kiem-ke-app-mauve.vercel.app — /api/q7-discrepancy, /api/panorama-report, /api/progress'],
+  ];
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(huongDan), sheetName('Huong dan'));
+
+  const tomTatKho = [
+    [
+      'Chi nhánh',
+      'Đợt',
+      'Đã kiểm mã',
+      'Chưa kiểm',
+      'Tồn PM SL',
+      'Tồn PM tiền (giá nhập)',
+      'Mã tồn chưa giá nhập',
+      'Dư SL',
+      'Thiếu SL',
+      'Dư tiền',
+      'Thiếu tiền',
+      'Mã lệch chưa giá nhập',
+      '% thiếu tiền/tồn tiền',
+    ],
+    ...report.branchSummaries.map((b) => [
+      b.storeShort,
+      b.sessionId,
+      b.countedSku,
+      b.uncountedSku,
+      Math.round(b.warehouseStockQty),
+      money(b.warehouseStockAmount),
+      b.warehouseNoPriceSku,
+      Math.round(b.surplusQty),
+      Math.round(b.shortageQty),
+      money(b.surplusAmount),
+      money(b.shortageAmount),
+      b.noPriceSku,
+      b.pctShortageAmountOfStock != null ? Math.round(b.pctShortageAmountOfStock * 10) / 10 : '',
+    ]),
+  ];
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(tomTatKho), sheetName('Chenh vs ton PM'));
+
+  const banHang = [
+    ['Chi nhánh', 'Số tháng có dữ liệu', 'Từ tháng', 'Đến tháng', 'Tổng doanh thu', 'TB tháng', 'Ghi chú'],
+    ...report.branchSummaries.map((b) => [
+      b.storeShort,
+      b.salesMonthCount || '',
+      b.salesRange?.split(' → ')[0] || '',
+      b.salesRange?.split(' → ')[1] || '',
+      b.salesTotalRevenue != null ? money(b.salesTotalRevenue) : '',
+      b.avgMonthlySales != null ? money(b.avgMonthlySales) : '',
+      b.salesNote || report.salesMeta.note,
+    ]),
+  ];
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(banHang), sheetName('Ban hang TB thang'));
+
+  const causes = [
+    ['Nguyên nhân / phân loại', 'Số lượt (mã hoặc dòng)', 'Loại', 'Ghi chú'],
+    ...report.causes.map((c) => [c.cause, c.count, c.kind === 'inferred' ? 'Suy luận' : 'Ghi nhận', c.note]),
+  ];
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(causes), sheetName('Nguyen nhan'));
+
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(varianceRows(report.top50QtyOverall)), sheetName('Top50 SL toan he'));
+
+  XLSX.utils.book_append_sheet(
+    wb,
+    XLSX.utils.json_to_sheet(varianceRows(report.top50AmountOverall)),
+    sheetName('Top50 tien toan he')
+  );
+
+  for (const [store, bucket] of Object.entries(report.varianceByStore)) {
+    const slug = store.replace(/K9 /, '').replace(/\s/g, '');
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(varianceRows(bucket.shortage)), sheetName(`Thieu ${slug}`));
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(varianceRows(bucket.surplus)), sheetName(`Du ${slug}`));
+    const q = report.top50QtyByStore[store] || [];
+    const a = report.top50AmountByStore[store] || [];
+    if (q.length)
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(varianceRows(q)), sheetName(`Top50 SL ${slug}`));
+    if (a.length)
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(varianceRows(a)), sheetName(`Top50 tien ${slug}`));
+  }
+
+  return wb;
+}
