@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import type { MedicineCompareRow, ZoneCompare } from '@/lib/q7-outside-medicine';
+import ReportNote from '@/components/ReportNote';
 
 type Payload = {
   rule: string;
@@ -56,11 +57,11 @@ export default function Q7OutsideMedicineSection() {
     <section className="card mb-3" id="thuoc-ngoai-danh-muc">
       <div className="card-body">
         <h2 className="h5 fw-bold">Thuốc ngoài danh mục Q7</h2>
-        <p className="small">
-          Chỉ số kiểm tại Kho Địa điểm kinh doanh Q7. Tầng trệt so với tồn sổ Kho 269A. Tầng 2 và mọi khu còn lại so với tồn sổ Kho Công Ty.
-          Chênh = số đã kiểm − tồn sổ. Dương thì tăng kho đó, âm thì giảm kho đó. Số đã kiểm đã cộng hàng trong danh mục cùng mã và cùng đơn vị.
+        <ReportNote>
+          Chỉ số kiểm tại Kho Địa điểm kinh doanh Q7. Tầng trệt so với tồn phần mềm Kho 269A. Tầng 2 và mọi khu còn lại so với tồn phần mềm Kho Công Ty.
+          Chênh = số đã kiểm − tồn phần mềm. Dương thì tăng kho đó, âm thì giảm kho đó. Số đã kiểm đã cộng hàng trong danh mục cùng mã và cùng đơn vị.
           Mã gần đúng và thuốc chưa có mã chỉ đánh dấu. Trang không ghi điều chỉnh tồn.
-        </p>
+        </ReportNote>
         <button className="btn btn-outline-primary btn-sm fw-bold" disabled={busy} onClick={load}>
           {busy ? 'Đang tải…' : 'Tải lại thuốc ngoài danh mục'}
         </button>
@@ -68,8 +69,11 @@ export default function Q7OutsideMedicineSection() {
         {data && (
           <>
             <p className="small text-muted mt-3 mb-2">
-              Đợt {data.sessionId}, {data.sessionStatus === 'open' ? 'đang mở' : data.sessionStatus}. {data.bookSource} {data.rule}
+              Đợt {data.sessionId}, {data.sessionStatus === 'open' ? 'đang mở' : data.sessionStatus}.
             </p>
+            <ReportNote>
+              {data.bookSource} {data.rule}
+            </ReportNote>
             <div className="table-responsive">
               <table className="table table-sm table-bordered align-middle">
                 <thead className="table-light">
@@ -78,7 +82,7 @@ export default function Q7OutsideMedicineSection() {
                     <th>Mã sheet</th>
                     <th>Trạng thái</th>
                     <th>ĐVT kiểm</th>
-                    <th>ĐVT sổ</th>
+                    <th>ĐVT phần mềm</th>
                     <th className="text-end">Ngoài DM trệt</th>
                     <th className="text-end">Trong DM trệt</th>
                     <th className="text-end">Tổng trệt</th>

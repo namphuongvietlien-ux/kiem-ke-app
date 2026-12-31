@@ -106,7 +106,14 @@ export default function ToolNav({ current }: { current?: string }) {
           <div className="d-flex flex-wrap justify-content-between align-items-start gap-2">
             <div className="small">
               <span className="fw-bold">{currentCard.label}.</span>{' '}
-              <span className="text-muted">{currentCard.summary}</span>
+              {currentCard.groupId === 'bao-cao' ? (
+                <details className="report-note d-inline-block align-middle ms-1">
+                  <summary aria-label="Ghi chú">ⓘ</summary>
+                  <span className="report-note-body text-muted">{currentCard.summary}</span>
+                </details>
+              ) : (
+                <span className="text-muted">{currentCard.summary}</span>
+              )}
             </div>
             <button
               type="button"

@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import 'bootstrap/dist/css/bootstrap.min.css';
 import ToolNav from '@/components/ToolNav';
+import ReportNote from '@/components/ReportNote';
 import { STORE_LIST, canonicalStoreName, displayStoreName } from '@/lib/stores';
 import { keepOrDefaultSessionId, sessionOptionLabel, sessionOptionsFromApi } from '@/lib/session-options';
 import type { QtyEditRow, RecountReport, RecountSkuRow, RecountZoneRow } from '@/lib/recount-report';
@@ -110,10 +111,10 @@ export default function BaoCaoKiemLaiPage() {
     <main className="container py-3 py-md-4" style={{ maxWidth: 1180 }}>
       <ToolNav current="/bao-cao-kiem-lai" />
       <h1 className="h4 fw-bold text-primary mb-2">Báo cáo kết quả kiểm đếm lại</h1>
-      <p className="text-muted">
+      <ReportNote>
         Trang chỉ đọc. Số liệu lấy từ lần đếm một, lần kiểm lại và nhật ký sửa số. Không ghi tồn và không đổi số đã
         kiểm.
-      </p>
+      </ReportNote>
 
       <div className="card border-0 shadow-sm rounded-4 p-3 mb-3">
         <div className="row g-2 align-items-end">
@@ -184,10 +185,10 @@ export default function BaoCaoKiemLaiPage() {
             <>
               <section className="mb-4">
                 <h2 className="h5 fw-bold">1. Các khu đã kiểm đếm lại</h2>
-                <p className="small text-muted">
+                <ReportNote>
                   Mỗi dòng là một khu đã bắt đầu hoặc đã hoàn thành kiểm lại. Số khớp / số lệch so số đếm lần một với số
                   kiểm lại hiện tại của từng mã.
-                </p>
+                </ReportNote>
                 <input
                   className="form-control form-control-sm mb-2"
                   style={{ maxWidth: 280 }}
@@ -200,10 +201,10 @@ export default function BaoCaoKiemLaiPage() {
 
               <section className="mb-4">
                 <h2 className="h5 fw-bold">2. Kết quả từng mã của các khu đã kiểm lại</h2>
-                <p className="small text-muted">
+                <ReportNote>
                   Chênh lệch = số kiểm lại − số đếm lần một. Nếu admin đã sửa số kiểm lại, cột số kiểm lại là số đang
                   dùng sau lần sửa đó.
-                </p>
+                </ReportNote>
                 <div className="d-flex flex-wrap gap-2 mb-2 align-items-center">
                   <input
                     className="form-control form-control-sm"
@@ -227,11 +228,11 @@ export default function BaoCaoKiemLaiPage() {
 
           <section className="mb-4">
             <h2 className="h5 fw-bold">3. Các lần chỉnh sửa số sau khi kiểm đếm lại</h2>
-            <p className="small text-muted">
+            <ReportNote>
               Gồm sửa số đếm lần một, đổi khu, xóa dòng đếm sau khi khu đã kiểm lại, và sửa số kiểm lại trên trang Sửa
               kiểm lại. Nếu số lần một bị sửa sau khi đã kiểm lại, dòng được đánh dấu vì kết quả kiểm lại đó không còn
               dùng được.
-            </p>
+            </ReportNote>
             {report.edits.length === 0 ? (
               <div className="alert alert-light border">Kỳ này chưa có lần chỉnh sửa số sau kiểm lại được ghi nhật ký.</div>
             ) : (

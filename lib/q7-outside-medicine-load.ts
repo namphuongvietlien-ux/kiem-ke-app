@@ -101,7 +101,7 @@ export async function loadQ7MedicineComparison(): Promise<Q7MedicineComparePaylo
     sessionId: session.id,
     sessionStatus: session.status,
     generatedAt: new Date().toISOString(),
-    bookSource: 'Tồn sổ = cộng nhập xuất sheet LichSu của file kho. Kho 269A và Kho Công Ty.',
+    bookSource: 'Tồn phần mềm = cộng nhập xuất sheet LichSu của file kho. Kho 269A và Kho Công Ty.',
     rows: buildQ7MedicineComparison({ counts, catalog, book }),
   };
 }

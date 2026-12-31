@@ -17,6 +17,7 @@ import {
   YAxis,
 } from 'recharts';
 import ReportWorkbench from '@/components/ReportWorkbench';
+import ReportNote from '@/components/ReportNote';
 import ToolNav from '@/components/ToolNav';
 import { buildAnalysis, listNhoms, money, qty, type AnalysisSnapshot } from '@/lib/analysis-stats';
 import { buildMoneyVarRows, sumMoneyVariance } from '@/lib/money-variance';
@@ -38,6 +39,7 @@ export default function PhanTichPage() {
     <ReportWorkbench
       title="Phân tích báo cáo kiểm kê"
       subtitle="Hiệu suất kiểm, mã lệch, nhóm hàng — bỏ nhóm để xem ảnh hưởng tới tổng lệch."
+      collapseNotes
     >
       {({ enriched, store, session, nghiVanByMa, nxtkSkuCount }) => (
         <>
@@ -238,7 +240,7 @@ function PhanTichBody({
         <div className="col-lg-4">
           <div className="card border-0 shadow-sm rounded-4 p-3 h-100">
             <div className="fw-bold mb-2">Cơ cấu trạng thái</div>
-            <div className="small text-muted mb-1">Theo số SKU. Chưa kiểm được gộp vào Thiếu hàng.</div>
+            <ReportNote>Theo số SKU. Chưa kiểm được gộp vào Thiếu hàng.</ReportNote>
             <div style={{ width: '100%', height: 220 }}>
               <ResponsiveContainer>
                 <PieChart>
@@ -253,7 +255,7 @@ function PhanTichBody({
               </ResponsiveContainer>
             </div>
             <div className="fw-bold mt-2 mb-1">Cơ cấu theo giá trị</div>
-            <div className="small text-muted mb-2">Giá trị tồn thực tế = SL thực tế × giá vốn. Chưa kiểm: A = 0.</div>
+            <ReportNote>Giá trị tồn thực tế = SL thực tế × giá vốn. Chưa kiểm: A = 0.</ReportNote>
             <div className="table-responsive">
               <table className="table table-sm mb-0">
                 <thead>

@@ -42,7 +42,7 @@ export function buildPanoramaMarkdown(report: PanoramaReport): string {
   lines.push('');
   lines.push(
     `Tại **K9 Quận 7** (đợt mở): đã kiểm **${fmt(report.q7CountedSku)}** mã danh mục, còn **${fmt(report.q7UncountedSku)}** mã chưa kiểm. ` +
-      `So với **tồn chụp lúc mở đợt**: **${fmt(report.q7MatchSku)}** mã khớp, **${fmt(report.q7DiffSku)}** mã lệch (gồm ngoài danh mục nếu đã đếm).`
+      `So với **tồn phần mềm lúc chốt tồn**: **${fmt(report.q7MatchSku)}** mã khớp, **${fmt(report.q7DiffSku)}** mã lệch (gồm ngoài danh mục nếu đã đếm).`
   );
   lines.push('');
   if (report.missingStores.length) {
@@ -53,7 +53,7 @@ export function buildPanoramaMarkdown(report: PanoramaReport): string {
   lines.push('## 2. Chênh lệch theo chi nhánh (so tồn phần mềm vận hành)');
   lines.push('');
   lines.push(
-    'Công thức: **số đã kiểm** (đã trừ bán dư nếu có) **− tồn PM**; nếu không đọc được tồn PM thì dùng **tồn chụp lúc mở đợt**. Thiếu/dư tách riêng. Cột tiền dùng **Giá vốn** MISA đúng ĐVT (không dùng giá bán). Dòng **Giá vốn > Giá bán** cùng ĐVT: giữ SL thiếu/dư, **bỏ tiền** khỏi tổng (không thay bằng giá bán).'
+    'Công thức: **số đã kiểm** (đã trừ bán dư nếu có) **− tồn PM**; nếu không đọc được tồn PM thì dùng **tồn phần mềm lúc chốt tồn**. Thiếu/dư tách riêng. Cột tiền dùng **Giá vốn** MISA đúng ĐVT (không dùng giá bán). Dòng **Giá vốn > Giá bán** cùng ĐVT: giữ SL thiếu/dư, **bỏ tiền** khỏi tổng (không thay bằng giá bán).'
   );
   lines.push('');
   lines.push(
@@ -81,7 +81,7 @@ export function buildPanoramaMarkdown(report: PanoramaReport): string {
   lines.push(`- ${report.salesMeta.amountBasis}`);
   lines.push(`- ${report.salesMeta.note}`);
   lines.push(
-    '- **K9 Quận 4 Cũ**: có doanh thu trong sổ đến **11/2026**; tháng 12 chưa có trong file; tháng 1–6/2026 không có dòng bán trong ba file đã nộp.'
+    '- **K9 Quận 4 Cũ**: có doanh thu trong file bán hàng đến **11/2026**; tháng 12 chưa có trong file; tháng 1–6/2026 không có dòng bán trong ba file đã nộp.'
   );
   lines.push('');
 
@@ -107,10 +107,10 @@ export function buildPanoramaMarkdown(report: PanoramaReport): string {
     `- **Tiến độ (% mã còn tồn dương đã có số đếm):** ${report.q7ProgressPercent ?? '—'}%`
   );
   lines.push(
-    `- **Số mã đã kiểm khớp tồn chụp lúc mở đợt:** ${fmt(report.q7MatchSku)}`
+    `- **Số mã đã kiểm khớp tồn phần mềm lúc chốt tồn:** ${fmt(report.q7MatchSku)}`
   );
   lines.push(
-    `- **Số mã đã kiểm còn lệch so với tồn chụp lúc mở đợt:** ${fmt(report.q7DiffSku)}`
+    `- **Số mã đã kiểm còn lệch so với tồn phần mềm lúc chốt tồn:** ${fmt(report.q7DiffSku)}`
   );
   lines.push('');
   lines.push(
@@ -118,7 +118,7 @@ export function buildPanoramaMarkdown(report: PanoramaReport): string {
   );
   lines.push('');
 
-  lines.push('## 5. Điều chuyển Q7 và chỉnh sổ (tóm tắt từ phân tích hiện tại)');
+  lines.push('## 5. Điều chuyển Q7 và chỉnh tồn phần mềm (tóm tắt từ phân tích hiện tại)');
   lines.push('');
   lines.push(`Quy tắc đang dùng: ${report.plan?.rule || report.followup.remainingRule}`);
   lines.push('');
@@ -133,7 +133,7 @@ export function buildPanoramaMarkdown(report: PanoramaReport): string {
     lines.push('');
   }
   lines.push(
-    'Chi tiết giá trị điều chuyển, phần còn lại không chuyển được, và phương án tăng/giảm sổ Q7 sau điều chuyển: xem `docs/bao-cao-chenh-lech-q7.md` và trang **Chênh lệch Q7** trên app (số lượng cập nhật theo từng lần làm mới API).'
+    'Chi tiết giá trị điều chuyển, phần còn lại không chuyển được, và phương án tăng/giảm tồn phần mềm Q7 sau điều chuyển: xem `docs/bao-cao-chenh-lech-q7.md` và trang **Chênh lệch Q7** trên app (số lượng cập nhật theo từng lần làm mới API).'
   );
   lines.push('');
 
@@ -160,18 +160,18 @@ export function buildPanoramaMarkdown(report: PanoramaReport): string {
   lines.push('## 7. Tồn chưa kiểm đưa về 0 (phân tích, không ghi tồn)');
   lines.push('');
   lines.push(
-    'Báo cáo `docs/bao-cao-ton-chua-kiem-ve-0.md` mô tả kịch bản đưa các mã **chưa kiểm** về 0 trên sổ chỉ để phân tích — **không** tự động ghi điều chỉnh PM. Thực hiện điều chỉnh chỉ khi có quyết định và quyền (「Chờ xác nhận」 trong quy trình).'
+    'Báo cáo `docs/bao-cao-ton-chua-kiem-ve-0.md` mô tả kịch bản đưa các mã **chưa kiểm** về 0 trên phần mềm chỉ để phân tích — **không** tự động ghi điều chỉnh PM. Thực hiện điều chỉnh chỉ khi có quyết định và quyền (「Chờ xác nhận」 trong quy trình).'
   );
   lines.push('');
 
   const q4 = report.q4CuLeftover;
-  lines.push('## 8. K9 Quận 4 Cũ — 178 Hoàng Diệu (tồn sót sổ)');
+  lines.push('## 8. K9 Quận 4 Cũ — 178 Hoàng Diệu (tồn sót trên phần mềm)');
   lines.push('');
   lines.push(`Ngày đọc: ${q4.readDateLabel}. ${q4.note}`);
   lines.push('');
   lines.push('| Chỉ số | Giá trị |');
   lines.push('|---|---:|');
-  lines.push(`| Mã tồn sổ khác 0 | ${q4.skuNonZero} |`);
+  lines.push(`| Mã tồn phần mềm khác 0 | ${q4.skuNonZero} |`);
   lines.push(`| Tổng số lượng (mỗi mã một lần) | ${fmt(q4.totalQty)} |`);
   lines.push(`| Tồn dương | ${fmt(q4.positiveQty)} trên ${q4.positiveSku} mã |`);
   lines.push(`| Tồn âm | ${fmt(q4.negativeQty)} trên ${q4.negativeSku} mã |`);

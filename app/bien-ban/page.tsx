@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import 'bootstrap/dist/css/bootstrap.min.css';
 import ToolNav from '@/components/ToolNav';
+import ReportNote from '@/components/ReportNote';
 import { STORE_LIST, canonicalStoreName, displayStoreName, findStore } from '@/lib/stores';
 import type { ExportCountRow, ExportReportRow, ExportSessionInfo, ExportSummary } from '@/lib/export-report';
 import { canViewAllName, isFullAdminName, isViewerName } from '@/lib/adjust-auth';
@@ -449,10 +450,10 @@ export default function BienBanPage() {
       <div className="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
         <div>
           <h3 className="fw-bold text-primary mb-1">Biên bản kiểm kê (mẫu K9)</h3>
-          <p className="text-muted mb-0 small">
+          <ReportNote>
             Điền đúng file mẫu «Biên bản kiểm kê và Giải trình chênh lệch». Phuong/admin nhập giải trình → Lưu → Xuất
             Excel theo mẫu hoặc In A4 để ký.
-          </p>
+          </ReportNote>
         </div>
         <a href="/" className="btn btn-outline-secondary btn-sm fw-bold">
           ← App kiểm kê

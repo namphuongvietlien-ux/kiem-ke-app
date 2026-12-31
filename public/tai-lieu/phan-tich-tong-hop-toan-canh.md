@@ -6,7 +6,7 @@ Báo cáo làm mới **17:04:50 30/12/2026** (giờ Việt Nam) từ app [https:
 
 File Excel kèm theo: `docs/phan-tich-tong-hop-toan-canh.xlsx`. Tiền chênh lệch và tồn PM: «Giá vốn» MISA đúng ĐVT đếm (hoặc giá nhập/cost trên phần mềm khi không có dòng MISA). Cột tiền ghi «Giá vốn» — không dùng giá bán. Khi Giá vốn > Giá bán cùng ĐVT: giữ SL thiếu/dư, bỏ tiền khỏi tổng và liệt kê ở mục dòng loại trừ. Mã thiếu nguồn giá vốn: vẫn có SL, không có tiền.
 
-Đã tra: cột last_purchase_price, cost_price, average_cost trên public.products (hiện chưa có giá > 0 trên toàn danh mục); file nhập khẩu MISA «Giá vốn» theo (mã, ĐVT) (3296 mã tổng hợp). Dòng có Giá vốn > Giá bán cùng ĐVT: bỏ khỏi tổng tiền, không thay bằng Giá bán (30 dòng). Sổ bán chỉ phục vụ doanh thu trung bình.
+Đã tra: cột last_purchase_price, cost_price, average_cost trên public.products (hiện chưa có giá > 0 trên toàn danh mục); file nhập khẩu MISA «Giá vốn» theo (mã, ĐVT) (3296 mã tổng hợp). Dòng có Giá vốn > Giá bán cùng ĐVT: bỏ khỏi tổng tiền, không thay bằng Giá bán (30 dòng). File bán hàng chỉ phục vụ doanh thu trung bình.
 
 ## 1. Kiểm kê đang ở đâu
 
@@ -22,11 +22,11 @@ Trạng thái đợt và tiến độ đọc trực tiếp từ database (cùng 
 | K9 Quận 1 | 10 | closed | 1.419 | 304 | Xem % trên app kho tương ứng |
 | K9 Quận 4 Cũ | — | Chưa có đợt kiểm kê | 0 | 0 | — |
 
-Tại **K9 Quận 7** (đợt mở): đã kiểm **2.471** mã danh mục, còn **750** mã chưa kiểm. So với **tồn chụp lúc mở đợt**: **322** mã khớp, **3.383** mã lệch (gồm ngoài danh mục nếu đã đếm).
+Tại **K9 Quận 7** (đợt mở): đã kiểm **2.471** mã danh mục, còn **750** mã chưa kiểm. So với **tồn phần mềm lúc chốt tồn**: **322** mã khớp, **3.383** mã lệch (gồm ngoài danh mục nếu đã đếm).
 
 ## 2. Chênh lệch theo chi nhánh (so tồn phần mềm vận hành)
 
-Công thức: **số đã kiểm** (đã trừ bán dư nếu có) **− tồn PM**; nếu không đọc được tồn PM thì dùng **tồn chụp lúc mở đợt**. Thiếu/dư tách riêng. Cột tiền dùng **Giá vốn** MISA đúng ĐVT (không dùng giá bán). Dòng **Giá vốn > Giá bán** cùng ĐVT: giữ SL thiếu/dư, **bỏ tiền** khỏi tổng (không thay bằng giá bán).
+Công thức: **số đã kiểm** (đã trừ bán dư nếu có) **− tồn PM**; nếu không đọc được tồn PM thì dùng **tồn phần mềm lúc chốt tồn**. Thiếu/dư tách riêng. Cột tiền dùng **Giá vốn** MISA đúng ĐVT (không dùng giá bán). Dòng **Giá vốn > Giá bán** cùng ĐVT: giữ SL thiếu/dư, **bỏ tiền** khỏi tổng (không thay bằng giá bán).
 
 Tổng **30** dòng loại trừ khỏi tổng tiền — giá trị Giá vốn tương ứng **4.658.613.564 đ** (chi tiết sheet «Bo khoi tong tien» trong Excel).
 
@@ -43,9 +43,9 @@ Tổng **30** dòng loại trừ khỏi tổng tiền — giá trị Giá vốn 
 ### Doanh thu trung bình (so sánh với thiếu tiền)
 
 - Từ ngày 01/01/2026 đến ngày 31/12/2026
-- Thành tiền sau thuế từng dòng hàng trên sổ chi tiết bán hàng eShop (không trừ khuyến mãi đơn riêng nếu đã nằm trong cột).
-- Ba file cùng cấu trúc sheet «SỔ CHI TIẾT BÁN HÀNG». Dữ liệu thực tế có dòng bán từ 01/07/2026; tháng 1–6/2026 không có dòng trong các file đã nộp. Một số đơn có mã tiền tố lạ (marketplace offline) không gắn chi nhánh — bỏ qua khi gộp theo kho.
-- **K9 Quận 4 Cũ**: có doanh thu trong sổ đến **11/2026**; tháng 12 chưa có trong file; tháng 1–6/2026 không có dòng bán trong ba file đã nộp.
+- Thành tiền sau thuế từng dòng hàng trên file chi tiết bán hàng eShop (không trừ khuyến mãi đơn riêng nếu đã nằm trong cột).
+- Ba file cùng cấu trúc sheet chi tiết bán hàng. Dữ liệu thực tế có dòng bán từ 01/07/2026; tháng 1–6/2026 không có dòng trong các file đã nộp. Một số đơn có mã tiền tố lạ (marketplace offline) không gắn chi nhánh — bỏ qua khi gộp theo kho.
+- **K9 Quận 4 Cũ**: có doanh thu trong file bán hàng đến **11/2026**; tháng 12 chưa có trong file; tháng 1–6/2026 không có dòng bán trong ba file đã nộp.
 
 ## 3. Nguyên nhân / phân loại (theo tần suất)
 
@@ -57,7 +57,7 @@ Thống kê **không** thay biên bản đã ký. Cột «Loại»: **Ghi nhận
 | 2 | Chưa kiểm xong — cần kiểm tiếp | 736 | Suy luận | Đếm theo số mã trong phân loại việc còn lại tại Q7 (suy luận từ đối chiếu tồn, không phải lý do biên bản đã ký). |
 | 3 | Thiếu hàng — đề xuất giảm tồn hệ thống | 710 | Suy luận | Đếm theo số mã trong phân loại việc còn lại tại Q7 (suy luận từ đối chiếu tồn, không phải lý do biên bản đã ký). |
 | 4 | Thiếu hàng — đối chiếu hóa đơn / đơn xuất sau kiểm | 633 | Suy luận | Đếm theo số mã trong phân loại việc còn lại tại Q7 (suy luận từ đối chiếu tồn, không phải lý do biên bản đã ký). |
-| 5 | Vật tư y tế lệch so với sổ đợt | 278 | Suy luận | Tổng hợp từ mã vật tư lệch theo từng kho. |
+| 5 | Vật tư y tế lệch so với tồn phần mềm kỳ kiểm | 278 | Suy luận | Tổng hợp từ mã vật tư lệch theo từng kho. |
 | 6 | Xuất khi tồn hiện tại bằng 0 | 208 | Suy luận | Danh sách đơn xuất sau kiểm khi tồn vận hành không còn (phát sinh sau kiểm). |
 | 7 | Vật tư y tế — điều chỉnh trên MISA | 76 | Suy luận | Đếm theo số mã trong phân loại việc còn lại tại Q7 (suy luận từ đối chiếu tồn, không phải lý do biên bản đã ký). |
 
@@ -66,14 +66,14 @@ Thống kê **không** thay biên bản đã ký. Cột «Loại»: **Ghi nhận
 - **Số mã danh mục đã kiểm tại Q7:** 2.471
 - **Số mã danh mục chưa kiểm tại Q7:** 750
 - **Tiến độ (% mã còn tồn dương đã có số đếm):** 74%
-- **Số mã đã kiểm khớp tồn chụp lúc mở đợt:** 322
-- **Số mã đã kiểm còn lệch so với tồn chụp lúc mở đợt:** 3.383
+- **Số mã đã kiểm khớp tồn phần mềm lúc chốt tồn:** 322
+- **Số mã đã kiểm còn lệch so với tồn phần mềm lúc chốt tồn:** 3.383
 
 Phần việc còn lại tại Q7 (hóa đơn nhập, giảm tồn, kiểm tiếp, đối chiếu xuất…) nằm trong sheet **Nguyên nhân** của Excel và API `/api/q7-discrepancy` — mục 3 trên là thống kê tần suất, không phải danh sách từng mã.
 
-## 5. Điều chuyển Q7 và chỉnh sổ (tóm tắt từ phân tích hiện tại)
+## 5. Điều chuyển Q7 và chỉnh tồn phần mềm (tóm tắt từ phân tích hiện tại)
 
-Quy tắc đang dùng: Chỉ mã trong danh mục đã kiểm tại chi nhánh. Chênh = thực tế đã kiểm (đã trừ bán dư nếu có) − tồn sổ đợt. Vật tư y tế không điều chuyển: sku_industry = VT, hoặc mã HVT / VTYT, hoặc mã nhãn Vật tư trong nhom-map. Phần đó để điều chỉnh MISA. Điều chuyển là chuyển số trên phần mềm MISA để số thực tế khớp tồn sổ. Chênh dương: Q7 chuyển sang chi nhánh đúng phần dư đó, lấy từ tồn sổ phần mềm Q7, không dùng số đã kiểm Q7. Nhiều chi nhánh cùng cần một mã thì chia tồn sổ Q7, lệch dương lớn trước. Không chuyển quá tồn sổ Q7 để sổ Q7 không bị âm. Nếu tồn sổ Q7 không đủ phần dư chi nhánh, ghi rõ phần còn lại. Chênh âm: chi nhánh chuyển về Q7, không vượt tồn sổ chi nhánh hiện tại. Mã chưa kiểm và mã ngoài danh mục không đưa vào phương án. Sau điều chuyển, đối chiếu tồn sổ Q7 còn lại với số đã kiểm Q7 và lập phương án tăng hoặc giảm sổ Q7 cho khớp số kiểm.
+Quy tắc đang dùng: Chỉ mã trong danh mục đã kiểm tại chi nhánh. Chênh = thực tế đã kiểm (đã trừ bán dư nếu có) − tồn phần mềm đợt. Vật tư y tế không điều chuyển: sku_industry = VT, hoặc mã HVT / VTYT, hoặc mã nhãn Vật tư trong nhom-map. Phần đó để điều chỉnh MISA. Điều chuyển là chuyển số trên phần mềm MISA để số thực tế khớp tồn phần mềm. Chênh dương: Q7 chuyển sang chi nhánh đúng phần dư đó, lấy từ tồn phần mềm Q7, không dùng số đã kiểm Q7. Nhiều chi nhánh cùng cần một mã thì chia tồn phần mềm Q7, lệch dương lớn trước. Không chuyển quá tồn phần mềm Q7 để tồn phần mềm Q7 không bị âm. Nếu tồn phần mềm Q7 không đủ phần dư chi nhánh, ghi rõ phần còn lại. Chênh âm: chi nhánh chuyển về Q7, không vượt tồn phần mềm chi nhánh hiện tại. Mã chưa kiểm và mã ngoài danh mục không đưa vào phương án. Sau điều chuyển, đối chiếu tồn phần mềm Q7 còn lại với số đã kiểm Q7 và lập phương án tăng hoặc giảm tồn phần mềm Q7 cho khớp số kiểm.
 
 | Chi nhánh | Dư SL (đã kiểm) | Thiếu SL | Q7 → chi nhánh (SL) | Chi nhánh → Q7 (SL) |
 |---|---:|---:|---:|---:|
@@ -83,7 +83,7 @@ Quy tắc đang dùng: Chỉ mã trong danh mục đã kiểm tại chi nhánh. 
 | K9 Quận 5 | 2.592 | -8.589 | 1.475 | 7.329 |
 | K9 Quận 1 | 3.676 | -11.783 | 1.357 | 11.242 |
 
-Chi tiết giá trị điều chuyển, phần còn lại không chuyển được, và phương án tăng/giảm sổ Q7 sau điều chuyển: xem `docs/bao-cao-chenh-lech-q7.md` và trang **Chênh lệch Q7** trên app (số lượng cập nhật theo từng lần làm mới API).
+Chi tiết giá trị điều chuyển, phần còn lại không chuyển được, và phương án tăng/giảm tồn phần mềm Q7 sau điều chuyển: xem `docs/bao-cao-chenh-lech-q7.md` và trang **Chênh lệch Q7** trên app (số lượng cập nhật theo từng lần làm mới API).
 
 ## 6. Thuốc ngoài danh mục và giá trị tồn thực tế (Q7)
 
@@ -102,15 +102,15 @@ Lưu ý: bảng trên dùng nguồn giá trong `followup.inventory` của API ch
 
 ## 7. Tồn chưa kiểm đưa về 0 (phân tích, không ghi tồn)
 
-Báo cáo `docs/bao-cao-ton-chua-kiem-ve-0.md` mô tả kịch bản đưa các mã **chưa kiểm** về 0 trên sổ chỉ để phân tích — **không** tự động ghi điều chỉnh PM. Thực hiện điều chỉnh chỉ khi có quyết định và quyền (「Chờ xác nhận」 trong quy trình).
+Báo cáo `docs/bao-cao-ton-chua-kiem-ve-0.md` mô tả kịch bản đưa các mã **chưa kiểm** về 0 trên phần mềm chỉ để phân tích — **không** tự động ghi điều chỉnh PM. Thực hiện điều chỉnh chỉ khi có quyết định và quyền (「Chờ xác nhận」 trong quy trình).
 
-## 8. K9 Quận 4 Cũ — 178 Hoàng Diệu (tồn sót sổ)
+## 8. K9 Quận 4 Cũ — 178 Hoàng Diệu (tồn sót trên phần mềm)
 
-Ngày đọc: 30/12/2026. Q4 cũ đã gộp với Q4 mới. Kho đã hết hàng thực tế. Số còn trên cột là tồn sổ hệ thống còn sót, dự kiến chuyển về Q7 — lần báo cáo này chưa chuyển.
+Ngày đọc: 30/12/2026. Q4 cũ đã gộp với Q4 mới. Kho đã hết hàng thực tế. Số còn trên cột là tồn phần mềm hệ thống còn sót, dự kiến chuyển về Q7 — lần báo cáo này chưa chuyển.
 
 | Chỉ số | Giá trị |
 |---|---:|
-| Mã tồn sổ khác 0 | 71 |
+| Mã tồn phần mềm khác 0 | 71 |
 | Tổng số lượng (mỗi mã một lần) | 1.187 |
 | Tồn dương | 1.301 trên 67 mã |
 | Tồn âm | -114 trên 4 mã |

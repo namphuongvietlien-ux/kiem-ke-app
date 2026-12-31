@@ -57,13 +57,13 @@ export function buildPanoramaWorkbook(report: PanoramaReport): XLSX.WorkBook {
       'Theo mã còn tồn dương đã kiểm trong phiên',
     ],
     [
-      'Số mã tại Q7 đã kiểm khớp tồn chụp lúc mở đợt',
+      'Số mã tại Q7 đã kiểm khớp tồn phần mềm lúc chốt tồn',
       report.q7MatchSku ?? '',
       'mã',
       'Gồm cả ngoài danh mục nếu đã đếm',
     ],
     [
-      'Số mã tại Q7 đã kiểm còn lệch so với tồn chụp lúc mở đợt',
+      'Số mã tại Q7 đã kiểm còn lệch so với tồn phần mềm lúc chốt tồn',
       report.q7DiffSku ?? '',
       'mã',
       'Gồm cả ngoài danh mục nếu đã đếm',
@@ -111,7 +111,7 @@ export function buildPanoramaWorkbook(report: PanoramaReport): XLSX.WorkBook {
 
   const huongDan = [
     ['Huong dan doc bao cao'],
-    ['Cot «Chênh SL»', 'Số đã kiểm (đã trừ bán dư nếu có) trừ tồn phần mềm vận hành; nếu không đọc được tồn PM thì dùng tồn chụp lúc mở đợt.'],
+    ['Cot «Chênh SL»', 'Số đã kiểm (đã trừ bán dư nếu có) trừ tồn phần mềm vận hành; nếu không đọc được tồn PM thì dùng tồn phần mềm lúc chốt tồn.'],
     ['Cot tien', report.priceNote],
     ['Doanh thu trung binh', `${report.salesMeta.periodHeader}. ${report.salesMeta.amountBasis} ${report.salesMeta.note}`],
     ['Nguyen nhan', 'Sheet Nguyen nhan: tan suat theo phan loai; muc «suy luan» khong phai bien ban da ky.'],

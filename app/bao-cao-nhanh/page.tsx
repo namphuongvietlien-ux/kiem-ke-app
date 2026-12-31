@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import 'bootstrap/dist/css/bootstrap.min.css';
 import ToolNav from '@/components/ToolNav';
+import ReportNote from '@/components/ReportNote';
 import { PANORAMA_REPORT, PROCESS_STANDARD } from '@/lib/tool-cards';
 
 type BranchRow = {
@@ -62,27 +63,29 @@ export default function BaoCaoNhanhPage() {
     <main className="container py-3 py-md-4" style={{ maxWidth: 1100 }}>
       <ToolNav current="/bao-cao-nhanh" />
       <h1 className="h4 fw-bold text-primary mb-2">Báo cáo nhanh kiểm kê</h1>
-      <p className="text-muted">
-        Trang chỉ đọc. Số liệu lấy trực tiếp từ database qua{' '}
-        <code>/api/panorama-report</code> — không ghi tồn và không đổi số kiểm.
-      </p>
+      <ReportNote>
+        <p className="mb-1">
+          Trang chỉ đọc. Số liệu lấy trực tiếp từ database qua <code>/api/panorama-report</code> — không ghi tồn và
+          không đổi số kiểm.
+        </p>
+        {data?.priceNote && <p className="mb-1">{data.priceNote}</p>}
+        {data?.excludedLineCount != null && data.excludedLineCount > 0 && (
+          <p className="mb-1">
+            {data.excludedLineCount} dòng có Giá vốn &gt; Giá bán (cùng ĐVT) — bỏ khỏi tổng tiền:{' '}
+            <strong>{money(data.excludedAmountTotal)}</strong>
+          </p>
+        )}
+        {data?.salesMeta && (
+          <p className="mb-0">
+            <span className="fw-bold">Doanh thu trung bình theo tháng.</span> {data.salesMeta.periodHeader}.{' '}
+            {data.salesMeta.amountBasis} {data.salesMeta.note}
+          </p>
+        )}
+      </ReportNote>
       {data?.reportDateLabel && (
         <p className="small text-success fw-bold">Làm mới lúc: {data.reportDateLabel}</p>
       )}
       {err && <div className="alert alert-danger">{err}</div>}
-      {data?.priceNote && <p className="small">{data.priceNote}</p>}
-      {data?.excludedLineCount != null && data.excludedLineCount > 0 && (
-        <p className="small text-warning">
-          {data.excludedLineCount} dòng có Giá vốn &gt; Giá bán (cùng ĐVT) — bỏ khỏi tổng tiền:{' '}
-          <strong>{money(data.excludedAmountTotal)}</strong>
-        </p>
-      )}
-      {data?.salesMeta && (
-        <div className="alert alert-light border small mb-3">
-          <span className="fw-bold">Doanh thu trung bình theo tháng.</span> {data.salesMeta.periodHeader}.{' '}
-          {data.salesMeta.amountBasis} {data.salesMeta.note}
-        </div>
-      )}
       <div className="d-flex flex-wrap gap-2 mb-3">
         <a href={PANORAMA_REPORT.pageHref} className="btn btn-success btn-sm fw-bold">
           Báo cáo đầy đủ
@@ -154,7 +157,7 @@ export default function BaoCaoNhanhPage() {
       {data?.causes && data.causes.length > 0 && (
         <>
           <h2 className="h6 fw-bold">Phân loại lệch (tần suất)</h2>
-          <p className="small text-muted">Mục «Suy luận» không thay biên bản đã ký.</p>
+          <ReportNote>Mục «Suy luận» không thay biên bản đã ký.</ReportNote>
           <ol className="small">
             {data.causes.map((c) => (
               <li key={c.cause}>
