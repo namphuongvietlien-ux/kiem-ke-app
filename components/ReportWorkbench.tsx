@@ -40,6 +40,7 @@ import {
 } from '@/lib/nxtk-import';
 import nhomMapDefault from '@/data/nhom-map.json';
 import { canViewAllName, isKetoanName, isViewerName } from '@/lib/adjust-auth';
+import ReportNote from '@/components/ReportNote';
 import { keepOrDefaultSessionId, sessionOptionLabel, sessionOptionsFromApi } from '@/lib/session-options';
 
 type MetaStats = { matched: number; withPrice: number; withNhom: number };
@@ -49,6 +50,8 @@ type SessionOpt = { id: number; name: string; status: string; closedAt?: string 
 type Props = {
   title: string;
   subtitle: string;
+  /** Report pages keep calculation notes behind the note mark. */
+  collapseNotes?: boolean;
   /**
    * true = tải số gốc chưa trừ bán dư (trang /ban-du chọn SL bán).
    * Mặc định false: báo cáo đã trừ SL bán đã lưu.
@@ -83,7 +86,7 @@ type Props = {
   }) => React.ReactNode;
 };
 
-export default function ReportWorkbench({ title, subtitle, skipBanDu = false, children }: Props) {
+export default function ReportWorkbench({ title, subtitle, skipBanDu = false, collapseNotes = false, children }: Props) {
   const [userName, setUserName] = useState('');
   const [store, setStore] = useState('');
   const [sessions, setSessions] = useState<SessionOpt[]>([]);
@@ -450,11 +453,19 @@ export default function ReportWorkbench({ title, subtitle, skipBanDu = false, ch
       <div className="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
         <div>
           <h3 className="fw-bold text-primary mb-1">{title}</h3>
-          <p className="text-muted mb-0 small">
-            {subtitle}
-            {readOnly ? ' · Chế độ chỉ xem (admin): không lưu, không gửi, không sửa số.' : ''}
-            {accountingEditor ? ' · Kế toán: xác nhận, sửa SL đề xuất và xuất MISA. Không sửa số đã kiểm.' : ''}
-          </p>
+          {collapseNotes ? (
+            <ReportNote>
+              {subtitle}
+              {readOnly ? ' Chế độ chỉ xem (admin): không lưu, không gửi, không sửa số.' : ''}
+              {accountingEditor ? ' Kế toán: xác nhận, sửa SL đề xuất và xuất MISA. Không sửa số đã kiểm.' : ''}
+            </ReportNote>
+          ) : (
+            <p className="text-muted mb-0 small">
+              {subtitle}
+              {readOnly ? ' · Chế độ chỉ xem (admin): không lưu, không gửi, không sửa số.' : ''}
+              {accountingEditor ? ' · Kế toán: xác nhận, sửa SL đề xuất và xuất MISA. Không sửa số đã kiểm.' : ''}
+            </p>
+          )}
         </div>
         <a href="/" className="btn btn-outline-secondary btn-sm fw-bold">
           ← App kiểm kê

@@ -15,10 +15,10 @@ export const PRICE_VALUE_RULE =
   'Không nhân 1.000 các đơn giá dưới 1.000. Giá lưu đúng 10 được ghi nhận là 10, kèm giá có khả năng đã định là 10.000. Không sửa giá.';
 
 export const REMAINING_ACTION_RULE =
-  'Phương án điều chuyển chỉ chuyển số trên phần mềm. Tồn sổ Q7 còn lại sau điều chuyển và phương án tăng hoặc giảm sổ Q7 cho khớp số đã kiểm nằm ở báo cáo điều chỉnh Q7. ' +
-  'Mục này vẫn so số đã kiểm Q7 với tồn sổ Q7 hiện tại trước khi áp phương án, để đối chiếu hóa đơn và xuất nhập. ' +
-  'Nếu sau lần kiểm cuối có xuất hoặc nhập đã ghi sổ, số thực ước tính = số đã kiểm − xuất + nhập. ' +
-  'Dư: cần hóa đơn nhập, không tăng sổ khi chưa có hóa đơn. ' +
+  'Phương án điều chuyển chỉ chuyển số trên phần mềm. Tồn phần mềm Q7 còn lại sau điều chuyển và phương án tăng hoặc giảm tồn phần mềm Q7 cho khớp số đã kiểm nằm ở báo cáo điều chỉnh Q7. ' +
+  'Mục này vẫn so số đã kiểm Q7 với tồn phần mềm Q7 hiện tại trước khi áp phương án, để đối chiếu hóa đơn và xuất nhập. ' +
+  'Nếu sau lần kiểm cuối có xuất hoặc nhập đã ghi trên phần mềm, số thực ước tính = số đã kiểm − xuất + nhập. ' +
+  'Dư: cần hóa đơn nhập, không tăng tồn phần mềm khi chưa có hóa đơn. ' +
   'Thiếu và đã có đơn xuất Q7 sau lần kiểm: đối chiếu hóa đơn / đơn xuất. ' +
   'Thiếu và không có đơn xuất sau lần kiểm: đề xuất giảm tồn hệ thống. ' +
   'Vật tư y tế chỉ điều chỉnh MISA. Mã Q7 chưa kiểm: kiểm tiếp. ' +
@@ -511,7 +511,7 @@ export function buildQ7Followup(input: {
           qty: move.qty,
           book,
           live,
-          note: 'Xuất sau ngày lấy tồn, sổ đợt trống hoặc 0, tồn hiện tại 0.',
+          note: 'Xuất sau ngày lấy tồn, tồn phần mềm kỳ kiểm trống hoặc 0, tồn hiện tại 0.',
         });
       }
     } else if (!sessionWarehouses.has(move.sourceCode) && move.postedAt >= '2026-12-03') {
@@ -545,9 +545,9 @@ export function buildQ7Followup(input: {
   const branchFrozen = input.stores.every((s) => true);
   void branchFrozen;
   const movementNote =
-    'sales_stock_runs = 0 nên sổ bán POS chưa được áp vào tồn đợt. ' +
-    'Tồn sổ chi nhánh trên stock_on_hand dừng từ 21/12/2026, trong khi đơn nội bộ vẫn ghi nhận sau ngày đó. ' +
-    'Tồn Q7 được cập nhật đến 24/12/2026. Phương án dùng số đã kiểm so với sổ đợt, và chỉ dùng tồn hiện tại để giới hạn số chuyển.';
+    'sales_stock_runs = 0 nên file bán hàng POS chưa được áp vào tồn đợt. ' +
+    'Tồn phần mềm chi nhánh trên stock_on_hand dừng từ 21/12/2026, trong khi đơn nội bộ vẫn ghi nhận sau ngày đó. ' +
+    'Tồn Q7 được cập nhật đến 24/12/2026. Phương án dùng số đã kiểm so với tồn phần mềm kỳ kiểm, và chỉ dùng tồn hiện tại để giới hạn số chuyển.';
 
   const prevRows = previousCount.rows as {
     maHang: string;
@@ -659,7 +659,7 @@ export function buildQ7Followup(input: {
       note = 'Vật tư y tế. Không điều chuyển. Điều chỉnh MISA theo số đã kiểm.';
     } else if (gap > EPS) {
       action = 'hoa_don_nhap';
-      note = 'Thực tế cao hơn tồn hệ thống. Cần hóa đơn nhập. Không tăng sổ khi chưa có hóa đơn.';
+      note = 'Thực tế cao hơn tồn hệ thống. Cần hóa đơn nhập. Không tăng tồn phần mềm khi chưa có hóa đơn.';
     } else if (gap < -EPS && issuedAfter > EPS) {
       action = 'hoa_don_xuat';
       note = `Thiếu sau khi trừ xuất ${issuedAfter}. Đối chiếu hóa đơn hoặc đơn xuất đã ghi.`;
@@ -766,7 +766,7 @@ export function buildFollowupWorkbookSheets(follow: Q7Followup, plan: Q7Discrepa
       'Mã hàng': l.maHang,
       'Tên hàng': l.tenHang,
       ĐVT: l.dvt,
-      'Tồn sổ': l.book,
+      'Tồn phần mềm': l.book,
       'Đã kiểm': l.counted,
       'Chênh': l.chenh,
       'Đơn giá': l.price ?? '',
@@ -781,9 +781,9 @@ export function buildFollowupWorkbookSheets(follow: Q7Followup, plan: Q7Discrepa
       'Mã hàng': r.maHang,
       'Tên hàng': r.tenHang,
       'Kiểm trước': r.previousCounted ?? '',
-      'Sổ trước': r.previousBook ?? '',
+      'Tồn phần mềm trước': r.previousBook ?? '',
       'Kiểm nay': r.currentCounted ?? '',
-      'Sổ nay': r.currentBook ?? '',
+      'Tồn phần mềm nay': r.currentBook ?? '',
       'Lệch kiểm': r.delta ?? '',
       'Trạng thái': r.status,
     })),

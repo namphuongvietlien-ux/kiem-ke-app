@@ -25,6 +25,25 @@ body {
   font-family: Arial, Helvetica, sans-serif;
 }
 
+.report-note > summary {
+  cursor: pointer;
+  list-style: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.6rem;
+  height: 1.6rem;
+  border: 1px solid #adb5bd;
+  border-radius: 999px;
+  color: #495057;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.report-note > summary::-webkit-details-marker {
+  display: none;
+}
+
 @media (max-width: 767.98px) {
   body {
     overflow-x: hidden;

@@ -40,14 +40,31 @@ export function stripFrontmatter(markdown: string): string {
   return after.replace(/^\r?\n/, '');
 }
 
-export function markdownToHtml(markdown: string): string {
+const NOTE_HINT =
+  /chỉ đọc|không ghi|không đổi tồn|không sửa|công thức|cách tính|quy tắc|lưu ý|đã tra|file excel|thành tiền sau thuế|ba file|thống kê|không thay biên bản|kính gửi|trạng thái đợt|phần việc còn lại|chi tiết|báo cáo `|văn bản quy trình|ngày đọc|không bịa|giá vốn|đối chiếu|chỉ áp|kịch bản|không tự động/i;
+
+function isReportNote(text: string): boolean {
+  const plain = text.replace(/[*_`]/g, '').trim();
+  if (!plain) return false;
+  if (NOTE_HINT.test(plain)) return true;
+  return !/\d/.test(plain);
+}
+
+function noteHtml(inner: string): string {
+  return `<details class="report-note mb-2"><summary aria-label="Ghi chú">ⓘ</summary><div class="report-note-body small text-muted mt-1">${inner}</div></details>`;
+}
+
+export function markdownToHtml(markdown: string, options?: { collapseNotes?: boolean }): string {
+  const collapseNotes = Boolean(options?.collapseNotes);
   const lines = stripFrontmatter(markdown).replace(/\r\n/g, '\n').split('\n');
   const html: string[] = [];
   let i = 0;
 
   const flushParagraph = (buf: string[]) => {
     if (buf.length === 0) return;
-    html.push(`<p>${renderInline(buf.join(' '))}</p>`);
+    const text = buf.join(' ');
+    const body = `<p>${renderInline(text)}</p>`;
+    html.push(collapseNotes && isReportNote(text) ? noteHtml(body) : body);
     buf.length = 0;
   };
 
@@ -96,12 +113,23 @@ export function markdownToHtml(markdown: string): string {
     }
 
     if (/^\s*[-*]\s+/.test(line)) {
-      html.push('<ul class="mb-3">');
+      const items: string[] = [];
       while (i < lines.length && /^\s*[-*]\s+/.test(lines[i])) {
-        html.push(`<li>${renderInline(lines[i].replace(/^\s*[-*]\s+/, ''))}</li>`);
+        items.push(lines[i].replace(/^\s*[-*]\s+/, ''));
         i += 1;
       }
-      html.push('</ul>');
+      const visible = collapseNotes ? items.filter((item) => !isReportNote(item)) : items;
+      const hidden = collapseNotes ? items.filter((item) => isReportNote(item)) : [];
+      if (visible.length) {
+        html.push('<ul class="mb-3">');
+        for (const item of visible) html.push(`<li>${renderInline(item)}</li>`);
+        html.push('</ul>');
+      }
+      if (hidden.length) {
+        html.push(
+          noteHtml(`<ul class="mb-0">${hidden.map((item) => `<li>${renderInline(item)}</li>`).join('')}</ul>`)
+        );
+      }
       continue;
     }
 

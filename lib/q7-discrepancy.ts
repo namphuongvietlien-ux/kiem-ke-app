@@ -14,20 +14,20 @@ export const BRANCH_WAREHOUSE: Record<string, string> = {
 };
 
 export const MATCH_RULE =
-  'Chỉ mã trong danh mục đã kiểm tại chi nhánh. Chênh = thực tế đã kiểm (đã trừ bán dư nếu có) − tồn sổ đợt. ' +
+  'Chỉ mã trong danh mục đã kiểm tại chi nhánh. Chênh = thực tế đã kiểm (đã trừ bán dư nếu có) − tồn phần mềm đợt. ' +
   'Vật tư y tế không điều chuyển: sku_industry = VT, hoặc mã HVT / VTYT, hoặc mã nhãn Vật tư trong nhom-map. Phần đó để điều chỉnh MISA. ' +
-  'Điều chuyển là chuyển số trên phần mềm MISA để số thực tế khớp tồn sổ. ' +
-  'Chênh dương: Q7 chuyển sang chi nhánh đúng phần dư đó, lấy từ tồn sổ phần mềm Q7, không dùng số đã kiểm Q7. ' +
-  'Nhiều chi nhánh cùng cần một mã thì chia tồn sổ Q7, lệch dương lớn trước. Không chuyển quá tồn sổ Q7 để sổ Q7 không bị âm. ' +
-  'Nếu tồn sổ Q7 không đủ phần dư chi nhánh, ghi rõ phần còn lại. ' +
-  'Chênh âm: chi nhánh chuyển về Q7, không vượt tồn sổ chi nhánh hiện tại. ' +
+  'Điều chuyển là chuyển số trên phần mềm MISA để số thực tế khớp tồn phần mềm. ' +
+  'Chênh dương: Q7 chuyển sang chi nhánh đúng phần dư đó, lấy từ tồn phần mềm Q7, không dùng số đã kiểm Q7. ' +
+  'Nhiều chi nhánh cùng cần một mã thì chia tồn phần mềm Q7, lệch dương lớn trước. Không chuyển quá tồn phần mềm Q7 để tồn phần mềm Q7 không bị âm. ' +
+  'Nếu tồn phần mềm Q7 không đủ phần dư chi nhánh, ghi rõ phần còn lại. ' +
+  'Chênh âm: chi nhánh chuyển về Q7, không vượt tồn phần mềm chi nhánh hiện tại. ' +
   'Mã chưa kiểm và mã ngoài danh mục không đưa vào phương án. ' +
-  'Sau điều chuyển, đối chiếu tồn sổ Q7 còn lại với số đã kiểm Q7 và lập phương án tăng hoặc giảm sổ Q7 cho khớp số kiểm.';
+  'Sau điều chuyển, đối chiếu tồn phần mềm Q7 còn lại với số đã kiểm Q7 và lập phương án tăng hoặc giảm tồn phần mềm Q7 cho khớp số kiểm.';
 
 export const Q7_ADJUST_RULE =
-  'Sau phương án điều chuyển phần mềm, tồn sổ Q7 còn lại = tồn sổ Q7 hiện tại − số chuyển sang chi nhánh + số chi nhánh chuyển về. ' +
-  'Đối chiếu tồn sổ còn lại với số đã kiểm Q7. ' +
-  'Nếu sổ còn lại thấp hơn số kiểm: tăng sổ Q7. Nếu sổ còn lại cao hơn số kiểm: giảm sổ Q7. ' +
+  'Sau phương án điều chuyển phần mềm, tồn phần mềm Q7 còn lại = tồn phần mềm Q7 hiện tại − số chuyển sang chi nhánh + số chi nhánh chuyển về. ' +
+  'Đối chiếu tồn phần mềm còn lại với số đã kiểm Q7. ' +
+  'Nếu tồn phần mềm còn lại thấp hơn số kiểm: tăng tồn phần mềm Q7. Nếu tồn phần mềm còn lại cao hơn số kiểm: giảm tồn phần mềm Q7. ' +
   'Không dùng số đã kiểm Q7 để cắt số chuyển sang chi nhánh. Vật tư y tế không nằm trong phương án điều chuyển; phần lệch của chúng giữ ở mục vật tư.';
 
 export type Q7ReportLine = {
@@ -226,9 +226,9 @@ export function buildQ7DiscrepancyPlan(
       const q7Ship = Math.max(0, q7Software ?? 0);
 
       const notes: string[] = [];
-      if (q7Live == null && q7Book != null) notes.push('Không thấy tồn sổ Q7 hiện tại đúng ĐVT — dùng tồn sổ Q7 đợt');
-      else if (q7Live == null) notes.push('Không thấy tồn sổ Q7 hiện tại đúng ĐVT');
-      if (cnLive == null) notes.push('Không thấy tồn sổ chi nhánh hiện tại đúng ĐVT');
+      if (q7Live == null && q7Book != null) notes.push('Không thấy tồn phần mềm Q7 hiện tại đúng ĐVT — dùng tồn phần mềm Q7 đợt');
+      else if (q7Live == null) notes.push('Không thấy tồn phần mềm Q7 hiện tại đúng ĐVT');
+      if (cnLive == null) notes.push('Không thấy tồn phần mềm chi nhánh hiện tại đúng ĐVT');
       const sold = branch.surplusSold.get(ma) || branch.surplusSold.get(ma.toUpperCase());
       if (sold) notes.push(`Đã trừ bán dư ${sold}`);
 
@@ -276,7 +276,7 @@ export function buildQ7DiscrepancyPlan(
       left -= qty;
       line.conLai = line.need - qty;
       if (line.conLai > EPS) {
-        const extra = `Tồn sổ Q7 không đủ chuyển hết phần dư chi nhánh (cần ${line.need}, chuyển ${qty})`;
+        const extra = `Tồn phần mềm Q7 không đủ chuyển hết phần dư chi nhánh (cần ${line.need}, chuyển ${qty})`;
         line.note = line.note ? `${line.note}; ${extra}` : extra;
       }
     }
@@ -346,7 +346,7 @@ function upperMa(ma: string): string {
   return ma.trim().toUpperCase();
 }
 
-/** Tồn sổ Q7 còn lại sau điều chuyển phần mềm, so với số đã kiểm Q7. */
+/** Tồn phần mềm Q7 còn lại sau điều chuyển phần mềm, so với số đã kiểm Q7. */
 export function buildQ7AdjustPlan(
   q7: Q7HubInput,
   lines: TransferPlanLine[],
@@ -388,7 +388,7 @@ export function buildQ7AdjustPlan(
     const softwareAfter =
       row.softwareBefore == null ? null : row.softwareBefore - qtyOut + qtyIn;
     const notes: string[] = [];
-    if (row.softwareBefore == null) notes.push('Không thấy tồn sổ Q7 để đối chiếu');
+    if (row.softwareBefore == null) notes.push('Không thấy tồn phần mềm Q7 để đối chiếu');
     if (qtyOut > EPS) notes.push(`Đã chuyển sang chi nhánh ${qtyOut}`);
     if (qtyIn > EPS) notes.push(`Chi nhánh chuyển về ${qtyIn}`);
 
@@ -398,7 +398,7 @@ export function buildQ7AdjustPlan(
     if (!row.countDone || row.counted == null) {
       if (qtyOut <= EPS && qtyIn <= EPS) return;
       action = 'chua_kiem';
-      notes.push('Q7 chưa kiểm — chưa lập tăng hoặc giảm sổ');
+      notes.push('Q7 chưa kiểm — chưa lập tăng hoặc giảm tồn phần mềm');
     } else if (softwareAfter == null) {
       action = 'chua_kiem';
     } else {
@@ -406,13 +406,13 @@ export function buildQ7AdjustPlan(
       if (delta > EPS) {
         action = 'tang_so';
         adjustQty = delta;
-        notes.push(`Tăng sổ Q7 ${adjustQty} để khớp số kiểm`);
+        notes.push(`Tăng tồn phần mềm Q7 ${adjustQty} để khớp số kiểm`);
       } else if (delta < -EPS) {
         action = 'giam_so';
         adjustQty = -delta;
-        notes.push(`Giảm sổ Q7 ${adjustQty} để khớp số kiểm`);
+        notes.push(`Giảm tồn phần mềm Q7 ${adjustQty} để khớp số kiểm`);
       } else {
-        notes.push('Tồn sổ Q7 còn lại khớp số kiểm');
+        notes.push('Tồn phần mềm Q7 còn lại khớp số kiểm');
       }
     }
 
@@ -491,14 +491,14 @@ export function buildQ7DiscrepancyWorkbookRows(plan: Q7DiscrepancyPlan) {
     'Mã hàng': l.maHang,
     'Tên hàng': l.tenHang,
     ĐVT: l.dvt,
-    'Tồn sổ đợt (B)': l.book,
+    'Tồn phần mềm đợt (B)': l.book,
     'Thực tế đã kiểm (A)': l.counted,
     'Chênh A−B': l.chenh,
-    'Tồn sổ CN hiện tại': l.cnLive ?? '',
-    'Tồn sổ Q7 đợt': l.q7Book ?? '',
+    'Tồn phần mềm CN hiện tại': l.cnLive ?? '',
+    'Tồn phần mềm Q7 đợt': l.q7Book ?? '',
     'Q7 đã kiểm': l.q7CountDone ? l.q7Counted : '',
-    'Tồn sổ Q7 hiện tại': l.q7Live ?? '',
-    'Tồn sổ Q7 chuyển được': l.q7Ship,
+    'Tồn phần mềm Q7 hiện tại': l.q7Live ?? '',
+    'Tồn phần mềm Q7 chuyển được': l.q7Ship,
     'Q7 → CN': l.qtyQ7ToCn || '',
     'CN → Q7': l.qtyCnToQ7 || '',
     'Còn lại': l.conLai || '',
@@ -514,17 +514,17 @@ export function buildQ7AdjustWorkbookRows(plan: Q7DiscrepancyPlan) {
       'Mã hàng': l.maHang,
       'Tên hàng': l.tenHang,
       ĐVT: l.dvt,
-      'Tồn sổ Q7 trước chuyển': l.softwareBefore ?? '',
+      'Tồn phần mềm Q7 trước chuyển': l.softwareBefore ?? '',
       'Q7 → CN': l.qtyOut || '',
       'CN → Q7': l.qtyIn || '',
-      'Tồn sổ Q7 sau chuyển': l.softwareAfter ?? '',
+      'Tồn phần mềm Q7 sau chuyển': l.softwareAfter ?? '',
       'Q7 đã kiểm': l.countDone ? l.counted : '',
-      'Chênh kiểm − sổ sau chuyển': l.delta ?? '',
+      'Chênh kiểm − tồn phần mềm sau chuyển': l.delta ?? '',
       Việc:
         l.action === 'tang_so'
-          ? 'Tăng sổ Q7'
+          ? 'Tăng tồn phần mềm Q7'
           : l.action === 'giam_so'
-            ? 'Giảm sổ Q7'
+            ? 'Giảm tồn phần mềm Q7'
             : l.action === 'chua_kiem'
               ? 'Q7 chưa kiểm'
               : 'Khớp',

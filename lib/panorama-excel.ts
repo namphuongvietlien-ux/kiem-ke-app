@@ -1,4 +1,5 @@
 import * as XLSX from 'xlsx';
+import { countedSharePercent } from '@/lib/counted-share';
 import type { PanoramaReport } from '@/lib/panorama-report';
 import type { VarianceLine } from '@/lib/panorama-variance';
 
@@ -51,19 +52,19 @@ export function buildPanoramaWorkbook(report: PanoramaReport): XLSX.WorkBook {
     ],
     ['Số mã trong danh mục tại Q7 chưa kiểm', report.q7UncountedSku, 'mã', ''],
     [
-      '% số lượng mã đã kiểm theo tiến độ (Q7)',
-      report.q7ProgressPercent ?? '',
+      '% tổng số mã đã đếm (Q7)',
+      countedSharePercent(report.q7CountedSku, report.q7UncountedSku) ?? '',
       '%',
-      'Theo mã còn tồn dương đã kiểm trong phiên',
+      'Số mã đã đếm chia tổng số mã của đợt',
     ],
     [
-      'Số mã tại Q7 đã kiểm khớp tồn chụp lúc mở đợt',
+      'Số mã tại Q7 đã kiểm khớp tồn phần mềm lúc chốt tồn',
       report.q7MatchSku ?? '',
       'mã',
       'Gồm cả ngoài danh mục nếu đã đếm',
     ],
     [
-      'Số mã tại Q7 đã kiểm còn lệch so với tồn chụp lúc mở đợt',
+      'Số mã tại Q7 đã kiểm còn lệch so với tồn phần mềm lúc chốt tồn',
       report.q7DiffSku ?? '',
       'mã',
       'Gồm cả ngoài danh mục nếu đã đếm',
@@ -111,7 +112,7 @@ export function buildPanoramaWorkbook(report: PanoramaReport): XLSX.WorkBook {
 
   const huongDan = [
     ['Huong dan doc bao cao'],
-    ['Cot «Chênh SL»', 'Số đã kiểm (đã trừ bán dư nếu có) trừ tồn phần mềm vận hành; nếu không đọc được tồn PM thì dùng tồn chụp lúc mở đợt.'],
+    ['Cot «Chênh SL»', 'Số đã kiểm (đã trừ bán dư nếu có) trừ tồn phần mềm vận hành; nếu không đọc được tồn PM thì dùng tồn phần mềm lúc chốt tồn.'],
     ['Cot tien', report.priceNote],
     ['Doanh thu trung binh', `${report.salesMeta.periodHeader}. ${report.salesMeta.amountBasis} ${report.salesMeta.note}`],
     ['Nguyen nhan', 'Sheet Nguyen nhan: tan suat theo phan loai; muc «suy luan» khong phai bien ban da ky.'],

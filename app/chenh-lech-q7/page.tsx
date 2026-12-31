@@ -4,6 +4,7 @@ import React, { useMemo, useState } from 'react';
 import 'bootstrap/dist/css/bootstrap.min.css';
 import * as XLSX from 'xlsx';
 import ToolNav from '@/components/ToolNav';
+import ReportNote from '@/components/ReportNote';
 import Q7OutsideMedicineSection from '@/components/Q7OutsideMedicineSection';
 import { downloadWorkbook } from '@/lib/browser-export';
 import { PANORAMA_REPORT, PROCESS_DECK } from '@/lib/tool-cards';
@@ -35,8 +36,8 @@ const ACTION_LABEL: Record<string, string> = {
 };
 
 const Q7_ADJUST_LABEL: Record<string, string> = {
-  tang_so: 'Tăng sổ Q7',
-  giam_so: 'Giảm sổ Q7',
+  tang_so: 'Tăng tồn phần mềm Q7',
+  giam_so: 'Giảm tồn phần mềm Q7',
   chua_kiem: 'Q7 chưa kiểm',
   khop: 'Khớp',
 };
@@ -156,7 +157,7 @@ export default function ChenhLechQ7Page() {
     <main className="container-fluid py-3">
       <ToolNav current="/chenh-lech-q7" />
       <h1 className="h4 fw-bold">Chênh lệch chi nhánh và kho Q7</h1>
-      <p className="text-muted">Thẻ tổng hợp chỉ đọc. Không ghi số kiểm kê và không đổi tồn.</p>
+      <ReportNote>Thẻ tổng hợp chỉ đọc. Không ghi số kiểm kê và không đổi tồn.</ReportNote>
       <div className="alert alert-success d-flex flex-wrap justify-content-between align-items-center gap-2" id="slide-quy-trinh">
         <div className="small">
           <span className="fw-bold">Tài liệu trình bày.</span> 9 slide quy trình từ kiểm kê, đối chiếu chênh lệch đến sửa số
@@ -172,7 +173,7 @@ export default function ChenhLechQ7Page() {
       >
         <div className="small">
           <span className="fw-bold">Báo cáo phân tích tổng hợp.</span> Làm mới theo ngày hiển thị trên{' '}
-          <a href="/bao-cao-tong-hop">báo cáo đầy đủ</a> (30/12/2026). Chỉ đọc, không đổi tồn.
+          <a href="/bao-cao-tong-hop">báo cáo đầy đủ</a> (30/12/2026).
         </div>
         <div className="d-flex flex-wrap gap-2">
           <a href={PANORAMA_REPORT.pageHref} className="btn btn-success fw-bold">
@@ -192,7 +193,7 @@ export default function ChenhLechQ7Page() {
             {busy ? 'Đang tải…' : 'Tải lại tổng hợp'}
           </button>
           {err && <div className="alert alert-danger mt-3 mb-0">{err}</div>}
-          <p className="small mt-3 mb-0">{plan?.rule || MATCH_RULE}</p>
+          <ReportNote>{plan?.rule || MATCH_RULE}</ReportNote>
         </div>
       </div>
 
@@ -238,10 +239,12 @@ export default function ChenhLechQ7Page() {
 
           <div className="alert alert-warning">
             Q7 đợt {plan.q7.sessionId} ({plan.q7.status}): đã kiểm {plan.q7.countedIn} mã, chưa kiểm {plan.q7.uncountedIn} mã.
-            Tồn sổ Q7 cập nhật {plan.q7.liveUpdatedAt ? new Date(plan.q7.liveUpdatedAt).toLocaleString('vi-VN') : '—'}.
+            Tồn phần mềm Q7 cập nhật {plan.q7.liveUpdatedAt ? new Date(plan.q7.liveUpdatedAt).toLocaleString('vi-VN') : '—'}.
             {plan.missingStores.length > 0 && <> Chưa có đợt: {plan.missingStores.join(', ')}.</>}
-            {' '}Tiền dùng giá bán vì giá vốn trên danh mục đang trống. Phương án chưa được duyệt và chưa ghi vào database.
-            Vật tư y tế không nằm trong bảng điều chuyển.
+            <ReportNote>
+              Tiền dùng giá bán vì giá vốn trên danh mục đang trống. Phương án chưa được duyệt và chưa ghi vào database.
+              Vật tư y tế không nằm trong bảng điều chuyển.
+            </ReportNote>
           </div>
 
           <div className="table-responsive mb-3">
@@ -342,11 +345,11 @@ export default function ChenhLechQ7Page() {
           {plan.q7Adjust && (
             <section className="card mb-3" id="dieu-chinh-q7">
               <div className="card-body">
-                <h2 className="h5 fw-bold">Tồn sổ Q7 sau điều chuyển và phương án điều chỉnh</h2>
-                <p className="small">{plan.q7Adjust.rule || Q7_ADJUST_RULE}</p>
+                <h2 className="h5 fw-bold">Tồn phần mềm Q7 sau điều chuyển và phương án điều chỉnh</h2>
+                <ReportNote>{plan.q7Adjust.rule || Q7_ADJUST_RULE}</ReportNote>
                 <p className="small mb-2">
-                  Tăng sổ Q7: {plan.q7Adjust.totals.increaseSku} mã / {fmt(plan.q7Adjust.totals.increaseQty)}.
-                  Giảm sổ Q7: {plan.q7Adjust.totals.decreaseSku} mã / {fmt(plan.q7Adjust.totals.decreaseQty)}.
+                  Tăng tồn phần mềm Q7: {plan.q7Adjust.totals.increaseSku} mã / {fmt(plan.q7Adjust.totals.increaseQty)}.
+                  Giảm tồn phần mềm Q7: {plan.q7Adjust.totals.decreaseSku} mã / {fmt(plan.q7Adjust.totals.decreaseQty)}.
                   Q7 chưa kiểm: {plan.q7Adjust.totals.uncountedSku} mã.
                 </p>
                 <div className="table-responsive" style={{ maxHeight: 360 }}>
@@ -355,10 +358,10 @@ export default function ChenhLechQ7Page() {
                       <tr>
                         <th>Mã</th>
                         <th>Tên</th>
-                        <th className="text-end">Sổ trước</th>
+                        <th className="text-end">Tồn phần mềm trước</th>
                         <th className="text-end">Q7 → CN</th>
                         <th className="text-end">CN → Q7</th>
-                        <th className="text-end">Sổ sau chuyển</th>
+                        <th className="text-end">Tồn phần mềm sau chuyển</th>
                         <th className="text-end">Q7 đã kiểm</th>
                         <th>Việc</th>
                         <th className="text-end">SL điều chỉnh</th>
@@ -523,7 +526,7 @@ export default function ChenhLechQ7Page() {
                   <h2 className="h5 fw-bold">Phát sinh sau kiểm và mã cần xem</h2>
                   <p className="small">{follow.movementNote}</p>
                   <p className="small">{follow.stoppedNote}</p>
-                  <div className="fw-bold small mb-1">Xuất khi sổ và tồn hiện tại không còn hàng: {follow.noStockIssues.length} dòng</div>
+                  <div className="fw-bold small mb-1">Xuất khi tồn phần mềm hiện tại không còn hàng: {follow.noStockIssues.length} dòng</div>
                   <div className="table-responsive mb-2" style={{ maxHeight: 240 }}>
                     <table className="table table-sm">
                       <thead>
@@ -579,7 +582,7 @@ export default function ChenhLechQ7Page() {
                   <p className="small">{follow.previous.appsheet}</p>
                   <p className="small">{follow.previous.zeroRule}</p>
                   <ul className="small">
-                    <li>Lần trước: {follow.previous.previousSku} mã, SL kiểm {fmt(follow.previous.previousQty)}, sổ {fmt(follow.previous.previousBook)}.</li>
+                    <li>Lần trước: {follow.previous.previousSku} mã, SL kiểm {fmt(follow.previous.previousQty)}, tồn phần mềm {fmt(follow.previous.previousBook)}.</li>
                     <li>Trùng mã: {follow.previous.overlapSku}. Chỉ lần trước: {follow.previous.onlyPrevious}. Chỉ lần này: {follow.previous.onlyCurrent}. Lần trước có mã mà nay chưa kiểm: {follow.previous.previousUncountedNow}.</li>
                     <li>Cả hai lần đều có số kiểm: {follow.previous.bothCountedSku} mã. SL trước {fmt(follow.previous.bothPreviousQty)}, SL nay {fmt(follow.previous.bothCurrentQty)}, lệch {fmt(follow.previous.bothDelta)}.</li>
                     <li>Giữ nguyên {follow.previous.sameSku} mã. Nay cao hơn {follow.previous.currentHigherSku} mã / {fmt(follow.previous.currentHigherQty)}. Nay thấp hơn {follow.previous.currentLowerSku} mã / {fmt(follow.previous.currentLowerQty)}.</li>

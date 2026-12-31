@@ -3,9 +3,9 @@ import { classifyQ7Zone, isQ7Floor2 } from './q7-floor';
 
 export const Q7_MEDICINE_RULE =
   'Chỉ đợt kiểm kê Kho Địa điểm kinh doanh Q7. Chỉ thuốc ngoài danh mục. ' +
-  'Tầng trệt so với tồn sổ Kho 269A. Tầng 2 và mọi khu còn lại so với tồn sổ Kho Công Ty. ' +
+  'Tầng trệt so với tồn phần mềm Kho 269A. Tầng 2 và mọi khu còn lại so với tồn phần mềm Kho Công Ty. ' +
   'Số đã kiểm = số ngoài danh mục + số trong danh mục cùng mã và cùng đơn vị. ' +
-  'Chênh = số đã kiểm − tồn sổ. Dương thì tăng kho đó, âm thì giảm kho đó. ' +
+  'Chênh = số đã kiểm − tồn phần mềm. Dương thì tăng kho đó, âm thì giảm kho đó. ' +
   'Không cộng đơn vị khác nhau. Mã gần đúng và thuốc chưa có mã chỉ đánh dấu, không tự sửa. ' +
   'Trang chỉ đọc, không ghi điều chỉnh tồn lên Google Sheet.';
 
@@ -119,7 +119,7 @@ export const Q7_MEDICINE_RULES: MedicineRule[] = [
     label: 'Ventolin nebules',
     match: 'near',
     catalogCode: 'SP7181',
-    note: 'Tên gần Ventolin. Dòng ngoài danh mục đếm theo Vỉ, sổ ghi Ống.',
+    note: 'Tên gần Ventolin. Dòng ngoài danh mục đếm theo Vỉ, phần mềm ghi Ống.',
     names: ['ventolin nebules', 'ventolin nebules 2.5mg', 'ventolin'],
     barcodes: [],
     codes: ['ventolin nebules', 'ventolin nebu'],
@@ -129,7 +129,7 @@ export const Q7_MEDICINE_RULES: MedicineRule[] = [
     label: 'Glucose kabi 30%',
     match: 'near',
     catalogCode: 'Glucoso 30%',
-    note: 'Tên gần Glucose 30%. Dòng ngoài danh mục đếm theo Ống, sổ ghi Chai.',
+    note: 'Tên gần Glucose 30%. Dòng ngoài danh mục đếm theo Ống, phần mềm ghi Chai.',
     names: ['glucose kabi 30%', 'glucose kabi', 'glucose ka'],
     barcodes: [],
     codes: ['glucose kabi', 'glucose ka'],
@@ -532,8 +532,8 @@ export function buildQ7MedicineComparison(input: {
 
     const canCorrect = acc.rule.match === 'exact' && !unitMismatch && Boolean(acc.rule.catalogCode);
     const noteParts = [acc.rule.note];
-    if (unitMismatch) noteParts.push(`Lệch đơn vị: kiểm ${acc.unit || '—'}, sổ ${bookUnit}. Không cộng và không ra số sửa.`);
-    if (acc.rule.match !== 'exact') noteParts.push('Không dùng dòng này để sửa sổ khi chưa chốt mã.');
+    if (unitMismatch) noteParts.push(`Lệch đơn vị: kiểm ${acc.unit || '—'}, phần mềm ${bookUnit}. Không cộng và không ra số sửa.`);
+    if (acc.rule.match !== 'exact') noteParts.push('Không dùng dòng này để sửa tồn phần mềm khi chưa chốt mã.');
     if (acc.floor2) noteParts.push('Có dòng tầng 2, so với Kho Công Ty.');
 
     rows.push({

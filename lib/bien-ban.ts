@@ -116,7 +116,7 @@ export function buildBienBanWorkbook(opts: {
     ['Kho / chi nhánh', storeLabel],
     ['Đợt kiểm kê', session?.name || '—'],
     ['Trạng thái đợt', session?.status === 'closed' ? 'Đã chốt số' : 'Đang kiểm'],
-    ['Tồn kho (sổ) lấy lúc', fmt(session?.stockTakenAt)],
+    ['Tồn phần mềm lấy lúc', fmt(session?.stockTakenAt)],
     ['Mở đợt lúc', fmt(session?.openedAt)],
     ['Chốt đợt lúc', session?.status === 'closed' ? fmt(session?.closedAt) : '—'],
     ['Tồn lúc chốt', session?.closeStockTakenAt ? fmt(session.closeStockTakenAt) : 'Chưa nạp'],
@@ -138,7 +138,7 @@ export function buildBienBanWorkbook(opts: {
     ['Ghi chú'],
     ['Biên bản cả chi nhánh — có thể rất dài. Để ký A4 theo từng vị trí, dùng In biên bản A4 trên panel Khu / vị trí.'],
     ['Biên bản dùng để lưu trữ / chứng từ. Chữ ký xác nhận ở sheet ChuKy.'],
-    ['Tồn kho (sổ) = tồn phần mềm tại thời điểm lấy tồn đợt. Thực tế = tổng số đã đếm (ĐVT cơ sở).'],
+    ['Tồn phần mềm = tồn phần mềm tại thời điểm lấy tồn đợt. Thực tế = tổng số đã đếm (ĐVT cơ sở).'],
   ]);
   bia['!cols'] = [{ wch: 36 }, { wch: 55 }];
   XLSX.utils.book_append_sheet(workbook, bia, 'Bia');
@@ -148,7 +148,7 @@ export function buildBienBanWorkbook(opts: {
     'Mã hàng': l.maHang,
     'Tên hàng': l.tenHang,
     ĐVT: l.dvt,
-    'Tồn kho (sổ)': l.tonSo,
+    'Tồn phần mềm': l.tonSo,
     'Thực tế': l.thucTe ?? '',
     'Chênh lệch': l.chenhLech ?? '',
     'Trạng thái': l.trangThai,
@@ -185,7 +185,7 @@ export function buildBienBanWorkbook(opts: {
     'Mã hàng': c.maHang,
     'Tên hàng': c.tenHang,
     ĐVT: c.dvt,
-    'Tồn kho (sổ)': c.slHeThong,
+    'Tồn phần mềm': c.slHeThong,
     'Thực tế': c.slThucTe,
     'Chênh lệch': Number(c.slThucTe) - Number(c.slHeThong),
     'Người kiểm': c.userName,
@@ -296,8 +296,8 @@ export function filterCountsByLocation(counts: ExportCountRow[], location: strin
 
 /**
  * Gom dòng biên bản theo đúng một vị trí.
- * Tồn sổ = tồn phần mềm (sys) gắn trên dòng đếm; thực tế = tổng SL đếm tại vị trí;
- * chênh = thực tế tại vị trí − tồn sổ (tham chiếu — không thay biên bản / báo cáo toàn chi nhánh).
+ * Tồn phần mềm = tồn phần mềm (sys) gắn trên dòng đếm; thực tế = tổng SL đếm tại vị trí;
+ * chênh = thực tế tại vị trí − tồn phần mềm (tham chiếu — không thay biên bản / báo cáo toàn chi nhánh).
  */
 export function buildBienBanLinesForLocation(countsAtLocation: ExportCountRow[]): BienBanLine[] {
   type Agg = {
@@ -336,7 +336,7 @@ export function buildBienBanLinesForLocation(countsAtLocation: ExportCountRow[])
     if (c.time) agg.times.push(c.time);
     if (c.tenHang) agg.tenHang = c.tenHang;
     if (c.dvt) agg.dvt = c.dvt;
-    // giữ tồn sổ mới nhất nếu có
+    // giữ tồn phần mềm mới nhất nếu có
     if (c.slHeThong != null && !Number.isNaN(Number(c.slHeThong))) agg.tonSo = Number(c.slHeThong);
   }
 
@@ -407,7 +407,7 @@ export function buildBienBanLocationWorkbook(opts: {
     ['Vị trí / khu', meta.locationLabel],
     ['Đợt kiểm kê', meta.session?.name || '—'],
     ['Trạng thái đợt', meta.session?.status === 'closed' ? 'Đã chốt số' : 'Đang kiểm'],
-    ['Tồn kho (sổ) lấy lúc', fmt(meta.session?.stockTakenAt)],
+    ['Tồn phần mềm lấy lúc', fmt(meta.session?.stockTakenAt)],
     [
       'Trạng thái khu',
       meta.locked
@@ -424,8 +424,8 @@ export function buildBienBanLocationWorkbook(opts: {
     [],
     ['Ghi chú'],
     ['Biên bản theo từng vị trí — in khổ A4 để hai bên cùng ký.'],
-    ['Tồn sổ = tồn phần mềm toàn kho (tham chiếu). Thực tế = số đếm tại đúng vị trí này.'],
-    ['Chênh lệch cột này = thực tế tại vị trí − tồn sổ; đối chiếu toàn chi nhánh dùng báo cáo / biên bản tổng.'],
+    ['Tồn phần mềm = tồn phần mềm toàn kho (tham chiếu). Thực tế = số đếm tại đúng vị trí này.'],
+    ['Chênh lệch cột này = thực tế tại vị trí − tồn phần mềm; đối chiếu toàn chi nhánh dùng báo cáo / biên bản tổng.'],
   ]);
   bia['!cols'] = [{ wch: 34 }, { wch: 52 }];
   XLSX.utils.book_append_sheet(workbook, bia, 'Bia');
@@ -435,7 +435,7 @@ export function buildBienBanLocationWorkbook(opts: {
     'Mã hàng': l.maHang,
     'Tên hàng': l.tenHang,
     ĐVT: l.dvt,
-    'Tồn sổ': l.tonSo,
+    'Tồn phần mềm': l.tonSo,
     'Thực tế (vị trí)': l.thucTe ?? '',
     Chênh: l.chenhLech ?? '',
     'Người kiểm': l.nguoiKiem,
@@ -537,7 +537,7 @@ export function buildBienBanAllLocationsWorkbook(opts: {
       [`Vị trí: ${loc.locationLabel}`],
       [`Đợt: ${session?.name || '—'} · Người kiểm: ${checkers || '—'} · ${first} → ${last}`],
       [],
-      ['STT', 'Mã hàng', 'Tên hàng', 'ĐVT', 'Tồn sổ', 'Thực tế', 'Chênh', 'Người kiểm', 'Thời gian', 'Ngoài DM'],
+      ['STT', 'Mã hàng', 'Tên hàng', 'ĐVT', 'Tồn phần mềm', 'Thực tế', 'Chênh', 'Người kiểm', 'Thời gian', 'Ngoài DM'],
       ...lines.map((l) => [
         l.stt,
         l.maHang,
@@ -652,7 +652,7 @@ export function buildBienBanLocationSectionHtml(opts: BienBanLocationPrintPayloa
   <div><b>Thời gian kiểm:</b> ${escapeHtml(first)} → ${escapeHtml(last)}</div>
   <div><b>Ngày lập:</b> ${escapeHtml(printedAt)}</div>
   <div><b>Số mã / tổng SL:</b> ${lines.length} mã · ${escapeHtml(totalThucTe)}</div>
-  <div><b>Tồn sổ lấy lúc:</b> ${escapeHtml(fmt(meta.session?.stockTakenAt))}</div>
+  <div><b>Tồn phần mềm lấy lúc:</b> ${escapeHtml(fmt(meta.session?.stockTakenAt))}</div>
 </div>
 <table>
   <colgroup>
@@ -662,13 +662,13 @@ export function buildBienBanLocationSectionHtml(opts: BienBanLocationPrintPayloa
   <thead>
     <tr>
       <th>STT</th><th>Mã hàng</th><th>Tên hàng</th><th>ĐVT</th>
-      <th>Tồn sổ</th><th>Thực tế</th><th>Chênh</th>
+      <th>Tồn phần mềm</th><th>Thực tế</th><th>Chênh</th>
       <th>Người kiểm</th><th>Thời gian</th>
     </tr>
   </thead>
   <tbody>${trs || '<tr><td colspan="9" class="c">Chưa có dòng đếm tại vị trí này</td></tr>'}</tbody>
 </table>
-<p class="note">Tồn sổ = tồn phần mềm toàn kho (tham chiếu). Thực tế = số đếm tại vị trí này. Hai bên ký xác nhận kết quả kiểm tại vị trí.</p>
+<p class="note">Tồn phần mềm = tồn phần mềm toàn kho (tham chiếu). Thực tế = số đếm tại vị trí này. Hai bên ký xác nhận kết quả kiểm tại vị trí.</p>
 <div class="sign">
   <div>
     <div class="role">Bên đi kiểm</div>
