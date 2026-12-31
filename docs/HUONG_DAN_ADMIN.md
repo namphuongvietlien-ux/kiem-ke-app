@@ -194,7 +194,17 @@ Giá trị **tiền** không nằm trong Excel chốt này — xem ở `/phan-ti
 
 Các trang sau dùng chung khung tải báo cáo:
 
-`/phan-tich` · `/can-tru` · `/ban-du` · `/ke-toan` · `/misa-adjust` · `/misa-transfer` · `/chenh-lech-q7` · (điều hướng từ ToolNav theo 5 nhóm: Kiểm kê, Báo cáo, Xử lý lệch, MISA, Sửa số). Hướng dẫn từng thẻ: `/huong-dan`.
+`/phan-tich` · `/can-tru` · `/ban-du` · `/ke-toan` · `/misa-adjust` · `/misa-transfer` · `/chenh-lech-q7` · `/bao-cao-kiem-lai` · (điều hướng từ ToolNav theo 5 nhóm: Kiểm kê, Báo cáo, Xử lý lệch, MISA, Sửa số). Hướng dẫn từng thẻ: `/huong-dan`.
+
+### Báo cáo kiểm lại `/bao-cao-kiem-lai`
+
+Trang chỉ đọc, không hỏi PIN. Chọn cửa hàng và kỳ kiểm. Trang hiện:
+
+1. Các khu đã kiểm đếm lại: tên khu, tình trạng, số mã, số khớp, số lệch, số lượng lần đếm một, số lượng kiểm lại.
+2. Từng mã của các khu đó: số đếm lần một, số kiểm lại, chênh lệch.
+3. Các lần chỉnh sửa số sau kiểm lại: mã, số trước, số sau, người sửa, lúc sửa, số kiểm lại liên quan.
+
+Nếu số đếm lần một bị sửa sau khi khu đã kiểm lại, dòng được đánh dấu vì kết quả kiểm lại đó không còn dùng được.
 
 ### Cách tải số
 

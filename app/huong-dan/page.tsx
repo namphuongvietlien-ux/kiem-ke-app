@@ -15,7 +15,7 @@ export default function HuongDanPage() {
       <ToolNav current="/huong-dan" />
       <h1 className="h4 fw-bold text-primary mb-2">Hướng dẫn thẻ chức năng</h1>
       <p className="text-muted">
-        12 thẻ được gom thành 5 nhóm. Mở nhóm trên thanh phía trên để vào từng thẻ. Mỗi thẻ ghi ai dùng, khi nào
+        Các thẻ được gom thành 5 nhóm. Mở nhóm trên thanh phía trên để vào từng thẻ. Mỗi thẻ ghi ai dùng, khi nào
         dùng, và các bước.
       </p>
 
