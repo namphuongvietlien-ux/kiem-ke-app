@@ -59,6 +59,14 @@ export default function ToolNav({ current }: { current?: string }) {
           {PROCESS_DECK.label}
         </a>
         <a
+          href="/bao-cao-kiem-lai"
+          className={`btn btn-sm fw-bold ${
+            current === '/bao-cao-kiem-lai' ? 'btn-success' : 'btn-outline-success'
+          }`}
+        >
+          Báo cáo kiểm lại
+        </a>
+        <a
           href={PANORAMA_REPORT.pageHref}
           className={`btn btn-sm fw-bold ${
             current === PANORAMA_REPORT.pageHref ? 'btn-success' : 'btn-outline-success'
@@ -123,7 +131,7 @@ export default function ToolNav({ current }: { current?: string }) {
                 ))}
               </ol>
               <a href={`${GUIDE_HREF}#${currentCard.href === '/' ? 'kiem-ke' : currentCard.href.slice(1)}`}>
-                Xem hướng dẫn đủ 12 thẻ
+                Xem hướng dẫn các thẻ
               </a>
             </div>
           )}

@@ -130,7 +130,7 @@ Dùng khi kiểm cuốn chiếu theo khu (Q7) trong lúc vẫn bán hàng.
 - **Auto lý do thuốc/vật tư:** mã `productKind = thuoc_vattu` → mặc định nhóm nguyên nhân `Xuất cho dịch vụ/điều trị chưa trừ kho` + giải trình CH `Hàng có xuất vật tư; kế toán xuất sau` (không đè ô đã lưu/sửa). Lưu giải trình ghi luôn default đang hiển thị.
 - UI: `/bien-ban` — tải số liệu → (auto lý do thuốc/VT) → Lưu → **Xuất Excel theo mẫu** / **Xuất PDF** / In A4.
 - Bảng Chi tiết mặc định **Chỉ mã lệch**. Ô tìm **luôn gồm mã khớp kho** (A ≈ B) để Phuong/admin mở dòng và sửa giải trình. Phuong sửa số lượng tại `/sua-kiem-lai` (PIN, mọi mã trong đợt, kể cả khớp). Tên `admin` chỉ xem số; quyền vai trò khác giữ nguyên.
-- Mọi trang báo cáo (trang chủ xuất Excel/biên bản, `/bien-ban`, ReportWorkbench: phân tích / cấn trừ / bán dư / kế toán / MISA / điều chuyển, `/sua-kiem-lai`, `/sua-ton`) chọn được **mọi kỳ** của kho (đang mở + đã chốt). `/api/export` khi không gửi `sessionId`: đợt đang mở, hoặc đợt đã chốt mới nhất nếu kho không còn đợt mở.
+- Mọi trang báo cáo (trang chủ xuất Excel/biên bản, `/bien-ban`, ReportWorkbench: phân tích / cấn trừ / bán dư / kế toán / MISA / điều chuyển, `/sua-kiem-lai`, `/sua-ton`, `/bao-cao-kiem-lai`) chọn được **mọi kỳ** của kho (đang mở + đã chốt). `/api/export` khi không gửi `sessionId`: đợt đang mở, hoặc đợt đã chốt mới nhất nếu kho không còn đợt mở.
 
 ### 4.4f Kiểm lại khu vực (recount / spot-check)
 Dùng để **kiểm lại** các vị trí đã kiểm lần 1 mà **không sửa** `counts` gốc.
@@ -318,6 +318,7 @@ Quy tắc kèm theo:
 - `/sua-ton`: cửa admin sửa `stock.qty` 1 mã (mục 4.7) khi sai ĐVT làm tồn phần mềm ảo — một lần cho mọi báo cáo. Hiển thị lịch sử `correct_stock` / `undo_correct_stock`; Phuong sửa lại hoặc hoàn tác (khôi phục tồn). `/ke-toan`: Phuong xóa dòng `adjust_lines` (không đụng tồn).
 - `/ban-du`: bán phần dư A>B theo chi nhánh (mục 4.8) — mọi mã thực tế > tồn sổ; workspace + `adjust_lines.loai=ban_du_thieu_ton`; MISA trừ SL bán khi nạp.
 - `/sua-kiem-lai`: admin sửa SL thực tế + tồn thực tế lúc kiểm lại cho **mọi mã trong đợt** (hoặc theo khu) qua `recount_sku_overrides` (mục 4.4g) — không đụng lần 1.
+- `/bao-cao-kiem-lai` (**chỉ đọc**, không cần PIN): báo cáo kết quả kiểm đếm lại theo cửa hàng và kỳ kiểm. Hiện các khu đã bắt đầu hoặc hoàn thành kiểm lại (tên khu, tình trạng, số mã, số khớp, số lệch, tổng số lượng lần đếm một, tổng số lượng kiểm lại); từng mã của các khu đó (số đếm lần một, số kiểm lại, chênh lệch = kiểm lại − lần một); các lần sửa số sau kiểm lại từ `audit_log` (`count` và `recount_override`): mã, số trước, số sau, người sửa, thời điểm, số kiểm lại liên quan. Nếu số lần một của khu bị sửa hoặc xóa sau lúc bắt đầu kiểm lại, đánh dấu khu/mã đó vì kết quả kiểm lại không còn dùng được. Nguồn: `recount_zones`, `recount_zone_compare`, `recount_counts`, `recount_sku_overrides`, `audit_log`. Không ghi `counts`, `recount_counts`, `stock`.
 - `/cap-nhat-ban`: áp sổ bán hàng vào tồn sổ đợt đang mở (mục 4.9) khi kiểm nhiều ngày mà vẫn bán. Không xóa lượt đếm; khu đã khóa giữ số đã kiểm.
 
 ## 9. Việc phải làm mỗi khi thay đổi (quy trình)

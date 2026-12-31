@@ -15,7 +15,7 @@ export type ToolGroup = {
   cards: ToolCard[];
 };
 
-/** 12 thẻ chức năng hiện có trên main, gom theo luồng việc. Không bỏ trang. */
+/** Thẻ chức năng hiện có, gom theo luồng việc. Không bỏ trang. */
 export const TOOL_GROUPS: ToolGroup[] = [
   {
     id: 'kiem-ke',
@@ -82,6 +82,20 @@ export const TOOL_GROUPS: ToolGroup[] = [
           'Mở Báo cáo nhanh — trang tự tải /api/panorama-report.',
           'Xem bảng thiếu tiền so tồn PM và so với doanh thu trung bình tháng.',
           'Tải Excel hoặc quy trình chuẩn nếu cần chi tiết.',
+        ],
+      },
+      {
+        href: '/bao-cao-kiem-lai',
+        label: 'Báo cáo kiểm lại',
+        groupId: 'bao-cao',
+        summary: 'Kết quả kiểm đếm lại theo cửa hàng và kỳ kiểm: khu, từng mã, và các lần sửa số sau kiểm lại.',
+        who: 'Phuong, admin, kế toán, ban giám đốc. Trang chỉ đọc.',
+        when: 'Sau khi một hoặc nhiều khu đã bắt đầu kiểm lại, khi cần đối chiếu số lần một với số kiểm lại.',
+        steps: [
+          'Mở Báo cáo kiểm lại, chọn cửa hàng và kỳ kiểm.',
+          'Xem các khu đã kiểm lại: tình trạng, số mã, số khớp, số lệch, số lượng lần đếm một và số lượng kiểm lại.',
+          'Xem từng mã: số đếm lần một, số kiểm lại, chênh lệch.',
+          'Xem các lần sửa số sau kiểm lại. Nếu số lần một bị sửa sau khi đã kiểm lại, dòng được đánh dấu vì kết quả kiểm lại không còn dùng được.',
         ],
       },
       {
