@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react';
 import 'bootstrap/dist/css/bootstrap.min.css';
 import ToolNav from '@/components/ToolNav';
 import ReportNote from '@/components/ReportNote';
+import { countedSharePercent } from '@/lib/counted-share';
 import { PANORAMA_REPORT, PROCESS_STANDARD } from '@/lib/tool-cards';
 
 type BranchRow = {
@@ -29,7 +30,6 @@ type SummaryPayload = {
   branchSummaries?: BranchRow[];
   causes?: { cause: string; count: number; kind: string }[];
   salesMeta?: { periodHeader: string; amountBasis: string; note: string };
-  q7ProgressPercent?: number | null;
   q7CountedSku?: number;
   q7UncountedSku?: number;
   excludedLineCount?: number;
@@ -106,7 +106,13 @@ export default function BaoCaoNhanhPage() {
             Số mã trong danh mục tại Q7 chưa kiểm: <strong>{fmt(data.q7UncountedSku)}</strong>
           </li>
           <li>
-            Tiến độ (% mã còn tồn dương đã có số đếm): <strong>{data.q7ProgressPercent ?? '—'}%</strong>
+            % tổng số mã đã đếm:{' '}
+            <strong>
+              {data.q7CountedSku != null && data.q7UncountedSku != null
+                ? (countedSharePercent(data.q7CountedSku, data.q7UncountedSku) ?? '—')
+                : '—'}
+              %
+            </strong>
           </li>
         </ul>
       )}

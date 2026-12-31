@@ -1,3 +1,4 @@
+import { countedSharePercent } from '@/lib/counted-share';
 import type { PanoramaReport } from '@/lib/panorama-report';
 
 const fmt = (n: number | null | undefined) =>
@@ -24,17 +25,16 @@ export function buildPanoramaMarkdown(report: PanoramaReport): string {
 
   lines.push('## 1. Kiểm kê đang ở đâu');
   lines.push('');
-  lines.push('Trạng thái đợt và tiến độ đọc trực tiếp từ database (cùng nguồn với `/api/progress` cho Q7).');
+  lines.push(
+    'Trạng thái đợt đọc trực tiếp từ database. % tổng số mã đã đếm = số mã đã đếm chia tổng số mã của đợt.'
+  );
   lines.push('');
   lines.push('| Chi nhánh | Đợt | Trạng thái đợt | Mã đã kiểm (danh mục) | Mã chưa kiểm | Ghi chú |');
   lines.push('|---|---:|---|---:|---:|---|');
   for (const s of report.storeSessions) {
+    const share = countedSharePercent(s.countedSku, s.uncountedSku);
     const progress =
-      s.storeShort === 'K9 Quận 7' && report.q7ProgressPercent != null
-        ? `${report.q7ProgressPercent}% tiến độ (mã còn tồn dương đã có số đếm)`
-        : s.sessionId === 0
-          ? '—'
-          : 'Xem % trên app kho tương ứng';
+      s.sessionId === 0 || share == null ? '—' : `${share}% tổng số mã đã đếm`;
     lines.push(
       `| ${s.storeShort} | ${s.sessionId || '—'} | ${s.sessionStatus} | ${fmt(s.countedSku)} | ${fmt(s.uncountedSku)} | ${progress} |`
     );
@@ -104,7 +104,7 @@ export function buildPanoramaMarkdown(report: PanoramaReport): string {
   lines.push(`- **Số mã danh mục đã kiểm tại Q7:** ${fmt(report.q7CountedSku)}`);
   lines.push(`- **Số mã danh mục chưa kiểm tại Q7:** ${fmt(report.q7UncountedSku)}`);
   lines.push(
-    `- **Tiến độ (% mã còn tồn dương đã có số đếm):** ${report.q7ProgressPercent ?? '—'}%`
+    `- **% tổng số mã đã đếm:** ${countedSharePercent(report.q7CountedSku, report.q7UncountedSku) ?? '—'}%`
   );
   lines.push(
     `- **Số mã đã kiểm khớp tồn phần mềm lúc chốt tồn:** ${fmt(report.q7MatchSku)}`

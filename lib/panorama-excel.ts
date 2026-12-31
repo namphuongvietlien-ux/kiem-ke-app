@@ -1,4 +1,5 @@
 import * as XLSX from 'xlsx';
+import { countedSharePercent } from '@/lib/counted-share';
 import type { PanoramaReport } from '@/lib/panorama-report';
 import type { VarianceLine } from '@/lib/panorama-variance';
 
@@ -51,10 +52,10 @@ export function buildPanoramaWorkbook(report: PanoramaReport): XLSX.WorkBook {
     ],
     ['Số mã trong danh mục tại Q7 chưa kiểm', report.q7UncountedSku, 'mã', ''],
     [
-      '% số lượng mã đã kiểm theo tiến độ (Q7)',
-      report.q7ProgressPercent ?? '',
+      '% tổng số mã đã đếm (Q7)',
+      countedSharePercent(report.q7CountedSku, report.q7UncountedSku) ?? '',
       '%',
-      'Theo mã còn tồn dương đã kiểm trong phiên',
+      'Số mã đã đếm chia tổng số mã của đợt',
     ],
     [
       'Số mã tại Q7 đã kiểm khớp tồn phần mềm lúc chốt tồn',

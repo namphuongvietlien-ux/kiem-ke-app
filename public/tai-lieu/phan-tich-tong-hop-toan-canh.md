@@ -10,16 +10,16 @@ File Excel kèm theo: `docs/phan-tich-tong-hop-toan-canh.xlsx`. Tiền chênh l�
 
 ## 1. Kiểm kê đang ở đâu
 
-Trạng thái đợt và tiến độ đọc trực tiếp từ database (cùng nguồn với `/api/progress` cho Q7).
+Trạng thái đợt đọc trực tiếp từ database. % tổng số mã đã đếm = số mã đã đếm chia tổng số mã của đợt.
 
 | Chi nhánh | Đợt | Trạng thái đợt | Mã đã kiểm (danh mục) | Mã chưa kiểm | Ghi chú |
 |---|---:|---|---:|---:|---|
-| K9 Quận 7 | 13 | open | 2.471 | 750 | 74% tiến độ (mã còn tồn dương đã có số đếm) |
-| K9 Quận 4 Mới | 12 | open | 1.618 | 345 | Xem % trên app kho tương ứng |
-| K9 Quận 8 | 9 | closed | 1.545 | 292 | Xem % trên app kho tương ứng |
-| K9 Phạm Hùng | 8 | closed | 1.511 | 330 | Xem % trên app kho tương ứng |
-| K9 Quận 5 | 11 | open | 1.422 | 284 | Xem % trên app kho tương ứng |
-| K9 Quận 1 | 10 | closed | 1.419 | 304 | Xem % trên app kho tương ứng |
+| K9 Quận 7 | 13 | open | 2.471 | 750 | 77% tổng số mã đã đếm |
+| K9 Quận 4 Mới | 12 | open | 1.618 | 345 | 82% tổng số mã đã đếm |
+| K9 Quận 8 | 9 | closed | 1.545 | 292 | 84% tổng số mã đã đếm |
+| K9 Phạm Hùng | 8 | closed | 1.511 | 330 | 82% tổng số mã đã đếm |
+| K9 Quận 5 | 11 | open | 1.422 | 284 | 83% tổng số mã đã đếm |
+| K9 Quận 1 | 10 | closed | 1.419 | 304 | 82% tổng số mã đã đếm |
 | K9 Quận 4 Cũ | — | Chưa có đợt kiểm kê | 0 | 0 | — |
 
 Tại **K9 Quận 7** (đợt mở): đã kiểm **2.471** mã danh mục, còn **750** mã chưa kiểm. So với **tồn phần mềm lúc chốt tồn**: **322** mã khớp, **3.383** mã lệch (gồm ngoài danh mục nếu đã đếm).
@@ -65,7 +65,7 @@ Thống kê **không** thay biên bản đã ký. Cột «Loại»: **Ghi nhận
 
 - **Số mã danh mục đã kiểm tại Q7:** 2.471
 - **Số mã danh mục chưa kiểm tại Q7:** 750
-- **Tiến độ (% mã còn tồn dương đã có số đếm):** 74%
+- **% tổng số mã đã đếm:** 77%
 - **Số mã đã kiểm khớp tồn phần mềm lúc chốt tồn:** 322
 - **Số mã đã kiểm còn lệch so với tồn phần mềm lúc chốt tồn:** 3.383
 
